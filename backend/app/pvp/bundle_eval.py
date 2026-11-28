@@ -69,14 +69,15 @@ def evaluate(policy, *, agent_id: int, action_type: Optional[str], tool_name: Op
 
     why = policy.refusal(now)
     if why is not None:
-        return Decision(DENIED, why, None)
+        return Decision(DENIED, why, None, code="signed_policy.not_in_force")
     agent = agent_of(policy, agent_id)
     if agent is None:
-        return Decision(DENIED, f"agent #{agent_id} is not in the signed policy (release #{policy.number})", None)
+        return Decision(DENIED, f"agent #{agent_id} is not in the signed policy (release #{policy.number})", None,
+                        code="signed_policy.agent_not_listed")
     if key_fingerprint is not UNCHECKED and \
             (policy.manifest.get("agents") or {}).get(str(agent_id)) != key_fingerprint:
         return Decision(DENIED, f"agent #{agent_id}'s key is not the one in the signed manifest "
-                                f"(release #{policy.number})", None)
+                                f"(release #{policy.number})", None, code="signed_policy.agent_key")
     if chain is None:
         rights = own_rights(agent)
         chain_view = ChainView(max_depth_reached=0, granted_capabilities=rights.capabilities)

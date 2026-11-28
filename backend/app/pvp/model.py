@@ -61,6 +61,11 @@ Scheme = Literal["ed25519", "ed25519+ml-dsa-65"]
 Id = Annotated[StrictInt, Field(ge=1, le=2**31 - 1)]
 UnixTime = Annotated[StrictInt, Field(ge=0, le=2**53 - 1)]
 Sha256Hex = Annotated[StrictStr, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+# a stable reason code (app/core/reason_codes.py, docs/pvp/reason-codes.md)
+ReasonCode = Annotated[StrictStr, StringConstraints(pattern=r"^(ok|[a-z_]+\.[a-z_]+)$", max_length=40)]
+# the argument rules checked for a call: {policy, tool, arg, op, limit, effect,
+# outcome} - and, in the answer to the check only, the value or value_omitted
+Checked = Annotated[List[Dict[StrictStr, Any]], Field(max_length=100)]
 Base64 = Annotated[StrictStr, StringConstraints(min_length=4, max_length=6000, pattern=r"^[A-Za-z0-9+/]+={0,2}$")]
 Name = Annotated[StrictStr, StringConstraints(min_length=1, max_length=100)]
 ActionType = Annotated[StrictStr, StringConstraints(min_length=1, max_length=50, pattern=r"^[a-z][a-z0-9_.-]*$")]
@@ -276,6 +281,9 @@ class PVPCheck(_ActionShape):
     permit: Optional[Annotated[StrictStr, Field(max_length=4096)]] = None
     permit_id: Optional[Annotated[StrictStr, Field(max_length=64)]] = None
     permit_redeemed_at: Optional[UnixTime] = None
+    # why, for machines (docs/pvp/reason-codes.md), and the argument rules checked
+    reason_code: Optional[ReasonCode] = None
+    checked: Optional[Checked] = None
 
 
 class PVPActionRecord(_ActionShape):
@@ -408,7 +416,7 @@ class PVPToolDefinition(BaseModel):
 
 # members added after evidence was first written: left out when empty, so the
 # evidence of older actions keeps exactly the form - and the hash - it was sealed with
-_LATER_MEMBERS = ("release", "requested", "mandate", "tool_definition")
+_LATER_MEMBERS = ("release", "requested", "mandate", "tool_definition", "reason_code", "checked")
 
 
 class PVPAction(_ActionShape):
@@ -440,6 +448,10 @@ class PVPAction(_ActionShape):
     # the definition of the tool the call was checked against, and the one
     # pinned for it (supply chain, ASI04)
     tool_definition: Optional[PVPToolDefinition] = None
+    # the stable reason code of the decision, and the argument rules the check
+    # checked - what and how it came out, never the values (docs/pvp/reason-codes.md)
+    reason_code: Optional[ReasonCode] = None
+    checked: Optional[Checked] = None
 
     @model_serializer(mode="wrap")
     def _without_empty_later_members(self, handler):

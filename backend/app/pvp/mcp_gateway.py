@@ -51,6 +51,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.reason_codes import Refusal
 from app.core.db_race import insert_or_get
 from app.pvp import enforcement
 from app.models.agent import Agent
@@ -281,9 +282,11 @@ class MCPGateway:
             tool_digest=live_digest), digest_by=proxy_actions.EXECUTOR)
         refusal = None
         if live_error:
-            refusal = f"MCP gateway: the upstream server could not confirm the tool ({live_error[:100]})"
+            refusal = Refusal("gateway.upstream_unconfirmed",
+                              f"MCP gateway: the upstream server could not confirm the tool ({live_error[:100]})")
         elif live_digest != tool.digest:
-            refusal = "MCP gateway: the tool's definition changed upstream since it was approved (ASI04)"
+            refusal = Refusal("gateway.definition_changed",
+                              "MCP gateway: the tool's definition changed upstream since it was approved (ASI04)")
         if check.decision != ALLOWED or refusal:
             action = await orc.record_executed(org_id, check, input_data=arguments, output=None,
                                                   duration_ms=None, executed_by=proxy_actions.EXECUTOR,
@@ -330,11 +333,13 @@ class MCPGateway:
 
         refusal = None
         if await enforcement.enforced(self.db, org_id):
-            refusal = "MCP gateway: " + enforcement.REFUSAL
+            refusal = Refusal("enforcement.executor_only", "MCP gateway: " + enforcement.REFUSAL)
         elif live_error:
-            refusal = f"MCP gateway: the upstream server could not confirm the tool ({live_error})"
+            refusal = Refusal("gateway.upstream_unconfirmed",
+                              f"MCP gateway: the upstream server could not confirm the tool ({live_error})")
         elif live_digest != pinned:
-            refusal = "MCP gateway: the tool's definition changed upstream since it was approved (ASI04)"
+            refusal = Refusal("gateway.definition_changed",
+                              "MCP gateway: the tool's definition changed upstream since it was approved (ASI04)")
         if check.decision != ALLOWED or refusal:
             action = await orc.record_executed(org_id, check, input_data=arguments, output=None,
                                                   duration_ms=None, executed_by=EXECUTOR, refusal=refusal)

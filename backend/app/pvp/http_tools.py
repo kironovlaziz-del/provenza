@@ -51,6 +51,7 @@ from fastapi import status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.reason_codes import Refusal
 from app.core.db_race import insert_or_get
 from app.pvp import enforcement
 from app.core.errors import api_error
@@ -240,22 +241,25 @@ class HttpToolGateway:
 
         refusal = None
         if executor == EXECUTOR and await enforcement.enforced(self.db, org_id):
-            refusal = "HTTP tool gateway: " + enforcement.REFUSAL
+            refusal = Refusal("enforcement.executor_only", "HTTP tool gateway: " + enforcement.REFUSAL)
         elif executor == EXECUTOR and (tool.credential_source or "none") != "none":
             # this server holds no credential (app/pvp/sealed.py): the egress proxy opens it
-            refusal = ("HTTP tool gateway: the tool's credential is sealed to the egress proxies; "
-                       "call it through an egress proxy")
+            refusal = Refusal("gateway.credential_sealed",
+                              "HTTP tool gateway: the tool's credential is sealed to the egress proxies; "
+                              "call it through an egress proxy")
         elif manifest_digest(definition(tool)) != tool.digest:
-            refusal = "HTTP tool gateway: the tool's definition differs from the one pinned (ASI04)"
+            refusal = Refusal("gateway.definition_changed",
+                              "HTTP tool gateway: the tool's definition differs from the one pinned (ASI04)")
         problems = argument_problems(tool.input_schema, arguments, tool.url, tool.body_encoding)
         if problems and not refusal:
-            refusal = "HTTP tool gateway: arguments refused: " + "; ".join(problems[:5])
+            refusal = Refusal("gateway.arguments_invalid",
+                              "HTTP tool gateway: arguments refused: " + "; ".join(problems[:5]))
         built = None
         if not refusal:
             try:
                 built = build_request(tool, arguments)
             except ValueError as exc:
-                refusal = f"HTTP tool gateway: arguments refused: {exc}"
+                refusal = Refusal("gateway.arguments_invalid", f"HTTP tool gateway: arguments refused: {exc}")
         if check.decision != ALLOWED or refusal:
             action = await orc.record_executed(org_id, check, input_data=arguments, output=None,
                                                   duration_ms=None, executed_by=executor, refusal=refusal)

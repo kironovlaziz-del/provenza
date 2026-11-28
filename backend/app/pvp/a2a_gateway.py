@@ -40,6 +40,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.reason_codes import Refusal
 from app.core.db_race import insert_or_get
 from app.pvp import enforcement
 from app.core.outbound import validate_url
@@ -246,11 +247,13 @@ class A2AGateway:
 
         refusal = None
         if executor == EXECUTOR and await enforcement.enforced(self.db, org_id):
-            refusal = "A2A gateway: " + enforcement.REFUSAL
+            refusal = Refusal("enforcement.executor_only", "A2A gateway: " + enforcement.REFUSAL)
         elif live_error:
-            refusal = f"A2A gateway: the remote agent's card could not be confirmed ({live_error})"
+            refusal = Refusal("gateway.upstream_unconfirmed",
+                              f"A2A gateway: the remote agent's card could not be confirmed ({live_error})")
         elif live != pinned:
-            refusal = "A2A gateway: the remote agent's card changed since it was approved (ASI04)"
+            refusal = Refusal("gateway.definition_changed",
+                              "A2A gateway: the remote agent's card changed since it was approved (ASI04)")
         if check.decision != ALLOWED or refusal:
             action = await orc.record_executed(org_id, check, input_data=params, output=None, duration_ms=None,
                                                   executed_by=executor, refusal=refusal)

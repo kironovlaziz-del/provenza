@@ -252,6 +252,9 @@ class ActionCheckResponse(BaseModel):
     check_id: Optional[str] = None        # single-use token for /actions/record
     expires_at: Optional[datetime] = None
     permit: Optional[str] = None          # allowed: the signed permit to hand to the tool (JWS)
+    # why, for machines (docs/pvp/reason-codes.md), and the argument rules checked, with the values sent
+    reason_code: Optional[str] = None
+    checked: Optional[List[Dict[str, Any]]] = None
 
 
 class ActionRecordRequest(BaseModel):
@@ -289,6 +292,7 @@ class ActionOut(BaseModel):
     tool_name: Optional[str]
     policy_check_result: Optional[str]
     reason: Optional[str]
+    reason_code: Optional[str] = None
     duration_ms: Optional[int]
     created_at: datetime
     check_id: Optional[int] = None

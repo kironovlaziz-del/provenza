@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import webauthn
 from app.core.agent_signing import key_fingerprint
+from app.core.reason_codes import Refusal
 from app.models.policy_release import PolicyRelease, PolicyReleaseSignature
 from app.pvp import policy_bundle as pb
 
@@ -125,9 +126,11 @@ class SignedPolicy:
     def refusal(self, now: Optional[float] = None) -> Optional[str]:
         """Why nothing is allowed under this release, or None."""
         if self.problem:
-            return f"the signed policy (release #{self.number}) does not verify: {self.problem}"
+            return Refusal("signed_policy.not_in_force",
+                           f"the signed policy (release #{self.number}) does not verify: {self.problem}")
         if (time.time() if now is None else now) > self.not_after:
-            return f"the signed policy (release #{self.number}) expired; administrators must sign a new release"
+            return Refusal("signed_policy.not_in_force", f"the signed policy (release #{self.number}) expired; "
+                                                         f"administrators must sign a new release")
         return None
 
     # ------------------------------------------------------------------ agents
@@ -135,11 +138,12 @@ class SignedPolicy:
         """(the agent with its signed rights, None) or (None, why it may not act)."""
         entry = (self.bundle.get("agents") or {}).get(str(live.id))
         if entry is None:
-            return None, f"agent #{live.id} is not in the signed policy (release #{self.number})"
+            return None, Refusal("signed_policy.agent_not_listed",
+                                 f"agent #{live.id} is not in the signed policy (release #{self.number})")
         signed_fp = (self.manifest.get("agents") or {}).get(str(live.id))
         if signed_fp != key_fingerprint(live.public_key, live.pq_public_key):
-            return None, (f"agent #{live.id}'s key is not the one in the signed manifest "
-                          f"(release #{self.number})")
+            return None, Refusal("signed_policy.agent_key", f"agent #{live.id}'s key is not the one in the "
+                                                            f"signed manifest (release #{self.number})")
         return SignedAgent(live, entry), None
 
     def policies(self, agent_id: int) -> List[Dict[str, Any]]:

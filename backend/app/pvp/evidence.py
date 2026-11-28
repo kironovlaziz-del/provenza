@@ -70,6 +70,8 @@ def action_view(action, check_token: Optional[str] = None, check=None) -> PVPAct
                                action.signer_public_key, action.signer_pq_public_key),
         executed_by=action.executed_by,
         witness=action.witness,
+        reason_code=getattr(action, "reason_code", None),
+        checked=getattr(check, "checked", None) or None,
         **_authority(check),
     )
 

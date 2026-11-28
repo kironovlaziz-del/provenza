@@ -189,7 +189,9 @@ A tool the Tool Registry does not know is denied and added as `pending` for
 an administrator to approve: the registry's default mode is `enforce`.
 
 The answer is `action.check`: `decision` ∈ {`allowed`, `denied`,
-`pending_approval`}, `reason`, `incident_type`, `policy_id`,
+`pending_approval`}, `reason`, `reason_code` (a stable code for machines,
+[reason-codes.md](reason-codes.md)), `checked` (the argument rules checked,
+with the values the caller sent), `incident_type`, `policy_id`,
 `required_capabilities`, and a `check_id` that
 
 - is random, single-use and expires at `expires_at` (five minutes by
@@ -372,6 +374,13 @@ actions keeps exactly the form and hash it was sealed with:
   the agent signed its request, the `tool_digest` it signed there). Present
   for calls the Tool Registry judges, when there is a digest or a pin;
   never for egress, proxy routes or model calls.
+
+**Reason members.** Two more members are present only when they have a
+value ([reason-codes.md](reason-codes.md)): `reason_code`, the stable code of
+the action's decision (also when an executor refused after an allowed
+check, e.g. `gateway.definition_changed`), and `checked`, the argument rules
+its check checked - `{"policy", "tool", "arg", "op", "limit", "effect",
+"outcome"}`, never the values.
 
 **The signed task.** A person (administrator or approver) gives an agent a
 task by signing, with the session key their passkey certified (as an

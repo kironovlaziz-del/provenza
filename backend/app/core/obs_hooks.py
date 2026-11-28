@@ -94,6 +94,7 @@ def to_event(obj) -> Optional[Tuple[int, dict]]:
             action_type=_short(d.get("action_type"), 50),
             tool=_short(d.get("tool_name")),
             policy_id=d.get("policy_id"),
+            reason_code=d.get("reason_code"),       # a fixed code, never the free-text reason
         )
         if kind == "action.checked":
             ev.update(decision=d.get("decision"), guards=guards_in(d.get("reason")), incident_type=d.get("incident_type"))

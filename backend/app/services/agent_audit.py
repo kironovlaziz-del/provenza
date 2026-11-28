@@ -15,6 +15,7 @@ from app.models.delegation import DelegationChain
 from app.models.agent_action import AgentAction, AgentIncident, ActionCheck
 from app.core import trace_context
 from app.core.agent_signing import content_hash
+from app.core.reason_codes import final, without_values
 from app.services.agent_rights import Rights
 from app.services.agent_policy_engine import (
     check_action,
@@ -39,7 +40,8 @@ def stricter(live: Decision, signed: Decision, number: int) -> Decision:
     reason says where it comes from."""
     if RANK.get(signed.result, 2) > RANK.get(live.result, 2):
         out = Decision(signed.result, f"signed policy (release #{number}): {signed.reason}", signed.incident_type,
-                       matched_policy_id=signed.matched_policy_id, boundary=signed.boundary)
+                       matched_policy_id=signed.matched_policy_id, boundary=signed.boundary, code=signed.code,
+                       checked=signed.checked)
     else:
         out = live
     out.required_capabilities = sorted(set(getattr(live, "required_capabilities", None) or [])
@@ -98,7 +100,9 @@ async def signed_rows_refusal(db: AsyncSession, signed, org_id: int, action_type
         if section == "ai_providers" and section not in signed.bundle:
             continue    # a release signed before connections were in the bundle does not state them
         if signed.row(section, row_id) != view:
-            return f"the {what} is not configured as in the signed policy (release #{signed.number})"
+            from app.core.reason_codes import Refusal
+            return Refusal("signed_policy.row_unsigned",
+                           f"the {what} is not configured as in the signed policy (release #{signed.number})")
     return None
 
 
@@ -343,6 +347,7 @@ class AgentAudit:
             policy_check_result=decision.result if decision else None,
             policy_id=decision.matched_policy_id if decision else None,
             reason=decision.reason if decision else None,
+            reason_code=final(decision) if decision else None,
             signature=signature,
             duration_ms=duration_ms,
             check_id=check_id,
@@ -410,6 +415,8 @@ class AgentAudit:
             action_capabilities=sorted(action_capabilities or []),
             decision=decision.result,
             reason=decision.reason,
+            reason_code=final(decision),
+            checked=without_values(getattr(decision, "checked", None)),
             incident_type=decision.incident_type,
             policy_id=decision.matched_policy_id,
             boundary=bool(getattr(decision, "boundary", False)),
@@ -496,6 +503,8 @@ class AgentAudit:
             reason=chk.reason or "",
             incident_type=chk.incident_type,
             matched_policy_id=chk.policy_id,
+            code=chk.reason_code,
+            checked=chk.checked,
         )
         return chk, decision
 
