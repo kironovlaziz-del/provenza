@@ -127,6 +127,13 @@ class ActionCheck(Base):
     # the task a person gave, signed, that the agent named for this call
     mandate_id = Column(Integer, ForeignKey("task_mandates.id", ondelete="SET NULL"))
     mandate_sha256 = Column(String(64))
+    # the tool's definition as the call was checked (supply chain, ASI04): the
+    # digest the check was given, who obtained it (a gateway or proxy that
+    # computed it, or "agent" - reported), and the digest pinned for the tool
+    # in the Tool Registry at that moment (app/pvp/model.py, PVPToolDefinition)
+    tool_digest = Column(String(64))
+    tool_digest_by = Column(String(20))
+    tool_pinned_digest = Column(String(64))
     # the agent reached past a boundary it was given (Decision.boundary):
     # what automatic containment counts (app/services/containment.py)
     boundary = Column(Boolean, nullable=False, default=False, server_default="false")

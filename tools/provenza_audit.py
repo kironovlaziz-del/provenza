@@ -65,7 +65,9 @@ not share code with one, so what it says does not depend on trusting either.
         docs/proof-of-authority.md): the receipt as above, and the chain of
         authority behind it - the signed policy release it was decided
         under, verified back to the organization's first release; the
-        agent's rights and key in that release; each delegation hop signed
+        agent's rights and key in that release; the tool definition the
+        call was checked with against the one that release pins; each
+        delegation hop signed
         by the delegating agent's key; the agent's own signature on the
         call; the approver's passkey listed in the signed manifest; and the
         task a person gave, when the call names one - signed with their
@@ -122,6 +124,7 @@ Exit status: 0 = verified, 1 = not verified, 2 = usage / input error.
 
 import argparse
 import base64
+import fnmatch
 import hashlib
 import json
 import sys
@@ -893,6 +896,87 @@ def check_hop(h, manifest=None):
     return fp
 
 
+DEFINITION_FORM = "json-sorted-compact-utf8"   # docs/pvp/spec.md, 3.4: tool_definition
+DIGEST_SOURCES = ("agent", "mcp_gateway", "a2a_gateway", "http_gateway", "egress_proxy")
+_GLOB = set("*?[")
+
+
+def _norm_digest(value):
+    """A reported digest as the server keeps it: lowercase hex without
+    "sha256:"; a value that is not a SHA-256 is not kept (None)."""
+    if not isinstance(value, str) or not value:
+        return None
+    value = value.strip().lower()
+    value = value[7:] if value.startswith("sha256:") else value
+    return value if len(value) == 64 and all(c in "0123456789abcdef" for c in value) else None
+
+
+def registry_entry(entries, tool):
+    """The Tool Registry entry that applies to a tool, found as the server
+    finds it: its exact name first, else the longest matching glob.
+    Returns (pattern, entry) or (None, None)."""
+    if tool in entries:
+        return tool, entries[tool]
+    globs = [p for p in entries if _GLOB & set(p) and fnmatch.fnmatchcase(tool, p)]
+    if not globs:
+        return None, None
+    best = max(globs, key=len)
+    return best, entries[best]
+
+
+def check_tool_definition(action, bundle=None):
+    """The tool's definition as the call was checked (the evidence's
+    tool_definition): the digest the check was given against the one pinned
+    for the tool - in the signed release when there is one. Returns (line or
+    None, links not proven); raises Fail when an allowed call contradicts
+    the signed Tool Registry."""
+    td = action.get("tool_definition")
+    if td is None:
+        return None, []     # older evidence, or a call the supply chain does not judge
+    if td.get("form") != DEFINITION_FORM or td.get("alg") != "sha-256" or td.get("by") not in DIGEST_SOURCES:
+        raise Fail(f"tool definition: unknown form, algorithm or source ({td.get('form')}, {td.get('alg')}, "
+                   f"{td.get('by')})")
+    digest, pinned, by = td.get("digest"), td.get("pinned"), td["by"]
+    allowed, tool, gaps = action.get("decision") == "allowed", action["tool_name"], []
+    if by == "agent":
+        req = action.get("requested")
+        if req is not None and _norm_digest(req["payload"].get("tool_digest")) != digest:
+            raise Fail("tool definition: the digest is not the one the agent signed in its request")
+        who = "reported by the agent"
+        gaps.append("tool: the definition's digest is the agent's own report - no Provenza gateway or proxy "
+                    "computed it")
+    else:
+        who = f"computed by the Provenza {by}"
+    shown = digest[:16] if digest else "none"
+    if bundle is not None:
+        reg = bundle.get("tool_registry") or {}
+        mode = reg.get("mode") or "enforce"
+        pattern, entry = registry_entry(reg.get("entries") or {}, tool)
+        signed_pin = (entry or {}).get("pinned_digest")
+        if signed_pin is None:
+            return (f"tool:       definition {shown} ({who}); the signed Tool Registry pins none for {tool}",
+                    gaps)
+        if digest == signed_pin:
+            return (f"tool:       definition {shown} ({who}) is the one the signed Tool Registry pins for "
+                    f"{pattern}", gaps)
+        if allowed and mode == "enforce" and entry.get("status") == "approved":
+            raise Fail(f"tool definition: {'no digest' if digest is None else 'digest ' + shown} - the signed "
+                       f"Tool Registry pins {signed_pin[:16]} for {pattern} (enforce), yet the action was allowed")
+        if allowed:
+            gaps.append(f"tool: the definition ({shown}) is not the one the signed Tool Registry pins for "
+                        f"{pattern} ({signed_pin[:16]}); the registry was in {mode} mode or the entry "
+                        f"{entry.get('status')} - it did not refuse it")
+            return None, gaps
+        return (f"tool:       definition {shown} ({who}) is not the one the signed Tool Registry pins for "
+                f"{pattern} ({signed_pin[:16]}) - the call was refused", gaps)
+    # no signed release: the pin is the server's word
+    if pinned is None:
+        return f"tool:       definition {shown} ({who}); nothing was pinned for it", gaps
+    same = "is" if digest == pinned else "is NOT"
+    return (f"tool:       definition {shown} ({who}) {same} the one the Tool Registry pinned ({pinned[:16]}; "
+            f"the server's word - no signed release)", gaps)
+
+
 def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
     """Proof of Authority (docs/proof-of-authority.md). Returns (lines to
     print, links not proven)."""
@@ -913,7 +997,7 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
         key_fp, how = fingerprint(sb["public_key"], sb.get("pq_public_key")), "signed the request for this call"
 
     # 1-2. the signed policy and the agent's rights in it
-    manifest = None
+    manifest = bundle = None
     ref = action.get("release")
     if ref:
         docs = doc.get("releases") or []
@@ -947,6 +1031,12 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
     else:
         gaps.append("policy: the action names no signed release - the organization had none in force, or the "
                     "action predates Proof of Authority; its rights rest on the server's word")
+
+    # 2a. the tool's definition: the one approved, pinned in the signed policy
+    tline, tgaps = check_tool_definition(action, bundle)
+    if tline:
+        lines.append(tline)
+    gaps += tgaps
 
     # 3. the delegation chain
     if action.get("chain_id"):
@@ -1206,6 +1296,10 @@ def cmd_receipt(args) -> int:
         print(f"          witnessed by egress proxy key {action['witness']['key_fingerprint']} (agent signature "
               f"{w.get('agent_signature')}; signed policy "
               f"{'release #%s' % w['policy']['release'] if w.get('policy') else 'none'})")
+    if action.get("tool_definition"):
+        td = action["tool_definition"]
+        print(f"          tool definition {(td.get('digest') or 'none')[:16]} ({td.get('form')}, by {td.get('by')}); "
+              f"pinned {(td.get('pinned') or 'none')[:16]} - checked against the signed release by 'authority'")
     if doc.get("approval"):
         ap = doc["approval"]
         print(f"          approved by user {ap['statement']['user_id']} (approval {ap['approval_id']}): signed with "
