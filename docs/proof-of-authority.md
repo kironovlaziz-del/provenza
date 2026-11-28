@@ -101,11 +101,12 @@ What each line checks:
 | Link | Checked |
 |---|---|
 | **task** | When the call names a task: the file carries the task the evidence names (its statement hashes to it), the person's session key signed it and their passkey certified that key, and an allowed call is inside it - the agent it was given to or the root of its delegation chain, the tool, the time. The text is what the person signed. A task that ended carries what ended it, signed by a person (their end statement, or the task that replaced it); an allowed call dated after that is a failure. |
-| **policy** | The release the action names (number and bundle hash, part of its sealed evidence) is in the file, and so is every release before it, back to the organization's first. Each one hashes to what was signed, carries its governing quorum's passkey signatures (WebAuthn, the person verified), and is governed by the release before it. `--passkey`: one of your passkeys signed the release the action was decided under. |
+| **policy** | The release the action names (number and bundle hash, part of its sealed evidence) is in the file, and so is every release before it, back to the organization's first. Each one hashes to what was signed, carries its governing quorum's passkey signatures (WebAuthn, the person verified), and is governed by the release before it; the history starts at release #1. A quorum counts people and passkeys: one passkey listed for two administrators counts once. A passkey's fingerprint is computed from its key, never read from the file. Every release is the organization's whose signed audit log holds the action (the checkpoint's, not what the file says), and for an allowed action the release was signed before the action was recorded and had not passed its `not_after`. `--passkey`: one of your passkeys signed the release the action was decided under. |
 | **rights** | For an allowed action, the signed bundle has the agent active and the tool in its allowed tools. The agent's key is the one the signed manifest lists. |
 | **tool** | When the evidence names the tool's definition (`tool_definition`): its digest - computed by the gateway or proxy that fetched the definition, or reported by the agent - against the digest the signed release's Tool Registry pins for the tool (exact name first, else the longest matching pattern). An allowed call whose digest differs, or that has none, while the signed registry enforces a pin, is a failure. A refused call shows the two digests. Without a signed release the pin compared is the one the server recorded. |
-| **delegation** | Each hop that brought the agent into its chain is signed by the delegating agent's key, and that key is in the signed manifest. A hop that names its tools passes this one on. |
+| **delegation** | Each hop that brought the agent into its chain is signed by the delegating agent's key, and that key is in the signed manifest. A hop signed for another chain is a failure. A hop that names its tools passes this one on, and for an allowed action the grant had not expired (`expires_in` from its signed `issued_at`). A task given to the root of the chain counts only for the root reached through those hops. |
 | **agent** | The agent's own signature: on its action record (SDKs), or on the request for this call when a Provenza gateway executed it (agent mode signs each MCP call). |
+| **witness** | When an egress proxy sent the call: its signed receipt names exactly this action (part of the receipt check), and its key is the one the signed manifest lists for a proxy. |
 | **approval** | When a person approved the call: the receipt's signed approval (session key certified by passkey), and that passkey is listed in the signed manifest. |
 | **record** | Everything in the receipt: the evidence is a leaf of its seal, the seal a record of the audit log, the log signed by the audit key. |
 
@@ -124,6 +125,8 @@ and the first line reads `VERIFIED, WITH GAPS`:
 - `task` - the passkey of the person who gave the task is not in the signed
   manifest (added after the release): who they are rests on the server's
   word. The next signed release lists it.
+- `witness` - the proxy's key is not in the signed manifest (registered
+  after the release): which proxy signed rests on the server's word.
 - `tool` - the definition's digest is the agent's own report (no Provenza
   gateway or proxy computed it); or an allowed call's definition differs
   from the pinned one because the signed Tool Registry was in `monitor`
@@ -178,6 +181,7 @@ test keys, the way it makes them for an organization:
 | `proof-of-authority-approved.json` | a payment held for a person and approved with the approver's passkey |
 | `proof-of-authority-delegated.json` | an action in a delegation chain, the hop signed by the delegating agent |
 | `receipt-proxy-witness.json` | a call the egress proxy sent with the credential it holds, with the proxy's own signed receipt (`witness`) |
+| `proof-of-authority-proxy-witness.json` | the same call's Proof of Authority: the proxy's key is the one the signed manifest lists |
 | `completeness.json` | every action of one agent over a period |
 
 The trust anchors to give the tool are in `sdk/testdata/authority-vectors.json`
@@ -199,7 +203,10 @@ python tools/audit_vectors.py sdk/testdata/authority-vectors.json --exec "./my-v
 The fields are those of the audit log's vectors
 ([audit-proofs.md](audit-proofs.md#test-vectors)), with `args.passkey`,
 `args.agent_fingerprint`, `args.proxy_fingerprint` and `args.require_full` for
-the options of the same names. The action's hashes are in the two canonical
+the options of the same names. Some cases are forgeries made with keys of
+their own (a first release made again with another passkey, a manifest
+claiming a trusted passkey's fingerprint, one passkey for a quorum of two),
+and one shows a limit on purpose (`authority/release-re-signed-without-pin`). The action's hashes are in the two canonical
 forms of the [PVP specification](pvp/spec.md), section 2 - neither is RFC
 8785: the signed payloads, `input_sha256`, `output_sha256` and the evidence
 use sorted keys, no whitespace and `\uXXXX` for non-ASCII; a tool definition
@@ -217,7 +224,18 @@ every case.
   Passkeys*), the agent's key from its owner.
 - **The history starts at the first release.** Whoever signed the first
   release defined the first quorum; the tool shows it, and `--passkey`
-  pins what you trust.
+  pins what you trust. Without `--passkey`, a file whose first release was
+  made again by someone with a passkey of their own still verifies (the
+  test vectors show it: `authority/release-re-signed-without-pin`); its
+  policy line then names their passkey, not your administrator's.
+- **A later release is not shown.** The file proves the release the
+  action names was signed and in force by its dates; that no newer release
+  had replaced it rests on the server's word.
+- **The hop that starts a chain** is signed before the chain has an id, so
+  which chain it started rests on the server's word: a file could show a
+  genuine first hop of another chain to the same agent. Hops after the
+  first name their chain in what is signed, and a hop of another chain is
+  refused.
 - **Server-generated keys are not evidence** of the agent
   ([security model](security-model.md)). Re-enroll such agents with their
   own keys.

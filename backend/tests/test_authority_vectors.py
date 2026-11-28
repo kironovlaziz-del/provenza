@@ -30,6 +30,7 @@ from app.core.agent_signing import content_hash, key_fingerprint
 from app.models.agent_action import AgentAction
 from app.pvp import seal as seals
 from app.pvp import signed_policy
+from tests import forgery
 from tests.conftest import auth_headers
 from tests.delegation_helpers import delegation_body
 from tests.test_audit_vectors import runner
@@ -49,6 +50,7 @@ SAMPLE_FILES = {
     "authority/approved": "proof-of-authority-approved.json",
     "authority/delegated": "proof-of-authority-delegated.json",
     "receipt/proxy-witness": "receipt-proxy-witness.json",
+    "authority/proxy-witness": "proof-of-authority-proxy-witness.json",
     "completeness/agent-period": "completeness.json",
 }
 
@@ -210,6 +212,7 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
     assert done.status_code == 200, done.text
     witnessed = (await client.get(f"/api/v1/pvp/receipts/{done.json()['action_id']}",
                                   headers=auth_headers(admin_token))).json()
+    witnessed_authority = await _authority(client, admin_token, done.json()["action_id"])
 
     # -- 5. every action of the MCP agent over the period
     await _call(client, worker, "tools/call", {"name": "files.read", "arguments": {"path": "summary.txt"}})
@@ -250,6 +253,14 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
         _case("authority/unsigned-call-has-gaps", "authority", dict(trust), unsigned,
               why="the agent did not sign this MCP call (no agent mode): verified, and the missing link is "
                   "reported as not proven"),
+        _case("authority/proxy-witness", "authority", {**trust, "passkey": [admin_fp]}, witnessed_authority,
+              why="the call the egress proxy sent: its receipt is signed with the proxy key the signed manifest "
+                  "lists"),
+        _case("authority/release-re-signed-without-pin", "authority", dict(trust),
+              forgery.resign_first_release(full),
+              why="a LIMIT, shown on purpose: the file's first release made again by someone with a passkey of "
+                  "their own verifies when no --passkey is given - the first release's quorum is whoever signed "
+                  "it. Pin the administrators' passkeys (--passkey): see authority/release-re-signed-with-pin"),
     ]
 
     def bad(name, base, change, why, args=None, command="authority"):
@@ -273,6 +284,23 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
     DELETE = object()
     a = ["receipt", "action"]
     rel = ["releases", -1, "bundle"]
+    bad("authority/release-re-signed-with-pin", forgery.resign_first_release(full), lambda d: None,
+        "the first release made again with another passkey: --passkey pins the administrator's, and it did not "
+        "sign", args={**trust, "passkey": [admin_fp]})
+    bad("authority/release-re-signed-claiming-the-pinned-passkey", forgery.resign_first_release(full, admin_fp),
+        lambda d: None, "the first release made again, its manifest claiming the trusted fingerprint for the "
+        "forger's passkey: a fingerprint is computed from the key, never read from the file",
+        args={**trust, "passkey": [admin_fp]})
+    bad("authority/quorum-of-one-passkey", forgery.resign_first_release(full, admins=("1", "99"), quorum=2),
+        lambda d: None, "a quorum of two administrators met with one passkey listed for both: it counts once")
+    bad("authority/file-names-another-organization", full, put(["org_id"], 99),
+        "the file claims another organization than the one whose signed audit log holds the action")
+    bad("authority/delegation-hop-unsigned", delegated, lambda d: d["delegation"]["hops"][-1].update(
+        signed_by=None, signed_payload=None),
+        "the hop's signature was taken off: with --require-full a failure, as the signed manifest lists a key for "
+        "the delegating agent", args={**trust, "require_full": True})
+    bad("authority/delegation-hop-other-chain", delegated, put(["delegation", "hops", -1, "chain_id"], 99),
+        "a hop shown in the action's chain that belongs to another chain")
     bad("authority/unsigned-call-require-full", unsigned, lambda d: None,
         "the same file with --require-full: a link that rests on the server's word is a failure",
         args={**trust, "require_full": True})
@@ -310,7 +338,8 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
         put(["delegation", "hops", 0, "signed_payload", "task"], "drop the invoices table"),
         "the delegation hop differs from what the delegating agent signed")
     bad("receipt/witness-changed", witnessed, put(["action", "witness", "statement", "output_sha256"], "0" * 64),
-        "the proxy's receipt in the evidence was changed: the evidence no longer hashes to its seal", args={**trust, "proxy_fingerprint": [proxy_fp]}, command="receipt")
+        "the proxy's receipt in the evidence was changed: the evidence no longer hashes to its seal",
+        args={**trust, "proxy_fingerprint": [proxy_fp]}, command="receipt")
     bad("receipt/other-proxy-key", witnessed, lambda d: None, "the receipt is signed by another proxy key",
         args={**trust, "proxy_fingerprint": ["SHA256:" + "A" * 43]}, command="receipt")
 
