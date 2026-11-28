@@ -39,6 +39,22 @@
       "title": "Check Id",
       "type": "string"
     },
+    "checked": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "object"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Checked"
+    },
     "decision": {
       "enum": [
         "allowed",
@@ -137,6 +153,20 @@
       "default": "",
       "title": "Reason",
       "type": "string"
+    },
+    "reason_code": {
+      "anyOf": [
+        {
+          "maxLength": 40,
+          "pattern": "^(ok|[a-z_]+\\.[a-z_]+)$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason Code"
     },
     "required_capabilities": {
       "items": {

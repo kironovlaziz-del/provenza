@@ -135,7 +135,8 @@ async def offline_actions(db: AsyncSession, proxy: EgressProxy, actions: List[An
             org_id=org_id, agent_id=agent_id, chain_id=None, action_type=ACTION_TYPE, tool_name=p["tool_name"],
             input_data=desc, output_data=outcome, signature=req.get("signature") if signed else None,
             duration_ms=entry.get("duration_ms") if isinstance(entry.get("duration_ms"), int) else None,
-            decision=Decision(decision_s, reason, None), signed_payload=p,
+            decision=Decision(decision_s, reason, None, code=None if decision_s == ALLOWED else "proxy.refused"),
+            signed_payload=p,
             signer_public_key=agent.public_key, pq_signature=req.get("pq_signature"),
             signer_pq_public_key=agent.pq_public_key, executed_by=EXECUTOR, check_token=check_token, witness=w)
         if issues:

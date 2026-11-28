@@ -34,6 +34,8 @@ class AgentAction(Base):
     policy_check_result = Column(String(20))  # allowed, denied, pending_approval
     policy_id = Column(Integer, ForeignKey("agent_policies.id"))
     reason = Column(Text)
+    # the stable reason code of the verdict (app/core/reason_codes.py)
+    reason_code = Column(String(40))
     signature = Column(Text)
     duration_ms = Column(Integer)
     # The /actions/check this action was recorded against, and the exact
@@ -134,6 +136,10 @@ class ActionCheck(Base):
     tool_digest = Column(String(64))
     tool_digest_by = Column(String(20))
     tool_pinned_digest = Column(String(64))
+    # the stable reason code of the verdict, and the argument rules checked for
+    # the call - without the values (app/core/reason_codes.py)
+    reason_code = Column(String(40))
+    checked = Column(JSONB)
     # the agent reached past a boundary it was given (Decision.boundary):
     # what automatic containment counts (app/services/containment.py)
     boundary = Column(Boolean, nullable=False, default=False, server_default="false")

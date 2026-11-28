@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_signing import canonical_bytes
 from app.core.errors import api_error
+from app.core.reason_codes import Refusal
 from app.models.agent import Agent
 from app.models.delegation import DelegationChain
 from app.models.task_mandate import TaskMandate
@@ -209,20 +210,20 @@ async def refusal(db: AsyncSession, org_id: int, mandate_id: int, agent_id: int,
     """(the mandate, None) when the call is inside it; (None or it, why) when not."""
     row = await db.get(TaskMandate, mandate_id)
     if row is None or row.org_id != org_id:
-        return None, f"task #{mandate_id} does not exist"
+        return None, Refusal("task.unknown", f"task #{mandate_id} does not exist")
     if row.status != "active":
-        return row, f"task #{row.id} was ended"
+        return row, Refusal("task.ended", f"task #{row.id} was ended")
     if not in_force(row):
-        return row, f"task #{row.id} expired"
+        return row, Refusal("task.ended", f"task #{row.id} expired")
     acting_for = row.agent_id == agent_id
     if not acting_for and chain_id is not None:
         root = (await db.execute(select(DelegationChain.root_agent_id).where(
             DelegationChain.id == chain_id, DelegationChain.org_id == org_id))).scalar_one_or_none()
         acting_for = root == row.agent_id
     if not acting_for:
-        return row, f"task #{row.id} was given to agent #{row.agent_id}"
+        return row, Refusal("task.outside", f"task #{row.id} was given to agent #{row.agent_id}")
     if row.tools is not None and action_type != "model_call" and tool_name not in row.tools:
-        return row, f"task #{row.id} does not include the tool {tool_name}"
+        return row, Refusal("task.outside", f"task #{row.id} does not include the tool {tool_name}")
     return row, None
 
 

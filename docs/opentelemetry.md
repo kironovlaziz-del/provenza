@@ -102,6 +102,7 @@ conventions are still in development, and their names may change.
 | `gen_ai.agent.id`, `gen_ai.agent.name` | all | the agent (for a delegation, the one that delegated) |
 | `pvp.chain.id` | all | the delegation chain, if any |
 | `pvp.decision` | checked, recorded | `allowed`, `denied`, `pending_approval` |
+| `pvp.reason.code` | checked, recorded | the stable reason code of the verdict ([reason codes](pvp/reason-codes.md)), e.g. `argument.max_exceeded` |
 | `pvp.action.type`, `pvp.tool.name` | checked, recorded | `tool_call`, `api_request`, `egress`, … and the tool |
 | `gen_ai.operation.name`, `gen_ai.tool.name` | checked, recorded | `execute_tool` and the tool, for tool calls |
 | `pvp.policy.id` | checked, recorded | the policy that decided |

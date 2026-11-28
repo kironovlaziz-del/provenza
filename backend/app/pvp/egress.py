@@ -66,7 +66,7 @@ def classify_signed(signed, tool_name: Optional[str], input_data: Dict[str, Any]
     host = str((input_data or {}).get("host") or "").strip().lower()
     if not host or tool_name != PREFIX + host:
         return "invalid", Decision(DENIED, "an egress action names its host in tool_name (egress.<host>) and input.host",
-                                   None)
+                                   None, code="egress.invalid")
     match = signed_match(signed.ai_domains(), host)
     return match.policy_status, _verdict(host, match, signed.provider_policy() == "self_hosted")
 
@@ -75,12 +75,12 @@ def _verdict(host: str, match, self_hosted: bool) -> Optional[Decision]:
     if match.policy_status == "blocked":
         what = f" ({match.tool_name})" if match.tool_name else ""
         return Decision(DENIED, f"{host}{what} is blocked in the organization's AI domain catalog", BLOCKED_INCIDENT,
-                        boundary=True)
+                        boundary=True, code="egress.host_blocked")
     known = match.matched_catalog_id is not None or match.tool_name is not None
     if known and self_hosted:
         what = f" ({match.tool_name})" if match.tool_name else ""
         return Decision(DENIED, f"{host}{what} is a cloud AI service; the organization allows only self-hosted "
-                                "providers", provider_policy.INCIDENT, boundary=True)
+                                "providers", provider_policy.INCIDENT, boundary=True, code="egress.cloud_not_allowed")
     return None
 
 
@@ -93,7 +93,7 @@ async def classify(db: AsyncSession, org_id: int, tool_name: Optional[str],
     host = str((input_data or {}).get("host") or "").strip().lower()
     if not host or tool_name != PREFIX + host:
         return "invalid", Decision(DENIED, "an egress action names its host in tool_name (egress.<host>) and input.host",
-                                   None)
+                                   None, code="egress.invalid")
     match = await DomainCatalogService(db).match_domain(org_id, host)
     return match.policy_status, _verdict(host, match, await provider_policy.self_hosted_required(db, org_id))
 

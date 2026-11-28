@@ -688,7 +688,7 @@ async def check_action_endpoint(
         decision=chk.decision, reason=chk.reason + (enforcement.OBSERVATION if observe else ""),
         incident_type=chk.incident_type, policy_id=chk.policy_id,
         check_id=chk.check_id, expires_at=datetime.fromtimestamp(chk.expires_at, tz=timezone.utc),
-        permit=chk.permit,
+        permit=chk.permit, reason_code=chk.reason_code, checked=chk.checked,
     )
 
 

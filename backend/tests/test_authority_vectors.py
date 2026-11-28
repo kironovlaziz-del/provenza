@@ -105,6 +105,9 @@ def test_every_valid_sample_verifies_fully_and_names_its_links():
         assert head in heads, lines
     assert action["tool_definition"]["by"] == "mcp_gateway"
     assert action["tool_definition"]["digest"] == action["tool_definition"]["pinned"]
+    paid = CASES["authority/approved"]["document"]["receipt"]["action"]
+    assert paid["reason_code"] == "approval.granted"
+    assert [(c["arg"], c["outcome"]) for c in paid["checked"]] == [("amount", "held"), ("currency", "held")]
     witness = CASES["receipt/proxy-witness"]["document"]["action"]["witness"]
     assert witness["statement"]["type"] == "provenza.proxy.receipt"
 
@@ -159,6 +162,12 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
     server, worker = await _ready(client, admin_token, fake)          # MCP tool files.read, pinned
     await _gate(client, admin_token)                                   # payments.charge needs a person
     payer = await _paying_agent(client, admin_token)
+    r = await client.post("/api/v1/agents/policies/", json={      # and at most 1000 EUR or USD, checked
+        "name": "payment limits", "agent_id": payer["id"], "priority": 100, "rules": {"argument_rules": [
+            {"tool": "payments.*", "arg": "amount", "op": "max", "value": 1000, "effect": "deny"},
+            {"tool": "payments.*", "arg": "currency", "op": "in", "value": ["EUR", "USD"], "effect": "deny"}]}},
+        headers=auth_headers(admin_token))
+    assert r.status_code == 200, r.text
     lead, helper = await _agent(client, admin_token), await _agent(client, admin_token)
     _, proxy, billing = await _setup(client, admin_token)              # egress route stripe, a proxy
     proxy_key = await _registered(client, proxy)
@@ -241,7 +250,8 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
                   "release, the agent's signed request for this call, the sealed record"),
         _case("authority/approved", "authority", {**trust, "passkey": [admin_fp], "require_full": True}, approved,
               why="a payment held for a person, approved with the approver's passkey listed in the signed "
-                  "manifest; the agent signed its record"),
+                  "manifest; the agent signed its record. Its evidence names the reason (approval.granted) and "
+                  "the argument rules checked (amount, currency), without the values"),
         _case("authority/delegated", "authority", {**trust, "require_full": True}, delegated,
               why="an agent acting in a delegation chain: the hop is signed by the delegating agent's key, "
                   "listed in the signed manifest"),

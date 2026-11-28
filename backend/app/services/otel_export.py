@@ -9,8 +9,8 @@ What goes out
   Every event the live view shows (app/core/obs_hooks.py) - a policy check, a
   recorded action, an LLM gateway call, a delegation hop, an incident - as
   one OTLP log record with an event name (pvp.action.checked, ...). Metadata
-  only, exactly as the live view: ids, tool or model name, verdict, the
-  OWASP codes found in the reason, tokens, duration. Never arguments,
+  only, exactly as the live view: ids, tool or model name, verdict, its
+  stable reason code, the OWASP codes found in the reason, tokens, duration. Never arguments,
   prompts, outputs, the free-text reason or incident details.
 
   Attributes are PVP's own (pvp.*), so the protocol is named in every
@@ -326,6 +326,7 @@ def record(kind: str, ev: Dict[str, Any], row: Any, names: Dict[int, str]) -> Di
             ("pvp.action.type", action_type),
             ("pvp.tool.name", tool),
             ("pvp.decision", decision),
+            ("pvp.reason.code", ev.get("reason_code")),
             ("pvp.policy.id", ev.get("policy_id")),
             ("pvp.guards", ev.get("guards")),
         ]

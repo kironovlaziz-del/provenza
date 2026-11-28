@@ -41,6 +41,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.pvp import enforcement
+from app.core.reason_codes import Refusal
 from app.core import trace_context
 from app.core.agent_signing import content_hash
 from app.models.agent import Agent
@@ -270,30 +271,31 @@ class GatewayService:
             await refuse("denied", check.reason or "denied", err, decided=True)
 
         if provider is None:
-            await refuse("denied", "no route for this model",
+            await refuse("denied", Refusal("gateway.route_unavailable", "no route for this model"),
                          GatewayError(404, "model_not_routed", f"No gateway route serves model '{model}'."))
         if p_status != "active":
-            await refuse("denied", "connection disabled",
+            await refuse("denied", Refusal("gateway.route_unavailable", "connection disabled"),
                          GatewayError(503, "connection_disabled", f"The '{p_name}' connection is disabled.",
                                       "api_error"))
         if executor == EXECUTOR and await enforcement.enforced(self.db, org_id):
-            await refuse("denied", enforcement.REFUSAL,
+            await refuse("denied", Refusal("enforcement.executor_only", enforcement.REFUSAL),
                          GatewayError(403, "enforce_mode", "LLM gateway: " + enforcement.REFUSAL, "permission_error"))
         if executor == EXECUTOR and p_source != "none":
             # this server holds no provider key (app/pvp/sealed.py): an egress proxy opens it
-            await refuse("denied", "the connection's key is sealed to the egress proxies",
+            await refuse("denied", Refusal("gateway.credential_sealed",
+                                           "the connection's key is sealed to the egress proxies"),
                          GatewayError(409, "credential_at_proxy", f"The key of AI connection '{p_name}' is sealed "
                                                                   f"to the egress proxies: call the model through an "
                                                                   f"egress proxy.", "permission_error"))
         by = eff.refusing_any("providers.allow", [p_name, p_type])
         if by:
-            await refuse("denied", f"provider not allowed by the {by} policy",
+            await refuse("denied", Refusal("provider.not_allowed", f"provider not allowed by the {by} policy"),
                          GatewayError(403, "provider_not_allowed", f"The '{p_name}' connection is not allowed by "
                                                                    f"the {by} policy.", "permission_error"))
         self_hosted = await provider_policy.self_hosted_required(self.db, org_id)
         cloud = provider_policy.cloud_reason(p_type, p_base) if self_hosted else None
         if cloud:
-            await refuse("denied", f"self-hosted providers only: {cloud}",
+            await refuse("denied", Refusal("provider.cloud_not_allowed", f"self-hosted providers only: {cloud}"),
                          GatewayError(403, "provider_not_self_hosted", f"The organization allows only self-hosted "
                                                                        f"AI providers: {cloud}.", "permission_error"))
         since = datetime.now(timezone.utc) - timedelta(minutes=1)
@@ -303,7 +305,7 @@ class GatewayService:
         )).scalar_one()
         if recent >= rpm:
             by = eff.source("limits.requests_per_minute") or hier_policy.GATEWAY_SOURCE
-            await refuse("rate_limited", f"over {rpm} requests/min ({by})",
+            await refuse("rate_limited", Refusal("rate.limited", f"over {rpm} requests/min ({by})"),
                          GatewayError(429, "rate_limited", f"Rate limit of {rpm} requests per minute "
                                                            f"for this agent reached.", "rate_limit_error"))
         return {"orc": orc, "check": check, "input_data": input_data, "provider_id": provider_id, "p_type": p_type,

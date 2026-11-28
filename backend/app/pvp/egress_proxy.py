@@ -99,22 +99,25 @@ def route_rules(route: Optional[Dict[str, Any]], tool_name: Optional[str],
     slug = inp.get("route")
     if set(inp) != set(DESCRIPTOR_KEYS) or not isinstance(slug, str) or tool_name != PREFIX + slug:
         return Decision(DENIED, "a proxy action names its route in tool_name (proxy.<route>) and describes the "
-                                f"request with exactly {', '.join(DESCRIPTOR_KEYS)}", None)
+                                f"request with exactly {', '.join(DESCRIPTOR_KEYS)}", None, code="route.invalid")
     if route is None or not route.get("enabled") or route.get("slug") != slug:
-        return Decision(DENIED, f"egress route '{slug}' does not exist or is disabled", None)
+        return Decision(DENIED, f"egress route '{slug}' does not exist or is disabled", None, code="route.unknown")
     method, path, size = inp.get("method"), inp.get("path"), inp.get("body_bytes")
     if method not in (route.get("methods") or []):
-        return Decision(DENIED, f"method {method} is not allowed on route '{slug}'", None, boundary=True)
+        return Decision(DENIED, f"method {method} is not allowed on route '{slug}'", None, boundary=True,
+                        code="route.method_not_allowed")
     problem = path_problem(path) if isinstance(path, str) else "the path is missing"
     if problem:
         # a traversal segment is reaching past the route as much as a path outside it
         return Decision(DENIED, f"route '{slug}': {problem}", None,
-                        boundary=isinstance(path, str) and path.startswith("/"))
+                        boundary=isinstance(path, str) and path.startswith("/"), code="route.path_invalid")
     if not prefix_allows(path, route.get("path_prefixes")):
-        return Decision(DENIED, f"path {path} is outside route '{slug}'", None, boundary=True)
+        return Decision(DENIED, f"path {path} is outside route '{slug}'", None, boundary=True,
+                        code="route.path_outside")
     limit = route.get("max_body_bytes")
     if isinstance(size, bool) or not isinstance(size, int) or size < 0 or size > limit:
-        return Decision(DENIED, f"the body is larger than route '{slug}' allows ({limit} bytes)", None)
+        return Decision(DENIED, f"the body is larger than route '{slug}' allows ({limit} bytes)", None,
+                        code="route.body_too_large")
     return None
 
 
@@ -128,7 +131,8 @@ def route_config(route: EgressRoute) -> Dict[str, Any]:
 
 
 def _decision(chk: ActionCheck) -> Decision:
-    return Decision(chk.decision, chk.reason or "", chk.incident_type, matched_policy_id=chk.policy_id)
+    return Decision(chk.decision, chk.reason or "", chk.incident_type, matched_policy_id=chk.policy_id,
+                    code=chk.reason_code, checked=chk.checked)
 
 
 def _expected(chk: ActionCheck, check_token: str, desc: Dict[str, Any], output: Optional[Dict[str, Any]],
@@ -203,13 +207,15 @@ async def redeem(db: AsyncSession, proxy: EgressProxy, check_token: str, desc: D
     route = await route_by_slug(db, org_id, desc["route"])
     decision = _decision(chk)
     if decision.result == ALLOWED and (route is None or not route.enabled):
-        decision = Decision(DENIED, f"egress route '{desc['route']}' was disabled after the check", None)
+        decision = Decision(DENIED, f"egress route '{desc['route']}' was disabled after the check", None,
+                            code="route.unknown")
     if decision.result == ALLOWED and enforced and not chk.agent_signed:
-        decision = Decision(DENIED, "enforce mode: the agent did not sign this request itself", None)
+        decision = Decision(DENIED, "enforce mode: the agent did not sign this request itself", None,
+                            code="enforcement.agent_unsigned")
     witness = None
     if decision.result == ALLOWED and enforcement:
         decision = Decision(enforcement["decision"], f"refused by the egress proxy under the signed policy: "
-                                                     f"{enforcement['reason']}", None)
+                                                     f"{enforcement['reason']}", None, code="proxy.refused")
         witness = await _witness(db, proxy, chk, enforcement.get("receipt"),
                                  _expected(chk, check_token, desc, None, decision.result))
     if decision.result != ALLOWED:
@@ -254,7 +260,7 @@ async def complete(db: AsyncSession, proxy: EgressProxy, check_token: str, outpu
     if enforcement:
         output = None
         decision = Decision(enforcement["decision"], f"refused by the egress proxy under the signed policy: "
-                                                     f"{enforcement['reason']}", None)
+                                                     f"{enforcement['reason']}", None, code="proxy.refused")
     witness = await _witness(db, proxy, chk, receipt,
                              _expected(chk, check_token, redemption.descriptor, output, decision.result))
     if enforced and not enforcement:

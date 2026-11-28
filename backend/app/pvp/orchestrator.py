@@ -43,6 +43,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_signing import verify_agent_signature
+from app.core.reason_codes import Refusal, code_of
 from app.models.agent import Agent
 from app.models.agent_action import ActionCheck, AgentAction
 from app.models.delegation import ActionNonce, DelegationChain, DelegationHop, DelegationNonce
@@ -172,6 +173,7 @@ class PVPOrchestrator:
                                                  agent_signed=signed_request is not None or signed)
         if why is not None and decision.result != DENIED:
             decision = Decision(DENIED, why, "policy_violation", matched_policy_id=decision.matched_policy_id,
+                                checked=decision.checked,
                                 boundary=past)
         approval = None
         if decision.result == PENDING_APPROVAL:
@@ -183,7 +185,8 @@ class PVPOrchestrator:
                 caps = decision.required_capabilities
                 decision = Decision(ALLOWED, f"approved by a person (approval #{approval.id} of action "
                                              f"#{approval.action_id})", None,
-                                    matched_policy_id=decision.matched_policy_id)
+                                    matched_policy_id=decision.matched_policy_id, code="approval.granted",
+                                    checked=decision.checked)
                 decision.required_capabilities = caps
         chk = await audit.issue_check(
             org_id=org_id, agent_id=req.agent_id, chain_id=req.chain_id, action_type=req.action_type,
@@ -214,7 +217,7 @@ class PVPOrchestrator:
         if chk.decision == "allowed" and permit:
             token = await permits.issue(self.db, chk)
             await self.db.commit()
-        return self.check_out(chk, token)
+        return self.check_out(chk, token, decision.checked)
 
     async def _tool_definition(self, org_id: int, req: PVPActionRequest, by: Optional[DigestSource]):
         """(digest the call was checked with, who obtained it, digest pinned
@@ -249,19 +252,19 @@ class PVPOrchestrator:
 
         if req.mandate_id is None:
             if (await org_settings(self.db, org_id)).get("require_task_mandate"):
-                return None, ("No task from a person: this organization requires the agent to name one in its "
-                              "signed request for every call"), False
+                return None, Refusal("task.required", "No task from a person: this organization requires the "
+                                                      "agent to name one in its signed request for every call"), False
             return None, None, False
         if not agent_signed:
-            return None, ("A task is named only in the agent's own signed request; this call was not signed "
-                          "by it"), True
+            return None, Refusal("task.unsigned", "A task is named only in the agent's own signed request; this "
+                                                  "call was not signed by it"), True
         row, why = await task_mandates.refusal(self.db, org_id, req.mandate_id, req.agent_id, req.chain_id,
                                                req.tool_name, req.action_type)
         if why is None:
             return row, None, False
         # a task that ended or ran out is the person's doing, not the agent reaching past it
         lapsed = row is not None and (row.status != "active" or not task_mandates.in_force(row))
-        return row, f"Outside the task a person gave: {why}", not lapsed
+        return row, Refusal(code_of(why) or "task.outside", f"Outside the task a person gave: {why}"), not lapsed
 
     async def verify_signed_request(self, org_id: int, agent: Agent, req: PVPActionRequest) -> None:
         """The agent's own signed action.request (signature, freshness, nonce) -
@@ -373,7 +376,8 @@ class PVPOrchestrator:
             action_type=check.action_type, tool_name=check.tool_name, input_data=input_data,
         )
         if refusal:
-            decision = Decision(DENIED, refusal, None, matched_policy_id=decision.matched_policy_id)
+            decision = Decision(DENIED, refusal, None, matched_policy_id=decision.matched_policy_id,
+                                code=code_of(refusal) or "refused.other", checked=decision.checked)
             # the executor refused after the check: an approval spent on it is not used up
             await approvals.release(self.db, chk.id)
         action = await audit.record(
@@ -498,7 +502,9 @@ class PVPOrchestrator:
     # ---------------------------------------------------- PVP views of rows
 
     @staticmethod
-    def check_out(chk: ActionCheck, permit: Optional[str] = None) -> PVPCheck:
+    def check_out(chk: ActionCheck, permit: Optional[str] = None, checked=None) -> PVPCheck:
+        """`checked`: the argument rules with the values the caller sent - only
+        in the answer to its own check; the row keeps them without."""
         return PVPCheck(
             check_id=chk.token, agent_id=chk.agent_id, chain_id=chk.chain_id,
             action_type=chk.action_type, tool_name=chk.tool_name, input_sha256=chk.input_sha256,
@@ -506,6 +512,7 @@ class PVPOrchestrator:
             policy_id=chk.policy_id, required_capabilities=list(chk.action_capabilities or []),
             expires_at=_unix(chk.expires_at), permit=permit, permit_id=chk.permit_jti,
             permit_redeemed_at=_unix(chk.permit_redeemed_at) if chk.permit_redeemed_at else None,
+            reason_code=chk.reason_code, checked=checked if checked is not None else chk.checked,
         )
 
     @staticmethod

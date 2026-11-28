@@ -45,6 +45,7 @@ EFFECTS = {"deny", "require_approval"}
 MAX_RULES = 100
 MAX_PATTERN = 300
 MAX_SUBJECT = 10_000
+MAX_CHECKED = 100      # argument rules a check reports (PVP: checked)
 
 _MISSING = object()
 
@@ -218,7 +219,21 @@ def evaluate_argument_rules(rules: List[dict], tool: Optional[str], input_data: 
     """Returns ("ok" | "deny" | "approval", human-readable reason or None).
     A deny wins over an approval; the first violated rule of the winning
     effect provides the reason."""
-    verdict, detail = "ok", None
+    verdict, detail, _ = check_argument_rules(rules, tool, input_data)
+    return verdict, detail
+
+
+def check_argument_rules(rules: List[dict], tool: Optional[str], input_data: Any,
+                         checked: Optional[list] = None,
+                         policy: Optional[str] = None) -> Tuple[str, Optional[str], Optional[str]]:
+    """evaluate_argument_rules, with the reason code of the verdict
+    (app/core/reason_codes.py) - and every rule that applied to the tool
+    appended to `checked`: {policy, tool, arg, op, limit, effect, outcome}
+    ("held", "violated" or "missing") plus the value, or why it was left out
+    (reason_codes.shown_value). Rules after a deny are not checked."""
+    from app.core.reason_codes import ARGUMENT_CODES, shown_value
+
+    verdict, detail, code = "ok", None, None
     for rule in rules or []:
         if not isinstance(rule, dict) or not fnmatch.fnmatchcase(tool or "", str(rule.get("tool", ""))):
             continue
@@ -231,11 +246,20 @@ def evaluate_argument_rules(rules: List[dict], tool: Optional[str], input_data: 
             except (re.error, TypeError, ValueError):
                 holds = False  # a broken stored rule fails closed
             why = _describe(rule)
+        effect = rule.get("effect", "deny")
+        if checked is not None and len(checked) < MAX_CHECKED:
+            entry = {"policy": policy, "tool": str(rule.get("tool")), "arg": str(rule.get("arg")),
+                     "op": rule.get("op"), "limit": rule.get("value"), "effect": effect,
+                     "outcome": "missing" if actual is _MISSING else "held" if holds else "violated"}
+            if actual is not _MISSING:
+                entry.update(shown_value(actual))
+            checked.append(entry)
         if holds:
             continue
-        if rule.get("effect", "deny") == "require_approval":
+        rule_code = "argument.missing" if actual is _MISSING else ARGUMENT_CODES.get(rule.get("op"), "refused.other")
+        if effect == "require_approval":
             if verdict == "ok":
-                verdict, detail = "approval", why
+                verdict, detail, code = "approval", why, rule_code
         else:
-            return "deny", why
-    return verdict, detail
+            return "deny", why, rule_code
+    return verdict, detail, code
