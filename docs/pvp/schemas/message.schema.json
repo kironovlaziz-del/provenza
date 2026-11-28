@@ -192,6 +192,17 @@
           "default": null,
           "title": "Signed Payload"
         },
+        "tool_definition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PVPToolDefinition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "tool_name": {
           "maxLength": 100,
           "minLength": 1,
@@ -1571,6 +1582,66 @@
         "signature"
       ],
       "title": "PVPSignature",
+      "type": "object"
+    },
+    "PVPToolDefinition": {
+      "additionalProperties": false,
+      "description": "The tool's definition as the call was checked: the digest the check\nwas given (`digest`; None when none was reported as a SHA-256), the\ndigest pinned for the tool in the Tool Registry at that moment (`pinned`;\nNone when nothing was pinned), the form both were computed in, and who\nobtained `digest` (`by`).",
+      "properties": {
+        "alg": {
+          "const": "sha-256",
+          "default": "sha-256",
+          "title": "Alg",
+          "type": "string"
+        },
+        "by": {
+          "enum": [
+            "agent",
+            "mcp_gateway",
+            "a2a_gateway",
+            "http_gateway",
+            "egress_proxy"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Digest"
+        },
+        "form": {
+          "const": "json-sorted-compact-utf8",
+          "default": "json-sorted-compact-utf8",
+          "title": "Form",
+          "type": "string"
+        },
+        "pinned": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pinned"
+        }
+      },
+      "required": [
+        "by"
+      ],
+      "title": "PVPToolDefinition",
       "type": "object"
     },
     "PVPWitness": {

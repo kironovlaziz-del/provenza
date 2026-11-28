@@ -32,6 +32,7 @@ key can only act as its own agent (services/agent_identity.py).
 """
 
 import dataclasses
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
@@ -45,7 +46,8 @@ from app.core.agent_signing import verify_agent_signature
 from app.models.agent import Agent
 from app.models.agent_action import ActionCheck, AgentAction
 from app.models.delegation import ActionNonce, DelegationChain, DelegationHop, DelegationNonce
-from app.pvp.model import PVPAction, PVPActionRecord, PVPActionRequest, PVPCheck, PVPDelegation, signature_of
+from app.pvp.model import (DigestSource, PVPAction, PVPActionRecord, PVPActionRequest, PVPCheck, PVPDelegation,
+                           signature_of)
 from app.pvp import approvals, permits, signed_policy
 from app.services.agent_audit import AgentAudit
 from app.services.agent_policy_engine import ALLOWED, DENIED, PENDING_APPROVAL, Decision
@@ -59,6 +61,7 @@ DELEGATION_CLOCK_SKEW_SECONDS = 30   # tolerate small clock drift
 # the same window for signed action requests (/agents/actions/check)
 SIGNED_REQUEST_MAX_AGE_SECONDS = DELEGATION_MAX_AGE_SECONDS
 SIGNED_REQUEST_CLOCK_SKEW_SECONDS = DELEGATION_CLOCK_SKEW_SECONDS
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
 def _unix(dt: datetime) -> int:
@@ -107,7 +110,8 @@ class PVPOrchestrator:
     # ------------------------------------------------------------ actions
 
     async def check(self, org_id: int, req: PVPActionRequest, *, require_signature: bool = False,
-                    permit: bool = True, signed_request: Optional[PVPActionRequest] = None) -> PVPCheck:
+                    permit: bool = True, signed_request: Optional[PVPActionRequest] = None,
+                    digest_by: Optional[DigestSource] = None) -> PVPCheck:
         """Run the policy engine for a proposed action and issue a single-use
         check bound to exactly this action (agent, chain, tool, input hash,
         capabilities, verdict).
@@ -124,7 +128,11 @@ class PVPOrchestrator:
         signed release the verdict was given under.
         signed_request: the agent's own signed request, already verified by
         the caller (verify_signed_request), for an executor that checks with
-        what it computed itself (the tool digest) - the request it was given."""
+        what it computed itself (the tool digest) - the request it was given.
+        digest_by: the gateway or egress proxy that computed req.tool_digest
+        itself from the definition it holds or fetched; None - the agent
+        reported it. Kept with the digest pinned for the tool at this moment
+        for the action's evidence (PVPToolDefinition)."""
         checked = (await self.db.execute(select(Agent).where(
             Agent.id == req.agent_id, Agent.org_id == org_id))).scalar_one_or_none()
         signed = False
@@ -196,13 +204,38 @@ class PVPOrchestrator:
         # named in the evidence when it exists - also when the call was outside it
         if mandate is not None:
             chk.mandate_id, chk.mandate_sha256 = mandate.id, mandate.statement_sha256
-        if proof is not None or chk.release_number is not None or chk.mandate_id is not None:
+        definition = await self._tool_definition(org_id, req, digest_by)
+        if definition is not None:
+            chk.tool_digest, chk.tool_digest_by, chk.tool_pinned_digest = definition
+        if proof is not None or chk.release_number is not None or chk.mandate_id is not None or \
+                definition is not None:
             await self.db.commit()
         token = None
         if chk.decision == "allowed" and permit:
             token = await permits.issue(self.db, chk)
             await self.db.commit()
         return self.check_out(chk, token)
+
+    async def _tool_definition(self, org_id: int, req: PVPActionRequest, by: Optional[DigestSource]):
+        """(digest the call was checked with, who obtained it, digest pinned
+        for the tool in the Tool Registry now) - or None for a call the supply
+        chain does not judge (egress, proxy, model calls) and for one with
+        neither a digest nor a pin. A reported value that is not a SHA-256
+        (hex, "sha256:" allowed) is not kept: the registry refuses it
+        against a pin all the same."""
+        from app.pvp.bundle_eval import NO_SUPPLY_CHAIN
+        from app.services.supply_chain import SupplyChain, match_entry, normalize_digest
+
+        if not req.tool_name or req.action_type in NO_SUPPLY_CHAIN:
+            return None
+        digest = normalize_digest(req.tool_digest)
+        if digest is not None and not _SHA256_HEX.fullmatch(digest):
+            digest = None
+        entry = match_entry(await SupplyChain(self.db).entries(org_id), req.tool_name)
+        pinned = entry.pinned_digest if entry is not None else None
+        if digest is None and pinned is None:
+            return None
+        return digest, by or "agent", pinned
 
     async def _mandate(self, org_id: int, req: PVPActionRequest, *, agent_signed: bool):
         """(the task the call is for, why it is refused or None, whether the

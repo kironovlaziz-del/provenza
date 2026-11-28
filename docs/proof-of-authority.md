@@ -9,7 +9,8 @@ trusting the Provenza server.
 ```
 a person's passkey ──────certify──► the task they gave the agent
 administrators' passkeys ──sign──► the policy release in force
-                                     (its bundle: the agent's rights;
+                                     (its bundle: the agent's rights and
+                                      the tool definitions approved;
                                       its manifest: the agent's key)
 the delegating agents' keys ─sign─► each hop of the delegation chain
 the agent's key ─────────sign─────► the request for this very call
@@ -88,6 +89,7 @@ VERIFIED  proof of authority for action 41 (db.read, allowed) of agent 2
                       ended 2026-11-15 17:02:11 UTC by user 3, signed
           policy:     release #4 (bundle v4 b587c3c109f5e4e7) signed by administrator 1 (passkey SHA256:jLXU…); history verified from release #1
           rights:     the signed policy gives agent 2 the tool db.read; its key SHA256:MnJ8… is the one in the signed manifest
+          tool:       definition 3f9c1a07d2b84e65 (computed by the Provenza mcp_gateway) is the one the signed Tool Registry pins for db.read
           delegation: agent 1 -> agent 2 (hop 7, signed by SHA256:NDWC…)
           agent:      agent 2 signed the request for this call with key SHA256:MnJ8…
           approval:   approved by approver 3 with passkey SHA256:Q2xk… (listed in the signed manifest)
@@ -101,6 +103,7 @@ What each line checks:
 | **task** | When the call names a task: the file carries the task the evidence names (its statement hashes to it), the person's session key signed it and their passkey certified that key, and an allowed call is inside it - the agent it was given to or the root of its delegation chain, the tool, the time. The text is what the person signed. A task that ended carries what ended it, signed by a person (their end statement, or the task that replaced it); an allowed call dated after that is a failure. |
 | **policy** | The release the action names (number and bundle hash, part of its sealed evidence) is in the file, and so is every release before it, back to the organization's first. Each one hashes to what was signed, carries its governing quorum's passkey signatures (WebAuthn, the person verified), and is governed by the release before it. `--passkey`: one of your passkeys signed the release the action was decided under. |
 | **rights** | For an allowed action, the signed bundle has the agent active and the tool in its allowed tools. The agent's key is the one the signed manifest lists. |
+| **tool** | When the evidence names the tool's definition (`tool_definition`): its digest - computed by the gateway or proxy that fetched the definition, or reported by the agent - against the digest the signed release's Tool Registry pins for the tool (exact name first, else the longest matching pattern). An allowed call whose digest differs, or that has none, while the signed registry enforces a pin, is a failure. A refused call shows the two digests. Without a signed release the pin compared is the one the server recorded. |
 | **delegation** | Each hop that brought the agent into its chain is signed by the delegating agent's key, and that key is in the signed manifest. A hop that names its tools passes this one on. |
 | **agent** | The agent's own signature: on its action record (SDKs), or on the request for this call when a Provenza gateway executed it (agent mode signs each MCP call). |
 | **approval** | When a person approved the call: the receipt's signed approval (session key certified by passkey), and that passkey is listed in the signed manifest. |
@@ -121,6 +124,10 @@ and the first line reads `VERIFIED, WITH GAPS`:
 - `task` - the passkey of the person who gave the task is not in the signed
   manifest (added after the release): who they are rests on the server's
   word. The next signed release lists it.
+- `tool` - the definition's digest is the agent's own report (no Provenza
+  gateway or proxy computed it); or an allowed call's definition differs
+  from the pinned one because the signed Tool Registry was in `monitor`
+  mode, or the entry was not `approved`, so it was not refused.
 
 `--require-full` turns gaps into a failure (exit status 1). A changed
 document, a missing release, a forged hop or a signature that does not
@@ -175,5 +182,6 @@ organization.
   own keys.
 
 Formats: [PVP specification](pvp/spec.md), section 3.4 (the evidence's
-`release`, `requested` and `mandate`, the seal chain, the signed task) and
+`release`, `requested`, `mandate` and `tool_definition`, the seal chain,
+the signed task; section 2 for how a tool definition is hashed) and
 section 5.1 (agent mode's `X-Provenza-Action`).

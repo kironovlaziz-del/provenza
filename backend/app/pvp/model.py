@@ -380,9 +380,35 @@ class PVPMandateRef(BaseModel):
     statement_sha256: Sha256Hex
 
 
+# how a tool definition is hashed (app/services/supply_chain.py, manifest_digest):
+# JSON with keys sorted by code point, no whitespace (separators "," and ":"),
+# non-ASCII characters as themselves, UTF-8 - then SHA-256, lowercase hex.
+# Not RFC 8785 (JCS): numbers are written as Python writes them.
+DEFINITION_FORM = "json-sorted-compact-utf8"
+# who obtained the digest a call was checked with: a Provenza gateway or an
+# egress proxy computed it from the definition it holds or fetched itself;
+# "agent" - the agent reported it, so it is the agent's word
+DigestSource = Literal["agent", "mcp_gateway", "a2a_gateway", "http_gateway", "egress_proxy"]
+
+
+class PVPToolDefinition(BaseModel):
+    """The tool's definition as the call was checked: the digest the check
+    was given (`digest`; None when none was reported as a SHA-256), the
+    digest pinned for the tool in the Tool Registry at that moment (`pinned`;
+    None when nothing was pinned), the form both were computed in, and who
+    obtained `digest` (`by`)."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    form: Literal["json-sorted-compact-utf8"] = DEFINITION_FORM
+    alg: Literal["sha-256"] = "sha-256"
+    digest: Optional[Sha256Hex] = None
+    pinned: Optional[Sha256Hex] = None
+    by: DigestSource
+
+
 # members added after evidence was first written: left out when empty, so the
 # evidence of older actions keeps exactly the form - and the hash - it was sealed with
-_LATER_MEMBERS = ("release", "requested", "mandate")
+_LATER_MEMBERS = ("release", "requested", "mandate", "tool_definition")
 
 
 class PVPAction(_ActionShape):
@@ -411,6 +437,9 @@ class PVPAction(_ActionShape):
     release: Optional[PVPReleaseRef] = None
     requested: Optional[PVPRequested] = None
     mandate: Optional[PVPMandateRef] = None
+    # the definition of the tool the call was checked against, and the one
+    # pinned for it (supply chain, ASI04)
+    tool_definition: Optional[PVPToolDefinition] = None
 
     @model_serializer(mode="wrap")
     def _without_empty_later_members(self, handler):

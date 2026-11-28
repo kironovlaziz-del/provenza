@@ -242,7 +242,7 @@ class A2AGateway:
         orc = PVPOrchestrator(self.db)
         check = await orc.check(org_id, PVPActionRequest(
             agent_id=agent_id, chain_id=chain_id, action_type=ACTION_TYPES[canonical], tool_name=tool_name(slug),
-            input=params, tool_digest=live))
+            input=params, tool_digest=live), digest_by=executor)
 
         refusal = None
         if executor == EXECUTOR and await enforcement.enforced(self.db, org_id):

@@ -278,7 +278,7 @@ class MCPGateway:
         orc = PVPOrchestrator(self.db)
         check = await orc.check(org_id, PVPActionRequest(
             agent_id=agent_id, chain_id=chain_id, action_type="tool_call", tool_name=name, input=arguments,
-            tool_digest=live_digest))
+            tool_digest=live_digest), digest_by=proxy_actions.EXECUTOR)
         refusal = None
         if live_error:
             refusal = f"MCP gateway: the upstream server could not confirm the tool ({live_error[:100]})"
@@ -326,7 +326,7 @@ class MCPGateway:
         orc = PVPOrchestrator(self.db)
         check = await orc.check(org_id, PVPActionRequest(
             agent_id=agent_id, chain_id=chain_id, action_type="tool_call", tool_name=name, input=arguments,
-            tool_digest=live_digest), signed_request=signed_request)
+            tool_digest=live_digest), signed_request=signed_request, digest_by=EXECUTOR)
 
         refusal = None
         if await enforcement.enforced(self.db, org_id):

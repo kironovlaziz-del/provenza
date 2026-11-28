@@ -86,6 +86,28 @@ endpoints.
 `input_sha256` and `output_sha256` are SHA-256 (lowercase hex) of the
 canonical form of the value. `null` hashes as the text `null`.
 
+A tool's **definition** is hashed in a second form, named
+`json-sorted-compact-utf8`: the same sorted keys and separators, but
+non-ASCII characters are written as themselves and the text is encoded as
+UTF-8 - `json.dumps(definition, sort_keys=True, separators=(",", ":"),
+ensure_ascii=False).encode("utf-8")`, then SHA-256, lowercase hex. It is
+the digest the Tool Registry pins (`pinned_digest`), that
+`POST /api/v1/tool-registry/manifest-digest` computes and that an agent
+reports as `tool_digest`. Neither form is RFC 8785 (JCS), and an
+implementation in another language must follow these rules, not JCS. Where
+they differ: keys are sorted by Unicode code point (JCS: by UTF-16 code
+unit - different only for keys outside the Basic Multilingual Plane),
+numbers are written as Python writes them (JCS: as ECMAScript does - the
+two can differ for a number written with a fraction or an exponent, such
+as `1.0` or `1e+16`, and for an integer beyond 2^53), and the first form
+also escapes every non-ASCII character. What is
+hashed is the definition as the gateway pins it: an MCP tool's members
+`name`, `title`, `description`, `inputSchema`, `outputSchema` and
+`annotations`, those it has (§5.1), an A2A
+peer's card without its `signatures` (§5.2), an HTTP tool's `name`,
+`method`, `url`, `input_schema`, `description` and, when not JSON,
+`body_encoding` (§5.6).
+
 **Schemes.**
 
 | scheme | rule |
@@ -322,7 +344,7 @@ seal before it, so the seals form a chain: a completeness report shows that
 none was left out ([proof-of-authority.md](../proof-of-authority.md)). Seals
 written before the chain existed have neither member.
 
-**Authority members.** Three members of the evidence serve Proof of Authority
+**Authority members.** Four members of the evidence serve Proof of Authority
 and are present only when they have a value, so the evidence of older
 actions keeps exactly the form and hash it was sealed with:
 
@@ -335,7 +357,21 @@ actions keeps exactly the form and hash it was sealed with:
   `input_sha256` as the action;
 - `mandate` - `{"id", "statement_sha256"}`: the task a person gave that the
   request named, when that task exists - also when the call was refused as
-  outside it. An allowed action's `requested.payload.mandate_id` is this id.
+  outside it. An allowed action's `requested.payload.mandate_id` is this id;
+- `tool_definition` - `{"form", "alg", "digest", "pinned", "by"}`: the
+  tool's definition as the call was checked (supply chain, ASI04). `digest`
+  is the digest the check was given and `pinned` the one the Tool Registry
+  pinned for the tool at that moment, both in `form`
+  `json-sorted-compact-utf8` (§2) with `alg` `sha-256`; either is `null`
+  when there was none (a reported value that is not a SHA-256 is not kept).
+  `by` says who obtained `digest`: `mcp_gateway` or `a2a_gateway` - the
+  gateway fetched the live definition from the upstream and hashed it
+  itself; `egress_proxy` - the proxy that holds the credential fetched and
+  hashed it; `http_gateway` - the definition Provenza itself holds and sends
+  by; `agent` - the agent reported it, so it is the agent's word (and, when
+  the agent signed its request, the `tool_digest` it signed there). Present
+  for calls the Tool Registry judges, when there is a digest or a pin;
+  never for egress, proxy routes or model calls.
 
 **The signed task.** A person (administrator or approver) gives an agent a
 task by signing, with the session key their passkey certified (as an
