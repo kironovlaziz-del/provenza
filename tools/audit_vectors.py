@@ -4,13 +4,16 @@
 # Part of Provenza — https://github.com/kironovlaziz-del/provenza
 
 """
-Run a verifier over Provenza's public audit-log test vectors
-(sdk/testdata/audit-vectors.json, described in docs/audit-proofs.md): each
-case is a document, the verifier's options, and the verdict it must reach.
+Run a verifier over Provenza's public test vectors: the audit log's
+(sdk/testdata/audit-vectors.json, described in docs/audit-proofs.md) or
+Proof of Authority's (sdk/testdata/authority-vectors.json, described in
+docs/proof-of-authority.md). Each case is a document, the verifier's
+options, and the verdict it must reach.
 
     python tools/audit_vectors.py                       # tools/provenza_audit.py, next to this file
     python tools/audit_vectors.py --exec "./my-verifier"   # your own, with the same command line
     python tools/audit_vectors.py --list                # the cases and why each one passes or fails
+    python tools/audit_vectors.py sdk/testdata/authority-vectors.json
 
 With --exec, each case runs PROGRAM COMMAND FILE [options] - the command line
 of tools/provenza_audit.py - and the exit status is the verdict
@@ -57,6 +60,15 @@ def argv_for(case, workdir):
         argv.append("--require-rekor")
     for fp in args.get("publishing_key", []):
         argv += ["--publishing-key", fp]
+    # Proof of Authority, receipts and completeness (sdk/testdata/authority-vectors.json)
+    if "agent_fingerprint" in args:
+        argv += ["--agent-fingerprint", args["agent_fingerprint"]]
+    for fp in args.get("passkey", []):
+        argv += ["--passkey", fp]
+    for fp in args.get("proxy_fingerprint", []):
+        argv += ["--proxy-fingerprint", fp]
+    if args.get("require_full"):
+        argv.append("--require-full")
     return argv
 
 
@@ -105,7 +117,8 @@ def check(vectors, program=None, verbose=False):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("vectors", nargs="?", default=DEFAULT, help="the vectors file (default: sdk/testdata/audit-vectors.json)")
+    p.add_argument("vectors", nargs="?", default=DEFAULT, help="the vectors file (default: sdk/testdata/audit-vectors.json; "
+                   "also sdk/testdata/authority-vectors.json)")
     p.add_argument("--exec", dest="program", help="run this verifier instead of tools/provenza_audit.py")
     p.add_argument("--list", action="store_true", help="list the cases and why each one passes or fails")
     p.add_argument("-v", "--verbose", action="store_true", help="print every case, not only the failures")

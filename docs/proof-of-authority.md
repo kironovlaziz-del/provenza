@@ -167,6 +167,47 @@ all the actions Provenza recorded for it in that stretch.
 A report covers at most 20,000 actions; choose a shorter period for a busy
 organization.
 
+## Samples and test vectors
+
+`sdk/testdata/authority/` holds sample files made by a Provenza server with
+test keys, the way it makes them for an organization:
+
+| File | What it shows |
+|---|---|
+| `proof-of-authority-mcp-task.json` | every link: a task an administrator signed, the signed release, the agent's rights and key in it, the MCP tool's definition the gateway hashed against the pin in the release, the agent's signed request, the sealed record |
+| `proof-of-authority-approved.json` | a payment held for a person and approved with the approver's passkey |
+| `proof-of-authority-delegated.json` | an action in a delegation chain, the hop signed by the delegating agent |
+| `receipt-proxy-witness.json` | a call the egress proxy sent with the credential it holds, with the proxy's own signed receipt (`witness`) |
+| `completeness.json` | every action of one agent over a period |
+
+The trust anchors to give the tool are in `sdk/testdata/authority-vectors.json`
+under `keys` (the audit key, the administrator's and approver's passkeys,
+the agent's key, the proxy's key). In real use they come from outside the
+file, as [Check it](#check-it) says. That file also holds each sample as a
+case, together with copies in which one thing was changed - the task's text,
+a signature, a pin or the agent's rights in the release, the approval, a
+delegation hop, the proxy's receipt, an action left out of a seal - or the
+tool is given a key it must not accept, each with the verdict a verifier must
+reach and why:
+
+```sh
+python tools/audit_vectors.py sdk/testdata/authority-vectors.json --list
+python tools/audit_vectors.py sdk/testdata/authority-vectors.json                        # tools/provenza_audit.py
+python tools/audit_vectors.py sdk/testdata/authority-vectors.json --exec "./my-verifier" # yours
+```
+
+The fields are those of the audit log's vectors
+([audit-proofs.md](audit-proofs.md#test-vectors)), with `args.passkey`,
+`args.agent_fingerprint`, `args.proxy_fingerprint` and `args.require_full` for
+the options of the same names. The action's hashes are in the two canonical
+forms of the [PVP specification](pvp/spec.md), section 2 - neither is RFC
+8785: the signed payloads, `input_sha256`, `output_sha256` and the evidence
+use sorted keys, no whitespace and `\uXXXX` for non-ASCII; a tool definition
+(`tool_definition`) uses the same with non-ASCII as UTF-8. The audit log's
+records are hashed as [audit-proofs.md](audit-proofs.md) describes. The
+samples are made by `backend/tests/test_authority_vectors.py`, which checks
+every case.
+
 ## Limits
 
 - **Trust anchors are yours to give.** The file proves the chain is

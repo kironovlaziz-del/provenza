@@ -380,6 +380,10 @@ public Sigstore Rekor, checked with the key Sigstore distributes. The
 generator is `backend/scripts/audit_vectors.py`; `backend/tests/test_audit_vectors.py`
 checks every case with the standalone tool and with the server's own code.
 
+Proof of Authority, receipts and completeness reports have vectors of their
+own, in the same format: `sdk/testdata/authority-vectors.json`
+([proof-of-authority.md](proof-of-authority.md#samples-and-test-vectors)).
+
 ## Verifying on the server
 
 **Verify whole log** (admin, `POST /audit-logs/verify`) recomputes every
