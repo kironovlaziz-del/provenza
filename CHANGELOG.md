@@ -6,6 +6,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-29
+
 ### Added
 - **Stable reason codes and what was checked** ([docs](docs/pvp/reason-codes.md)): every verdict now carries a machine-readable `reason_code` next to the text reason - `argument.max_exceeded`, `tool.not_allowed`, `approval.required`, `approval.granted`, `registry.definition_changed`, `gateway.definition_changed`, `task.outside` and the rest of 61 codes, each with a fixed meaning - so an eval or release gate, a SIEM rule or a dashboard can score runtime decisions without parsing text. With it, `checked` lists only the argument rules that applied to the call (policy, tool pattern, argument, rule, limit, effect, and whether it held, was violated or was missing). The answer to a check repeats the values the caller sent (short scalars only); the stored check and the sealed evidence keep the summary without values. The code is in `POST /agents/actions/check`, PVP `action.check`, recorded actions, each action's evidence (receipts, Proof of Authority) and the OpenTelemetry export (`pvp.reason.code`). Evidence of earlier actions keeps its form and hash (migration `b2d4f6a8c0e1`, applied by the upgrade).
 - **Simple mode, the console's new default**: four tabs - **AI agents**, **Rules** (the policy hierarchy with its levels, rule packs and signed policy, and the **Gateways** agents reach models, tools and APIs through), **Audit log** and **Shadow AI** - with Settings (you, people, notifications) and Help beside them. The top bar keeps **Stop all** and adds a bell with what waits for a decision (approvals and open incidents, opening the Inbox) and, for administrators, whether the protection works (**Protected**, **Needs attention** or **Setup unfinished**, from the protection coverage). **Settings → Open the full console** shows every page as before, and **Back to simple mode** returns; the browser remembers the choice. Every page keeps its address and opens in either mode; nothing changes on the server. Help (English and Uzbek), the quickstart and the self-hosting guide describe both.
@@ -1105,7 +1107,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 - `_detect_gpu` fallback when torch is installed but built for CPU only.
 - Various N+1 query fixes via cached model loading (`lru_cache`).
 
-[Unreleased]: https://github.com/kironovlaziz-del/provenza/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kironovlaziz-del/provenza/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kironovlaziz-del/provenza/releases/tag/v0.6.0
 [0.5.0]: https://github.com/kironovlaziz-del/provenza/releases/tag/v0.5.0
 [0.4.0]: https://github.com/kironovlaziz-del/provenza/releases/tag/v0.4.0
 [0.3.0]: https://github.com/kironovlaziz-del/provenza/releases/tag/v0.3.0
