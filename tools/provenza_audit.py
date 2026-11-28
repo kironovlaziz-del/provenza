@@ -583,6 +583,7 @@ MANDATE_TYPE = "provenza.mandate"
 MANDATE_END_TYPE = "provenza.mandate.end"
 MANDATE_END_FIELDS = ("type", "v", "org_id", "user_id", "session_id", "mandate_id", "statement_sha256", "issued_at")
 CHECK_WINDOW = 300          # seconds a check may wait for its record (CHECK_TTL_SECONDS)
+CLOCK_SKEW = 60             # seconds between the server's clocks a verdict tolerates
 MANDATE_FIELDS = ("type", "v", "org_id", "user_id", "session_id", "agent_id", "task", "tools", "valid_hours", "nonce",
                   "issued_at")
 
@@ -693,6 +694,11 @@ def check_release(doc, passkey_fps=None):
                 manifest.get("previous") != gov["manifest_sha256"]
                 or manifest.get("version") != governing.get("version", 0) + 1):
             raise Fail("the manifest does not follow the governing one")
+    for m, what in ((manifest, "manifest"), (governing, "governing manifest")):
+        for uid, person in (m.get("signers") or {}).items():
+            for key in (person.get("passkeys") or {}).values():
+                if key.get("fingerprint") != passkey_fingerprint(key["public_key"]):
+                    raise Fail(f"the {what} lists a passkey of user {uid} whose fingerprint is not its key's")
     signed = {}
     for s in doc.get("signatures") or []:
         st = s["statement"]
@@ -710,10 +716,14 @@ def check_release(doc, passkey_fps=None):
             _verify_passkey(key, s["assertion"], hashlib.sha256(canonical(st)).digest())
         except Fail:
             continue
-        signed[s["user_id"]] = key["fingerprint"]
+        signed[s["user_id"]] = passkey_fingerprint(key["public_key"])
     quorum = max(1, int(governing.get("quorum") or 1))
-    if len(signed) < quorum:
-        raise Fail(f"{len(signed)} valid administrator signature(s); the governing manifest requires {quorum}")
+    # people, and passkeys: one passkey listed for two administrators counts once
+    if min(len(signed), len(set(signed.values()))) < quorum:
+        distinct = len(set(signed.values()))
+        raise Fail(f"{len(signed)} valid administrator signature(s)"
+                   f"{'' if distinct == len(signed) else f' with {distinct} distinct passkey(s)'}; the governing "
+                   f"manifest requires {quorum}")
     if passkey_fps and not set(signed.values()) & set(passkey_fps):
         raise Fail("none of the passkeys you gave signed this release")
     return rel, signed
@@ -819,6 +829,8 @@ def check_receipt(doc, trust=None, agent_fp=None, passkey_fps=None, proxy_fps=No
             raise Fail("the check refused the action, yet it is recorded as allowed")
     # 5. the person's approval that let it run, when one did
     if doc.get("approval") is not None:
+        if (doc["approval"].get("statement") or {}).get("org_id") != cp["org_id"]:
+            raise Fail("approval: signed in another organization than the audit log's")
         check_approval(doc["approval"], action, check, passkey_fps)
     elif passkey_fps:
         raise Fail("the receipt carries no approval, yet you gave approver passkeys")
@@ -839,6 +851,9 @@ def check_release_chain(docs, passkey_fps=None):
         rel, signed = check_release(d, passkey_fps if last else None)
         gov = d.get("governed_by")
         if prev is None:
+            if rel["number"] != 1:
+                raise Fail(f"the releases in the file start at #{rel['number']} - the history must start at the "
+                           f"organization's first release, #1")
             if gov is not None:
                 raise Fail(f"release #{rel['number']} is governed by release #{gov.get('number')}, which the file "
                            f"does not carry - the history must start at the organization's first release")
@@ -857,7 +872,7 @@ def _signer_of_passkey(manifest, fp):
     signed manifest, or None."""
     for uid, person in (manifest.get("signers") or {}).items():
         for key in (person.get("passkeys") or {}).values():
-            if key.get("fingerprint") == fp:
+            if passkey_fingerprint(key["public_key"]) == fp:
                 return uid, person.get("role")
     return None
 
@@ -887,6 +902,10 @@ def check_hop(h, manifest=None):
         return None
     if p.get("from_agent_id") != h["from_agent_id"] or p.get("to_agent_id") != h["to_agent_id"]:
         raise Fail(f"delegation hop {h['hop_id']}: the signed delegation names other agents")
+    # the hop that starts a chain is signed before the chain has an id (null); any other names it
+    if p.get("chain_id") not in (None, h.get("chain_id")):
+        raise Fail(f"delegation hop {h['hop_id']}: signed for chain {p.get('chain_id')}, not chain "
+                   f"{h.get('chain_id')}")
     _verify_pair(f"delegation hop {h['hop_id']}", sig["public_key"], sig.get("pq_public_key"), sig["signature"],
                  sig.get("pq_signature"), canonical(p))
     fp = fingerprint(sig["public_key"], sig.get("pq_public_key"))
@@ -986,6 +1005,11 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
     action, cp, fp = check_receipt(receipt, trust, agent_fp)
     lines, gaps = [], []
     allowed = action.get("decision") == "allowed"
+    # the organization is the one whose signed audit log holds the action - never the file's word
+    org_id, at = cp["org_id"], action.get("recorded_at")
+    if doc.get("org_id") is not None and doc["org_id"] != org_id:
+        raise Fail(f"the file names organization {doc['org_id']}, but the action is in the audit log of "
+                   f"organization {org_id}")
 
     # the agent's key: its signed record, or its signed request for a gateway-executed call
     key_fp, how = None, None
@@ -1008,7 +1032,22 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
         if rel["number"] != ref["number"] or rel["bundle"]["sha256"] != ref["bundle_sha256"]:
             raise Fail(f"the releases in the file end at #{rel['number']}, not at release #{ref['number']} the "
                        f"action was decided under")
+        for d in docs:
+            if d["bundle"].get("org_id") != org_id or d["manifest"].get("org_id") != org_id:
+                raise Fail(f"release #{d['release']['number']} is another organization's, not organization "
+                           f"{org_id}'s whose audit log holds the action")
         bundle, manifest = last["bundle"], last["manifest"]
+        # in force when the verdict was given: signed before it, and not yet past its not_after
+        # (the check comes at most CHECK_WINDOW before the record)
+        times = [x["statement"].get("issued_at") for x in last.get("signatures") or []
+                 if x.get("user_id") in signed_by[-1][1]]
+        if allowed and isinstance(at, int):
+            if isinstance(bundle.get("not_after"), int) and at > bundle["not_after"] + CHECK_WINDOW:
+                raise Fail(f"release #{rel['number']} had expired (not_after) when the action was recorded, "
+                           f"yet the action was allowed")
+            if times and all(isinstance(t, int) for t in times) and min(times) > at + CLOCK_SKEW:
+                raise Fail(f"release #{rel['number']} was signed after the action was recorded - it was not "
+                           f"the release in force for it")
         signers = ", ".join(f"administrator {u} (passkey {f})" for u, f in sorted(signed_by[-1][1].items()))
         lines.append(f"policy:     release #{rel['number']} (bundle v{bundle['version']} {rel['bundle']['sha256'][:16]}) "
                      f"signed by {signers}; history verified from release #{signed_by[0][0]}")
@@ -1046,19 +1085,34 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
         path = delegation_path(deleg, action)
         steps = []
         for h in path:
+            if h.get("chain_id") != deleg["chain_id"]:
+                raise Fail(f"delegation hop {h['hop_id']} is in chain {h.get('chain_id')}, not chain "
+                           f"{deleg['chain_id']}")
             hfp = check_hop(h, manifest)
             steps.append(f"agent {h['from_agent_id']} -> agent {h['to_agent_id']} (hop {h['hop_id']}, "
                          f"{'signed by ' + hfp if hfp else 'NOT signed'})")
             if hfp is None:
-                gaps.append(f"delegation: hop {h['hop_id']} is not signed (a keyless agent)")
+                listed = manifest is not None and (manifest.get("agents") or {}).get(str(h["from_agent_id"]))
+                gaps.append(f"delegation: hop {h['hop_id']} is not signed" + (
+                    f" - the signed manifest lists a key for agent {h['from_agent_id']}; that it had none when it "
+                    f"delegated rests on the server's word" if listed else " (a keyless agent)"))
         incoming = path[0] if path else None
-        tools = ((incoming or {}).get("signed_payload") or {}).get("delegated_tools")
+        signed_hop = (incoming or {}).get("signed_payload") or {}
+        tools = signed_hop.get("delegated_tools")
         if allowed and tools is not None and action["tool_name"] not in tools:
             raise Fail(f"the delegation to agent {action['agent_id']} does not pass on {action['tool_name']}, yet "
                        f"the action was allowed")
+        # the grant's lifetime counts from its signed issued_at (expires_in seconds)
+        ttl, issued = signed_hop.get("expires_in"), signed_hop.get("issued_at")
+        if allowed and isinstance(at, int) and isinstance(ttl, int) and ttl > 0 and isinstance(issued, int) \
+                and at > issued + ttl + CHECK_WINDOW:
+            raise Fail(f"the delegation to agent {action['agent_id']} (hop {incoming['hop_id']}) had expired when "
+                       f"the action was recorded, yet the action was allowed")
+        verified_root = deleg.get("root_agent_id")
         lines.append("delegation: " + ("; ".join(reversed(steps)) if steps else
                                        f"agent {action['agent_id']} is the chain's root"))
     else:
+        verified_root = None
         lines.append(f"delegation: none - agent {action['agent_id']} acted on its own rights")
 
     # 4. the agent's own signature
@@ -1067,13 +1121,26 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
     elif action.get("executed_by"):
         gaps.append(f"agent: the agent did not sign this call - only its API key identified it to the "
                     f"{action['executed_by']}")
+    # 4a. the egress proxy's own receipt: its key, registered before the release, is in the signed manifest
+    if action.get("witness"):
+        wfp = action["witness"]["key_fingerprint"]          # check_receipt verified it is the receipt's key
+        listed = sorted(pid for pid, px in ((manifest or {}).get("egress_proxies") or {}).items()
+                        if px.get("key_fingerprint") == wfp)
+        if listed:
+            lines.append(f"witness:    egress proxy {', '.join(listed)} signed its receipt for this action with key "
+                         f"{wfp}, the one in the signed manifest")
+        elif manifest is not None:
+            gaps.append(f"witness: the proxy key {wfp} that signed the receipt is not in the signed manifest "
+                        f"(registered after the release?) - which proxy it is rests on the server's word")
+        else:
+            lines.append(f"witness:    an egress proxy signed its receipt for this action with key {wfp}")
     # 0. the task a person gave, when the call names one
     if action.get("mandate"):
         m = doc.get("mandate")
         if not m:
             raise Fail(f"the action names task #{action['mandate']['id']}, but the file does not carry it")
-        root = (doc.get("delegation") or {}).get("root_agent_id")
-        mfp = check_mandate(m, action, doc.get("org_id"), root)
+        # the root of the action's own chain, walked above - never a root the file names otherwise
+        mfp = check_mandate(m, action, org_id, verified_root)
         st, who, listed = m["statement"], f"user {m['statement']['user_id']}", False
         if manifest is not None:
             found = _signer_of_passkey(manifest, mfp)
@@ -1591,10 +1658,20 @@ def cmd_incident(args) -> int:
     return 1 if gaps and args.require_full else 0
 
 
+def _no_duplicates(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            # parsers disagree on which value wins: what one shows is not what another verifies
+            raise ValueError(f"the member {k!r} appears twice in one object")
+        out[k] = v
+    return out
+
+
 def _load(path):
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            return json.load(f, object_pairs_hook=_no_duplicates)
     except (OSError, ValueError) as e:
         print(f"cannot read {path}: {e}", file=sys.stderr)
         raise SystemExit(2)
