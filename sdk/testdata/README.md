@@ -54,3 +54,13 @@ generated once); checked by the server's code and `tools/provenza_audit.py`
 (`backend/tests/test_audit_vectors.py`). Run any verifier over them with
 `tools/audit_vectors.py`. `audit-sigstore-checkpoint.json` is the real one:
 a checkpoint of Provenza's own server published in the public Sigstore Rekor.
+
+`authority-vectors.json` and `authority/`: sample Proof of Authority files,
+a completeness report and an egress proxy's witnessed receipt, made by the
+server with test keys, and copies with one thing changed, each with the
+verdict a verifier must reach and why
+([docs](../../docs/proof-of-authority.md#samples-and-test-vectors)). `keys`
+holds the trust anchors to give the verifier. Made and checked by
+`backend/tests/test_authority_vectors.py` (keys are random: generated once);
+run any verifier over them with
+`tools/audit_vectors.py sdk/testdata/authority-vectors.json`.
