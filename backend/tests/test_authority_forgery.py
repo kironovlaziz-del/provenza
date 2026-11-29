@@ -218,3 +218,15 @@ def test_the_samples_still_name_every_link():
         _, _, gaps = tool.check_authority(c["document"], tool.Trust(c["args"]["fingerprint"]),
                                           c["args"].get("agent_fingerprint"), c["args"].get("passkey"))
         assert gaps == [], (name, gaps)
+
+
+def test_a_manifest_without_a_relying_party_is_reported():
+    """A release signed before manifests named the relying party: which site
+    the passkeys signed for is reported as not checked, not passed silently."""
+    doc = _doc("authority/task-mcp-signed")
+    del doc["releases"][0]["manifest"]["rp_id"]
+    _, lines, gaps = tool.check_authority(forgery.resign_first_release(doc))
+    assert any(g.startswith("passkeys:") and "names no relying party" in g for g in gaps), gaps
+    assert not any(x.startswith("passkeys:") for x in lines)
+    _, lines, gaps = tool.check_authority(_doc("authority/task-mcp-signed"))
+    assert any(x.startswith("passkeys:") and "localhost" in x for x in lines)

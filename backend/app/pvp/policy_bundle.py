@@ -45,7 +45,7 @@ SECTIONS = ("agents", "agent_policies", "policy_layers", "teams", "tool_registry
             "ai_domains", "gateway", "ai_providers", "mcp_servers", "a2a_peers", "http_tools", "egress_routes",
             "egress_workloads", "enforcement")
 MANIFEST_SECTIONS = ("quorum", "signers", "agents", "egress_proxies", "egress_sensors", "sensor_command_key",
-                     "proxy_binaries", "proxy_configs")
+                     "proxy_binaries", "proxy_configs", "rp_id")
 
 
 def sha256(doc: Dict[str, Any]) -> str:
@@ -239,6 +239,10 @@ async def manifest_content(db: AsyncSession, org_id: int, quorum: int,
         "egress_sensors": {str(s.id): {"name": s.name, "key_hash": s.key_hash, "enabled": bool(s.enabled)}
                            for s in sensors},
         "sensor_command_key": skey.fingerprint if skey else None,
+        # the WebAuthn relying party the passkeys above were made for: a verifier
+        # without this server checks each assertion's rpIdHash against it
+        # (its ASCII form: rpIdHash = SHA-256 of these bytes)
+        "rp_id": webauthn.rp_id().encode("idna").decode("ascii"),
     }
     if proxy_binaries:
         # the egress proxy binaries a sensor lets out of a proxy host (docs/pvp/edge.md,

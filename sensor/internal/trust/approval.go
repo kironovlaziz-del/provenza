@@ -70,7 +70,7 @@ func VerifyApproval(proof map[string]any, manifest map[string]any, call Call) (s
 	if err != nil {
 		return "", err
 	}
-	if err := verifyAssertion(str(key["public_key"]), alg, obj(certificate["assertion"]), challenge); err != nil {
+	if err := verifyAssertion(str(key["public_key"]), alg, obj(certificate["assertion"]), challenge, str(manifest["rp_id"])); err != nil {
 		return "", fmt.Errorf("approval: the passkey did not certify the session: %w", err)
 	}
 	return PasskeyFingerprint(str(key["public_key"])), nil

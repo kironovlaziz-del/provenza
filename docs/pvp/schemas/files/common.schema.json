@@ -1,0 +1,1168 @@
+{
+  "$defs": {
+    "agent_signature": {
+      "additionalProperties": false,
+      "properties": {
+        "pq_public_key": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pq_signature": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "public_key": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "scheme": {
+          "enum": [
+            "ed25519",
+            "ed25519+ml-dsa-65"
+          ]
+        },
+        "signature": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        }
+      },
+      "required": [
+        "pq_public_key",
+        "pq_signature",
+        "public_key",
+        "scheme",
+        "signature"
+      ],
+      "type": "object"
+    },
+    "approval": {
+      "additionalProperties": false,
+      "description": "a person's approval as signed: the session key signed the statement, the passkey certified the session key",
+      "properties": {
+        "action_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "approval_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "certificate": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/session_certificate"
+        },
+        "passkey": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/passkey"
+        },
+        "session_public_key": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "signature": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "statement": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/approval_statement"
+        }
+      },
+      "required": [
+        "action_id",
+        "approval_id",
+        "certificate",
+        "passkey",
+        "session_public_key",
+        "signature",
+        "statement"
+      ],
+      "type": "object"
+    },
+    "approval_statement": {
+      "additionalProperties": false,
+      "properties": {
+        "action_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "action_type": {
+          "type": "string"
+        },
+        "agent_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "chain_id": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decision": {
+          "enum": [
+            "approved",
+            "denied"
+          ]
+        },
+        "input_sha256": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+        },
+        "issued_at": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "tool_name": {
+          "type": "string"
+        },
+        "type": {
+          "const": "provenza.approval"
+        },
+        "user_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "action_id",
+        "action_type",
+        "agent_id",
+        "chain_id",
+        "decision",
+        "input_sha256",
+        "issued_at",
+        "org_id",
+        "session_id",
+        "tool_name",
+        "type",
+        "user_id",
+        "v"
+      ],
+      "type": "object"
+    },
+    "assertion": {
+      "additionalProperties": false,
+      "description": "a WebAuthn assertion (docs/pvp/edge.md, section 2)",
+      "properties": {
+        "authenticator_data": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64url"
+        },
+        "client_data_json": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64url"
+        },
+        "credential_id": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64url"
+        },
+        "signature": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64url"
+        }
+      },
+      "required": [
+        "authenticator_data",
+        "client_data_json",
+        "signature"
+      ],
+      "type": "object"
+    },
+    "audit_proof": {
+      "additionalProperties": false,
+      "description": "a record's RFC 9162 inclusion in a signed checkpoint (docs/audit-proofs.md)",
+      "properties": {
+        "checkpoint": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/checkpoint"
+        },
+        "format": {
+          "const": "provenza.audit.proof/1"
+        },
+        "inclusion_path": {
+          "items": {
+            "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+          },
+          "type": "array"
+        },
+        "key_handovers": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "leaf_index": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "record": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/audit_record"
+        },
+        "tree_size": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "checkpoint",
+        "format",
+        "inclusion_path",
+        "leaf_index",
+        "record",
+        "tree_size"
+      ],
+      "type": "object"
+    },
+    "audit_record": {
+      "additionalProperties": false,
+      "description": "canonical: the record's canonical text; record_hash = SHA-256 of it; payload, when present, is that text parsed",
+      "properties": {
+        "canonical": {
+          "type": "string"
+        },
+        "id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "payload": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "record_hash": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+        }
+      },
+      "required": [
+        "canonical",
+        "id",
+        "record_hash"
+      ],
+      "type": "object"
+    },
+    "b64": {
+      "description": "standard base64 (RFC 4648, section 4)",
+      "pattern": "^[A-Za-z0-9+/]*={0,2}$",
+      "type": "string"
+    },
+    "b64url": {
+      "description": "base64url without padding (RFC 4648, section 5)",
+      "pattern": "^[A-Za-z0-9_-]*$",
+      "type": "string"
+    },
+    "bundle": {
+      "additionalProperties": true,
+      "description": "the signed policy; the sections not listed here are as the server writes them",
+      "properties": {
+        "agents": {
+          "type": "object"
+        },
+        "not_after": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offline_seconds": {
+          "type": "integer"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_registry": {
+          "type": "object"
+        },
+        "type": {
+          "const": "provenza.policy.bundle"
+        },
+        "v": {
+          "const": 1
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agents",
+        "not_after",
+        "org_id",
+        "previous",
+        "type",
+        "v",
+        "version"
+      ],
+      "type": "object"
+    },
+    "certificate_statement": {
+      "additionalProperties": false,
+      "properties": {
+        "issued_at": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "not_after": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "not_before": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "public_key": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "provenza.session.certificate"
+        },
+        "user_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "issued_at",
+        "not_after",
+        "not_before",
+        "org_id",
+        "public_key",
+        "session_id",
+        "type",
+        "user_id",
+        "v"
+      ],
+      "type": "object"
+    },
+    "checkpoint": {
+      "additionalProperties": false,
+      "description": "a signed checkpoint of the audit log (docs/audit-proofs.md)",
+      "properties": {
+        "algorithm": {
+          "enum": [
+            "ed25519",
+            "ed25519+ml-dsa-65"
+          ]
+        },
+        "issued_at": {
+          "type": "string"
+        },
+        "key_fingerprint": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/fingerprint"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "pq_public_key": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pq_signature": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "public_key": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "root_hash": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+        },
+        "signature": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "statement": {
+          "type": "string"
+        },
+        "tree_size": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "algorithm",
+        "issued_at",
+        "key_fingerprint",
+        "org_id",
+        "pq_public_key",
+        "pq_signature",
+        "public_key",
+        "root_hash",
+        "signature",
+        "statement",
+        "tree_size"
+      ],
+      "type": "object"
+    },
+    "cose_alg": {
+      "description": "ES256, EdDSA, RS256",
+      "enum": [
+        -7,
+        -8,
+        -257
+      ]
+    },
+    "delegation": {
+      "additionalProperties": false,
+      "properties": {
+        "chain_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "hops": {
+          "items": {
+            "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/hop"
+          },
+          "type": "array"
+        },
+        "root_agent_id": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chain_id",
+        "hops",
+        "root_agent_id"
+      ],
+      "type": "object"
+    },
+    "fingerprint": {
+      "description": "spec section 2: a key fingerprint or a passkey fingerprint",
+      "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+      "type": "string"
+    },
+    "governed_by": {
+      "additionalProperties": false,
+      "description": "the release before: its manifest says who may sign this one",
+      "properties": {
+        "bundle_sha256": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+        },
+        "bundle_version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "manifest": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/manifest"
+        },
+        "manifest_sha256": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+        },
+        "number": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bundle_sha256",
+        "bundle_version",
+        "manifest",
+        "manifest_sha256",
+        "number"
+      ],
+      "type": "object"
+    },
+    "hop": {
+      "additionalProperties": false,
+      "properties": {
+        "chain_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "depth": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "from_agent_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "hop_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "signed_by": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/agent_signature"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signed_payload": {
+          "anyOf": [
+            {
+              "description": "the delegation as the delegating agent signed it (spec section 3.3); chain_id null for the hop that starts the chain",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to_agent_id": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chain_id",
+        "depth",
+        "from_agent_id",
+        "hop_id",
+        "signed_by",
+        "signed_payload",
+        "to_agent_id"
+      ],
+      "type": "object"
+    },
+    "mandate": {
+      "additionalProperties": false,
+      "description": "the task a person gave, signed (spec section 3.4)",
+      "properties": {
+        "certificate": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/session_certificate"
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/mandate_end"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mandate_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "passkey": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/passkey"
+        },
+        "session_public_key": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "signature": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "statement": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/mandate_statement"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "ended"
+          ]
+        }
+      },
+      "required": [
+        "certificate",
+        "ended",
+        "mandate_id",
+        "passkey",
+        "session_public_key",
+        "signature",
+        "statement",
+        "status"
+      ],
+      "type": "object"
+    },
+    "mandate_end": {
+      "additionalProperties": false,
+      "description": "what ended a task: an end statement, or the statement of the task that replaced it, signed the same way",
+      "properties": {
+        "certificate": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/session_certificate"
+        },
+        "passkey": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/passkey"
+        },
+        "session_public_key": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "signature": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "statement": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/mandate_end_statement"
+            },
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/mandate_statement"
+            }
+          ]
+        }
+      },
+      "required": [
+        "certificate",
+        "passkey",
+        "session_public_key",
+        "signature",
+        "statement"
+      ],
+      "type": "object"
+    },
+    "mandate_end_statement": {
+      "additionalProperties": false,
+      "properties": {
+        "issued_at": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mandate_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "statement_sha256": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+        },
+        "type": {
+          "const": "provenza.mandate.end"
+        },
+        "user_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "issued_at",
+        "mandate_id",
+        "org_id",
+        "session_id",
+        "statement_sha256",
+        "type",
+        "user_id",
+        "v"
+      ],
+      "type": "object"
+    },
+    "mandate_statement": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "issued_at": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nonce": {
+          "type": "string"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "const": "provenza.mandate"
+        },
+        "user_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        },
+        "valid_hours": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agent_id",
+        "issued_at",
+        "nonce",
+        "org_id",
+        "session_id",
+        "task",
+        "tools",
+        "type",
+        "user_id",
+        "v",
+        "valid_hours"
+      ],
+      "type": "object"
+    },
+    "manifest": {
+      "additionalProperties": true,
+      "properties": {
+        "agents": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/fingerprint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "agent id -> key fingerprint",
+          "type": "object"
+        },
+        "egress_proxies": {
+          "type": "object"
+        },
+        "egress_sensors": {
+          "type": "object"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quorum": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rp_id": {
+          "description": "the WebAuthn relying party the passkeys were made for (ASCII); every assertion's rpIdHash is SHA-256 of it. Absent in manifests signed before it was added.",
+          "type": "string"
+        },
+        "sensor_command_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signers": {
+          "additionalProperties": {
+            "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/signer"
+          },
+          "description": "by user id",
+          "type": "object"
+        },
+        "type": {
+          "const": "provenza.key.manifest"
+        },
+        "v": {
+          "const": 1
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agents",
+        "org_id",
+        "previous",
+        "quorum",
+        "signers",
+        "type",
+        "v",
+        "version"
+      ],
+      "type": "object"
+    },
+    "passkey": {
+      "additionalProperties": false,
+      "description": "the passkey that certified a session key; public_key: DER SubjectPublicKeyInfo",
+      "properties": {
+        "alg": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/cose_alg"
+        },
+        "id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "public_key": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        }
+      },
+      "required": [
+        "alg",
+        "id",
+        "public_key"
+      ],
+      "type": "object"
+    },
+    "passkey_in_manifest": {
+      "additionalProperties": false,
+      "description": "public_key: DER SubjectPublicKeyInfo; fingerprint: as spec section 2 computes it from public_key - a verifier computes it, never trusts it",
+      "properties": {
+        "alg": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/cose_alg"
+        },
+        "fingerprint": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/fingerprint"
+        },
+        "public_key": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        }
+      },
+      "required": [
+        "alg",
+        "fingerprint",
+        "public_key"
+      ],
+      "type": "object"
+    },
+    "release_signature": {
+      "additionalProperties": false,
+      "description": "an administrator's passkey assertion over SHA-256 of the canonical statement",
+      "properties": {
+        "assertion": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/assertion"
+        },
+        "credential_id": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64url"
+        },
+        "statement": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/release_signature_statement"
+        },
+        "user_id": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assertion",
+        "credential_id",
+        "statement",
+        "user_id"
+      ],
+      "type": "object"
+    },
+    "release_signature_statement": {
+      "additionalProperties": false,
+      "properties": {
+        "bundle": {
+          "additionalProperties": false,
+          "properties": {
+            "sha256": {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            "version": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "sha256",
+            "version"
+          ],
+          "type": "object"
+        },
+        "issued_at": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "manifest": {
+          "additionalProperties": false,
+          "properties": {
+            "sha256": {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            "version": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "sha256",
+            "version"
+          ],
+          "type": "object"
+        },
+        "not_after": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "release": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "type": {
+          "const": "provenza.policy.release"
+        },
+        "user_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "bundle",
+        "issued_at",
+        "manifest",
+        "not_after",
+        "org_id",
+        "release",
+        "type",
+        "user_id",
+        "v"
+      ],
+      "type": "object"
+    },
+    "release_summary": {
+      "additionalProperties": true,
+      "properties": {
+        "bundle": {
+          "additionalProperties": false,
+          "properties": {
+            "sha256": {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            "version": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "sha256",
+            "version"
+          ],
+          "type": "object"
+        },
+        "created_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "in_force_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "manifest": {
+          "additionalProperties": false,
+          "properties": {
+            "sha256": {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            "version": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "sha256",
+            "version"
+          ],
+          "type": "object"
+        },
+        "not_after": {
+          "anyOf": [
+            {
+              "description": "Unix time, seconds",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "number": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offline_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quorum": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bundle",
+        "manifest",
+        "number"
+      ],
+      "type": "object"
+    },
+    "session_certificate": {
+      "additionalProperties": false,
+      "description": "the passkey's assertion over SHA-256 of the canonical statement: it certifies the session key",
+      "properties": {
+        "assertion": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/assertion"
+        },
+        "credential_id": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64url"
+        },
+        "statement": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/certificate_statement"
+        }
+      },
+      "required": [
+        "assertion",
+        "credential_id",
+        "statement"
+      ],
+      "type": "object"
+    },
+    "sha256hex": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "signer": {
+      "additionalProperties": true,
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "passkeys": {
+          "additionalProperties": {
+            "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/passkey_in_manifest"
+          },
+          "description": "by credential id (base64url)",
+          "type": "object"
+        },
+        "role": {
+          "enum": [
+            "admin",
+            "approver"
+          ]
+        }
+      },
+      "required": [
+        "passkeys",
+        "role"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:provenza:pvp:1:files/common.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "docs/pvp/spec.md, sections 2 and 3.4; docs/proof-of-authority.md; docs/audit-proofs.md",
+  "title": "Shared parts of the files a PVP verifier reads"
+}

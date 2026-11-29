@@ -17,10 +17,13 @@ committed (keys are random); to make them again, from backend/:
     PROVENZA_WRITE_AUTHORITY_VECTORS=1 python -m pytest tests/test_authority_vectors.py -k generate
 """
 
+import base64
 import copy
+import hashlib
 import json
 import os
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -52,7 +55,12 @@ SAMPLE_FILES = {
     "receipt/proxy-witness": "receipt-proxy-witness.json",
     "authority/proxy-witness": "proof-of-authority-proxy-witness.json",
     "completeness/agent-period": "completeness.json",
+    "authority/two-releases": "proof-of-authority-two-releases.json",
 }
+# every key the samples are made with comes from a published seed:
+# seed = SHA-256(SEED_PREFIX + "/" + kind + "/" + n), the n-th key of its kind
+SEED_PREFIX = "provenza authority vectors v1"
+P256_ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 
 
 @pytest.fixture(autouse=True)
@@ -112,9 +120,121 @@ def test_every_valid_sample_verifies_fully_and_names_its_links():
     assert witness["statement"]["type"] == "provenza.proxy.receipt"
 
 
+@pytest.mark.skipif(WRITE, reason="generating")
+def test_the_test_keys_come_from_their_published_seeds():
+    """Anyone can make the same keys from the seeds and sign cases of their own."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, mldsa
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    keys = V["test_keys"]["keys"]
+    assert {k["label"].split("/")[0] for k in keys} == {"ed25519", "ml-dsa-65", "p-256"}
+    for k in keys:
+        kind, n = k["label"].split("/")
+        seed = hashlib.sha256(f"{SEED_PREFIX}/{kind}/{n}".encode()).digest()
+        assert k["seed"] == seed.hex(), k["label"]
+        if kind == "ed25519":
+            pub = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
+        elif kind == "ml-dsa-65":
+            pub = mldsa.MLDSA65PrivateKey.from_seed_bytes(seed).public_key().public_bytes_raw()
+        else:
+            scalar = int.from_bytes(seed, "big") % (P256_ORDER - 1) + 1
+            assert k["private_scalar"] == f"{scalar:064x}"
+            pub = ec.derive_private_key(scalar, ec.SECP256R1()).public_key().public_bytes(
+                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+            assert k["fingerprint"] == tool.passkey_fingerprint(base64.b64encode(pub).decode())
+        assert k["public_key"] == base64.b64encode(pub).decode(), k["label"]
+    roles = {k["role"] for k in keys}
+    assert {"audit key (Ed25519 half)", "passkey of admin 1", "egress proxy key"} <= roles
+    assert "other" not in roles
+
+
+@pytest.mark.skipif(WRITE, reason="generating")
+def test_the_second_release_is_governed_by_the_first():
+    two = CASES["authority/two-releases"]["document"]["releases"]
+    first, second = two
+    assert second["governed_by"]["number"] == 1
+    assert second["governed_by"]["manifest_sha256"] == first["release"]["manifest"]["sha256"]
+    assert second["bundle"]["previous"] == first["release"]["bundle"]["sha256"]
+    added = set(second["manifest"]["signers"]) - set(first["manifest"]["signers"])
+    assert added and all(second["manifest"]["signers"][u]["passkeys"] for u in added)
+    # #2 was signed with a passkey #1 lists, not with the one it adds
+    assert {str(s["user_id"]) for s in second["signatures"]} <= set(first["manifest"]["signers"])
+    assert all(d["manifest"]["rp_id"] == "localhost" for d in two)
+
+
 # ---------------------------------------------------------------------------
 # Making them
 # ---------------------------------------------------------------------------
+
+class SeededKeys:
+    """Key generation, made deterministic for the samples: Ed25519 keys (agents,
+    the audit key, session keys, proxies), ML-DSA-65 keys and P-256 keys
+    (passkeys) each come from a seed anyone can recompute, so others can sign
+    cases of their own with the same keys:
+
+        Ed25519:   the 32-byte seed is the private key (RFC 8032)
+        ML-DSA-65: the 32-byte seed is the private key (FIPS 204 seed form)
+        P-256:     the private scalar is int(seed) mod (n - 1) + 1
+    """
+
+    def __init__(self):
+        self.n, self.made = Counter(), []
+
+    def seed(self, kind):
+        self.n[kind] += 1
+        label = f"{kind}/{self.n[kind]}"
+        return label, hashlib.sha256(f"{SEED_PREFIX}/{label}".encode()).digest()
+
+    def install(self, monkeypatch):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec, mldsa
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        real_ec = ec.derive_private_key
+
+        def ed25519():
+            label, seed = self.seed("ed25519")
+            key = Ed25519PrivateKey.from_private_bytes(seed)
+            self.made.append({"label": label, "seed": seed.hex(),
+                              "public_key": base64.b64encode(key.public_key().public_bytes_raw()).decode()})
+            return key
+
+        def ml_dsa():
+            label, seed = self.seed("ml-dsa-65")
+            key = mldsa.MLDSA65PrivateKey.from_seed_bytes(seed)
+            self.made.append({"label": label, "seed": seed.hex(),
+                              "public_key": base64.b64encode(key.public_key().public_bytes_raw()).decode()})
+            return key
+
+        def p256(curve, backend=None):
+            assert isinstance(curve, ec.SECP256R1), curve
+            label, seed = self.seed("p-256")
+            scalar = int.from_bytes(seed, "big") % (P256_ORDER - 1) + 1
+            key = real_ec(scalar, curve)
+            spki = key.public_key().public_bytes(serialization.Encoding.DER,
+                                                 serialization.PublicFormat.SubjectPublicKeyInfo)
+            self.made.append({"label": label, "seed": seed.hex(), "private_scalar": f"{scalar:064x}",
+                              "public_key": base64.b64encode(spki).decode(),
+                              "fingerprint": tool.passkey_fingerprint(base64.b64encode(spki).decode())})
+            return key
+
+        monkeypatch.setattr(Ed25519PrivateKey, "generate", staticmethod(ed25519))
+        monkeypatch.setattr(mldsa.MLDSA65PrivateKey, "generate", staticmethod(ml_dsa))
+        monkeypatch.setattr(ec, "generate_private_key", p256)
+
+    def published(self, roles):
+        """The keys made, each with what it was used as (roles: public key -> role)."""
+        return [{**k, "role": roles.get(k["public_key"], "other")} for k in self.made]
+
+
+@pytest.fixture
+def seeded_keys(monkeypatch):
+    """Before the organization exists, so its audit key is seeded too."""
+    keys = SeededKeys()
+    keys.install(monkeypatch)
+    return keys
+
 
 def _case(name, command, args, document, expect="verified", reason=None, why=""):
     c = {"name": name, "command": command, "args": args, "expect": expect, "why": why, "document": document}
@@ -146,12 +266,15 @@ async def _last(db_session, agent):
 
 @pytest.mark.skipif(not WRITE, reason="set PROVENZA_WRITE_AUTHORITY_VECTORS=1 to make the samples again")
 @pytest.mark.asyncio
-async def test_generate(client, admin_token, approver_token, db_session, org_and_users, fake):  # noqa: F811
+async def test_generate(seeded_keys, client, admin_token, approver_token, db_session, org_and_users,
+                        fake):  # noqa: F811
     from tests import signer
     from tests.test_egress_proxy import P, _check as _proxy_check, _px, _redeem, _setup, charge
     from tests.test_proxy_witness import _fields, _registered
     from tests.test_signed_approvals import _check as _pay_check, _gate, _record
     from tests.test_signed_approvals import _agent as _paying_agent
+    from tests.test_policy_release import _second_admin
+    from tests.test_proof_of_authority import _signed_header as _plain_header
     from tests.test_task_mandates import _give, _signed_header
 
     org_id = org_and_users["org"].id
@@ -231,6 +354,19 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
     assert r.status_code == 200, r.text
     complete = r.json()
 
+    # -- 6. a second release: it adds an administrator's passkey, and is signed by the one release #1 lists
+    admin2_token = await _second_admin(client, db_session, org_and_users)
+    newcomer = await signer.signer(client, admin2_token)
+    await _release(client, admin_token)
+    args = {"path": "reports/november.txt"}
+    r = await _call(client, worker, "tools/call", {"name": "files.read", "arguments": args},
+                    headers={"X-Provenza-Action": _plain_header(worker, "files.read", args)})
+    assert "result" in r.json(), r.text
+    two = await _authority(client, admin_token, (await _last(db_session, worker)).id)
+    assert [d["release"]["number"] for d in two["releases"]] == [1, 2]
+    newcomer_uid = next(int(u) for u, p in two["releases"][-1]["manifest"]["signers"].items()
+                        if p["role"] == "admin" and str(u) not in two["releases"][0]["manifest"]["signers"])
+
     # -- the trust anchors an outsider is given
     _, _, audit_fp = tool.check_receipt(full["receipt"], tool.Trust())
     _, signed = tool.check_release(full["releases"][-1])
@@ -240,6 +376,25 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
     proxy_fp = key_fingerprint(proxy_key.public)
     keys = {"audit": audit_fp, "administrator_passkey": admin_fp, "approver_passkey": approver_fp,
             "agent": agent_fp, "proxy": proxy_fp}
+    cp = full["receipt"]["checkpoint"]
+    roles = {cp["public_key"]: "audit key (Ed25519 half)", cp.get("pq_public_key"): "audit key (ML-DSA-65 half)",
+             proxy_key.public: "egress proxy key"}
+    for name, a in (("agent (MCP, task)", worker), ("agent (payments)", payer), ("agent (delegating)", lead),
+                    ("agent (delegated)", helper), ("agent (calls through the egress proxy)", billing)):
+        roles[a["public_key"]] = name
+        if a.get("pq_public_key"):
+            roles[a["pq_public_key"]] = name + " ML-DSA-65 half"
+    for d in two["releases"]:
+        for uid, person in d["manifest"]["signers"].items():
+            for k in person["passkeys"].values():
+                roles[k["public_key"]] = f"passkey of {person['role']} {uid}"
+    for m in (full.get("mandate"), approved["receipt"].get("approval")):
+        if m:
+            roles[m["session_public_key"]] = f"session key of user {m['certificate']['statement']['user_id']}"
+    roles[newcomer.public_key] = f"session key of user {newcomer_uid}"
+    from app.models.agent_action import PermitSigningKey
+    for k in (await db_session.execute(select(PermitSigningKey))).scalars():
+        roles[k.public_key] = "permit signing key"
     trust = {"fingerprint": [audit_fp]}
 
     cases = [
@@ -266,6 +421,10 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
         _case("authority/proxy-witness", "authority", {**trust, "passkey": [admin_fp]}, witnessed_authority,
               why="the call the egress proxy sent: its receipt is signed with the proxy key the signed manifest "
                   "lists"),
+        _case("authority/two-releases", "authority", {**trust, "passkey": [admin_fp], "require_full": True}, two,
+              why="the history has two releases: #2 adds a second administrator's passkey and is signed by the "
+                  "passkey release #1 lists - the release before governs who may sign; bundle.previous of #2 is "
+                  "#1's bundle hash"),
         _case("authority/release-re-signed-without-pin", "authority", dict(trust),
               forgery.resign_first_release(full),
               why="a LIMIT, shown on purpose: the file's first release made again by someone with a passkey of "
@@ -294,6 +453,36 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
     DELETE = object()
     a = ["receipt", "action"]
     rel = ["releases", -1, "bundle"]
+    def signed_by_newcomer(doc):
+        """Release #2 signed only with the passkey that #2 itself adds."""
+        d = doc["releases"][-1]
+        st = dict(d["signatures"][0]["statement"], user_id=newcomer_uid)
+        d["signatures"] = [{"user_id": newcomer_uid, "credential_id": newcomer.device.id, "statement": st,
+                            "assertion": newcomer.device.get(forgery.b64url(hashlib.sha256(
+                                forgery.canonical(st)).digest()))}]
+
+    bad("authority/release-signed-by-a-passkey-it-adds", two, signed_by_newcomer,
+        "release #2 signed only with the passkey #2 itself adds: the manifest of release #1 governs who may sign "
+        "#2, and lists no such passkey - a new passkey counts from the release after the one that adds it")
+    bad("authority/release-history-without-the-first", two, lambda d: d["releases"].pop(0),
+        "release #2 without #1: the history must start at the organization's first release")
+    bad("authority/release-governed-by-itself", two, lambda d: d["releases"][-1].update(
+        governed_by=dict(d["releases"][-1]["governed_by"], manifest=d["releases"][-1]["manifest"],
+                         manifest_sha256=d["releases"][-1]["release"]["manifest"]["sha256"])),
+        "release #2 claims its own manifest as the one that governs it")
+    bad("authority/release-signed-for-another-site", forgery.resign_first_release(full, rp_id="other.example"),
+        lambda d: None, "the first release made again with a passkey used on another relying party than the one "
+        "the manifest names: its rpIdHash does not match", args={**trust})
+
+    def approval_for_another_site(doc):
+        ap = doc["receipt"]["approval"]
+        cert = ap["certificate"]
+        cert["assertion"] = approver_device.get(forgery.b64url(hashlib.sha256(
+            forgery.canonical(cert["statement"])).digest()), rp_id="other.example")
+
+    approver_device = signer._signers[approver_token].device
+    bad("authority/approval-made-for-another-site", approved, approval_for_another_site,
+        "the approver's genuine passkey certified the session on another relying party than the manifest names")
     bad("authority/release-re-signed-with-pin", forgery.resign_first_release(full), lambda d: None,
         "the first release made again with another passkey: --passkey pins the administrator's, and it did not "
         "sign", args={**trust, "passkey": [admin_fp]})
@@ -365,6 +554,11 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
         bad("completeness/seal-dropped", complete, lambda d: d["seals"].pop(1),
             "a whole seal was left out of the chain", command="completeness")
 
+    for c in cases:     # the passkeys forgeries were made with
+        for d in c["document"].get("releases") or []:
+            for person in d["manifest"]["signers"].values():
+                for k in person["passkeys"].values():
+                    roles.setdefault(k["public_key"], f"a forger's passkey ({c['name']})")
     for c in cases:
         if c["expect"] == "verified":
             got, out = runner.run_case(c, tool=runner._tool())
@@ -373,10 +567,16 @@ async def test_generate(client, admin_token, approver_token, db_session, org_and
     vectors = {
         "comment": "made by this server with test keys (backend/tests/test_authority_vectors.py, "
                    "PROVENZA_WRITE_AUTHORITY_VECTORS=1); checked by the same test; run with "
-                   "tools/audit_vectors.py sdk/testdata/authority-vectors.json - keys are random, the file is made "
-                   "once. keys: the trust anchors an outsider is given (docs/proof-of-authority.md#check-it)",
+                   "tools/audit_vectors.py sdk/testdata/authority-vectors.json. keys: the trust anchors an "
+                   "outsider is given (docs/proof-of-authority.md#check-it). test_keys: every key the samples "
+                   "were made with, from published seeds - TEST KEYS, never for anything real",
         "format": FORMAT,
         "keys": keys,
+        "test_keys": {"seed": f"SHA-256(\"{SEED_PREFIX}/\" + kind + \"/\" + n), the n-th key of its kind",
+                      "ed25519": "the seed is the private key (RFC 8032)",
+                      "ml-dsa-65": "the seed is the private key (FIPS 204 seed form)",
+                      "p-256": "private scalar = int(seed, big-endian) mod (n - 1) + 1; public_key is DER SPKI",
+                      "keys": seeded_keys.published(roles)},
         "cases": cases,
     }
     VECTORS.write_text(json.dumps(vectors, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

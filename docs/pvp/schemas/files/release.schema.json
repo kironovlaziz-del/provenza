@@ -1,0 +1,42 @@
+{
+  "$id": "urn:provenza:pvp:1:files/release.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Both documents hash (SHA-256 of their canonical form, spec section 2) to what release names; the governing manifest - governed_by's, or for the first release its own - lists who may sign. docs/proof-of-authority.md",
+  "properties": {
+    "bundle": {
+      "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/bundle"
+    },
+    "governed_by": {
+      "anyOf": [
+        {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/governed_by"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "manifest": {
+      "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/manifest"
+    },
+    "release": {
+      "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/release_summary"
+    },
+    "signatures": {
+      "items": {
+        "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/release_signature"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "bundle",
+    "governed_by",
+    "manifest",
+    "release",
+    "signatures"
+  ],
+  "title": "A signed policy release (GET /policy-releases/{id})",
+  "type": "object"
+}

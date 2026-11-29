@@ -136,7 +136,7 @@ exactly that statement, at most five minutes old.
 | object | signed by | content |
 |---|---|---|
 | `policy.bundle` | quorum of administrators | everything that decides allow or deny (§3.1), `version`, `previous` (hash), `not_after`, `offline_seconds` |
-| `key.manifest` | quorum | the quorum, the people who sign (administrators and approvers) with their passkeys' public keys, agent key fingerprints, egress proxies and sensors, the sensor command key; later fingerprints of upstream credentials (HMAC under the enforcement point's key, not the secrets) and the expected proxy binary hash |
+| `key.manifest` | quorum | the quorum, the people who sign (administrators and approvers) with their passkeys' public keys, the WebAuthn relying party those passkeys were made for (`rp_id`, checked against each assertion's `rpIdHash`), agent key fingerprints, egress proxies and sensors, the sensor command key; later fingerprints of upstream credentials (HMAC under the enforcement point's key, not the secrets) and the expected proxy binary hash |
 | `approval` | one administrator or approver (session key) | the held action's id, its agent, chain, action type, tool and `input_sha256`, the decision (spec.md §3.1); kept with the session certificate and the passkey's public key, carried in the receipt of the call it released |
 | `killswitch` | administrator (engage) / quorum (lift) | scope, reason, the reconciliation report hash when lifting a local kill (§7) |
 | `sensor.command` | administrator | as today's signed commands, now with a session signature instead of the server's |

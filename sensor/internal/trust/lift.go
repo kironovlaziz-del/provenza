@@ -111,7 +111,7 @@ func verifyLift(sig, manifest map[string]any, want LiftWant) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := verifyAssertion(str(key["public_key"]), alg, obj(sig["assertion"]), challenge); err != nil {
+	if err := verifyAssertion(str(key["public_key"]), alg, obj(sig["assertion"]), challenge, str(manifest["rp_id"])); err != nil {
 		return "", fmt.Errorf("the passkey's signature: %w", err)
 	}
 	return user, nil

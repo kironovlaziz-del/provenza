@@ -63,4 +63,7 @@ verdict a verifier must reach and why
 holds the trust anchors to give the verifier. Made and checked by
 `backend/tests/test_authority_vectors.py` (keys are random: generated once);
 run any verifier over them with
-`tools/audit_vectors.py sdk/testdata/authority-vectors.json`.
+`tools/audit_vectors.py sdk/testdata/authority-vectors.json`. Unlike the
+other vector files, its keys come from published seeds (`test_keys`), so
+others can sign cases of their own
+([docs](../../docs/proof-of-authority.md#samples-and-test-vectors)).
