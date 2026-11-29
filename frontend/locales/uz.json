@@ -2250,6 +2250,7 @@
     "help_tripwires": "Hech bir agent chaqirishiga sabab bo'lmagan vositalar, vergul bilan, * mumkin. Bitta chaqiruv agentni karantinga oladi.",
     "why_boundary": "chegaradan chiqishga {{count}} ta urinish rad etildi",
     "why_tripwire": "{{tool}} tuzoq vositasini chaqirdi",
+    "why_sensor": "egress sensoridan qochishga urindi: {{kind}}{{path}}",
     "why_behavior": "xulq bahosi {{score}}"
   },
   "identity": {

@@ -58,9 +58,12 @@ BPF_LSM_STATES = ("active", "inactive", "prepared", "unavailable")
 # Only these actions produce an incident or a notification: observe mode is a
 # record, not a signal.
 _LOUD = ("alerted", "blocked")
-# a governed process tried to leave its cgroup or to switch the sensor off
-# (sensor/bpf/sensor.bpf.c, the tamper hooks): refused in every mode
-TAMPER_KINDS = ("cgroup_write", "bpffs_write", "bpf", "signal_sensor", "trace_sensor", "kernel_load")
+# a governed process tried to get away from what governs it - leave its
+# cgroup, switch the sensor off, touch a protected place (sensor/bpf/
+# sensor.bpf.c, the tamper and protect hooks): refused in every mode, a
+# critical incident, and the agent is quarantined (containment.sensor_attempt)
+TAMPER_KINDS = ("cgroup_write", "bpffs_write", "bpf", "signal_sensor", "trace_sensor", "kernel_load",
+                "file_write", "secret_read", "control_socket", "mount")
 # the sensor's containment events (POST /containment) -> audit log actions
 CONTAINMENT_ACTIONS = {
     "frozen": "processes_frozen",
@@ -791,6 +794,18 @@ async def ingest_violations(
         ))
 
     await db.flush()
+
+    # an attempt to get away from what governs it: the agent is quarantined
+    from app.services import containment
+    attempts: dict = {}
+    for e in accepted:
+        agent_id = by_id[e.workload_id]
+        if e.action == "blocked" and e.kind in TAMPER_KINDS and agent_id is not None and agent_id not in attempts:
+            attempts[agent_id] = e
+    for agent_id, e in attempts.items():
+        await containment.sensor_attempt(db, sensor.org_id, agent_id, {
+            "sensor_id": sensor.id, "sensor_name": sensor.name, "hostname": sensor.hostname,
+            "workload_id": e.workload_id, "kind": e.kind, "path": e.dst_name, "comm": e.comm})
 
     loud = [e for e in accepted if e.action in _LOUD]
     if loud:

@@ -26,7 +26,10 @@ func TestVerifierAcceptsPrograms(t *testing.T) {
 		t.Fatal(err)
 	}
 	groups := map[string][]string{"core": bpfobj.CoreProgs, "lsm": bpfobj.LSMProgs, "mkdir": bpfobj.MkdirProgs,
-		"tamper": bpfobj.TamperProgs}
+		"tamper": bpfobj.TamperProgs, "protect": bpfobj.ProtectProgs}
+	// PROVENZA_VERIFIER_STRICT=1 (CI): an optional program the kernel's
+	// verifier refuses is a failure too - the code is wrong, not the kernel
+	strict := os.Getenv("PROVENZA_VERIFIER_STRICT") == "1"
 	for group, names := range groups {
 		s := spec.Copy()
 		for name := range s.Programs {
@@ -35,12 +38,12 @@ func TestVerifierAcceptsPrograms(t *testing.T) {
 			}
 		}
 		coll, err := ebpf.NewCollection(s)
-		if err != nil && group != "core" {
+		var ve *ebpf.VerifierError
+		if err != nil && group != "core" && !(strict && errors.As(err, &ve)) {
 			t.Logf("%s (optional) not available on this kernel: %v", group, err)
 			continue
 		}
 		if err != nil {
-			var ve *ebpf.VerifierError
 			if errors.As(err, &ve) {
 				t.Errorf("%s: verifier: %+v", group, ve)
 			} else {

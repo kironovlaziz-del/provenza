@@ -42,6 +42,8 @@ type Daemon struct {
 
 	// what becomes of the workloads' processes (contain.go)
 	contain *containment
+	// a refresh of the protected places and working directories (protect.go)
+	protectKick chan struct{}
 
 	// startTime and lastPolicyAt are only read by snapshot; both are set
 	// under mu or before any goroutine starts.
@@ -161,6 +163,7 @@ func New(cfgPath, version string) (*Daemon, error) {
 		cgUnder:   cgroups.Under(cfg.CgroupRoot),
 	}
 	d.contain = newContainment(cfg.CgroupRoot, cfg.StateDir, cl)
+	d.protectKick = make(chan struct{}, 1)
 	if d.signed != nil {
 		if err := d.signed.load(); err != nil {
 			return nil, fmt.Errorf("signed policy: %w", err)
@@ -275,6 +278,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	start(d.proxyLoop)
 	start(d.killLoop)
 	start(d.containLoop)
+	start(d.protectLoop)
 	start(d.contain.events.run)
 	d.dns.start(ctx, &wg)
 

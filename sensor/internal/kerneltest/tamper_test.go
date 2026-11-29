@@ -59,6 +59,15 @@ func tamperTry(mode, arg string) error {
 	case "signal": // the sensor (here: the test process); SIGURG is harmless to it
 		pid, _ := strconv.Atoi(arg)
 		return syscall.Kill(pid, syscall.SIGURG)
+	case "write": // a new file in a protected directory
+		return os.WriteFile(arg, []byte("x"), 0o644)
+	case "read": // a protected secret
+		_, err := os.ReadFile(arg)
+		return err
+	case "remove": // a protected file
+		return os.Remove(arg)
+	case "mount":
+		return syscall.Mount("tmpfs", arg, "tmpfs", 0, "")
 	}
 	return fmt.Errorf("unknown mode %q", mode)
 }
@@ -124,4 +133,83 @@ func TestTamperHooks(t *testing.T) {
 			t.Errorf("no blocked event of kind %d (got %v)", k, kinds)
 		}
 	}
+}
+
+// A governed process cannot change, read or mount over the protected places.
+func TestProtectedPlaces(t *testing.T) {
+	e := setup(t)
+	if len(e.k.Protect) != len(bpfobj.ProtectProgs) {
+		t.Skipf("the protect hooks are not all in force here (%v): %v", e.k.Protect, e.k.Notes)
+	}
+	e.applyPolicy(41, bpfobj.ModeObserve, bpfobj.DNSOff, nil) // refused in observe mode too
+	dir := filepath.Join(e.testDir, "protect")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(dir) })
+	id, err := cgroups.ID(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.govern(id, 41)
+
+	tmp := t.TempDir()
+	cron := filepath.Join(tmp, "cron.d")
+	secret := filepath.Join(tmp, "shadow")
+	plain := filepath.Join(tmp, "plain")
+	for _, d := range []string{cron, plain} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(secret, []byte("s"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cron, "old"), []byte("o"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inodes := map[bpfobj.InodeKey]uint32{inodeKey(t, cron): bpfobj.PWrite, inodeKey(t, secret): bpfobj.PRead | bpfobj.PWrite}
+	if err := e.k.SetProtections(inodes, map[bpfobj.NameKey]uint32{}); err != nil {
+		t.Fatal(err)
+	}
+
+	fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(fd)
+	for _, c := range []struct {
+		mode, arg string
+		refused   bool
+	}{
+		{"write", filepath.Join(cron, "job"), true},
+		{"remove", filepath.Join(cron, "old"), true},
+		{"read", secret, true},
+		{"mount", plain, true},
+		{"write", filepath.Join(plain, "fine"), false},
+	} {
+		cmd := exec.Command(os.Args[0], "-test.run", "^$")
+		cmd.Env = append(os.Environ(), tamperHelperEnv+"="+c.mode, "PROVENZA_TAMPER_ARG="+c.arg)
+		cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: fd}
+		out, err := cmd.CombinedOutput()
+		code := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatalf("%s: %v", c.mode, err)
+		}
+		if want := map[bool]int{true: 0, false: 1}[c.refused]; code != want {
+			t.Errorf("%s %s: exit %d, want %d (0: refused, 1: allowed): %s", c.mode, c.arg, code, want, out)
+		}
+	}
+}
+
+func inodeKey(t *testing.T, p string) bpfobj.InodeKey {
+	t.Helper()
+	var st unix.Stat_t
+	if err := unix.Stat(p, &st); err != nil {
+		t.Fatal(err)
+	}
+	return bpfobj.InodeKey{Dev: unix.Major(st.Dev)<<20 | unix.Minor(st.Dev), Ino: st.Ino}
 }

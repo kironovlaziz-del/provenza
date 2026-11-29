@@ -37,6 +37,14 @@ var (
 	TamperProgs = []string{
 		"pvz_inode_perm", "pvz_bpf", "pvz_task_kill", "pvz_ptrace", "pvz_kernel_read", "pvz_kernel_load",
 	}
+	// Optional, BPF LSM: the protected places a governed process may not
+	// change, read or connect to, and no mounts. Each loads on its own.
+	ProtectProgs = []string{
+		"pvz_file_open", "pvz_inode_create", "pvz_inode_mkdir", "pvz_inode_mknod", "pvz_inode_symlink",
+		"pvz_inode_unlink", "pvz_inode_rmdir", "pvz_inode_rename", "pvz_inode_link", "pvz_path_truncate",
+		"pvz_path_chmod", "pvz_path_chown", "pvz_unix_connect", "pvz_unix_send", "pvz_sb_mount",
+		"pvz_move_mount", "pvz_sb_umount",
+	}
 )
 
 const (
@@ -72,11 +80,27 @@ const (
 	KindTrace       = 11
 	KindKernelLoad  = 12
 	KindBPFFSWrite  = 13
+	// the protect hooks
+	KindFileWrite   = 14
+	KindSecretRead  = 15
+	KindControlSock = 16
+	KindMount       = 17
+
+	// what a protected inode or name forbids (protect_inodes, protect_names)
+	PWrite    = 1
+	PRead     = 2
+	PConnect  = 4
+	PRootOnly = 8
+	PWorkdir  = 16
 
 	EvViolation = 1
 	EvMkdir     = 2
 	EvRmdir     = 3
 	EvAllowed   = 4
+	EvFile      = 5
+
+	FileNames   = 8
+	FileNameLen = 32
 
 	DirEgress  = 0
 	DirIngress = 1
@@ -138,6 +162,44 @@ const FixedBits = 96
 type Globals struct {
 	Gen   uint32
 	Epoch uint32
+}
+
+// InodeKey: a protected inode (a directory: everything under it). Dev is
+// the kernel's dev_t (major << 20 | minor), not stat's st_dev.
+type InodeKey struct {
+	Dev uint32
+	Pad uint32
+	Ino uint64
+}
+
+// NameKey: a protected name in a directory; Dev 0, Dir 0: the name anywhere.
+type NameKey struct {
+	Dev  uint32
+	Pad  uint32
+	Dir  uint64
+	Name uint64 // FNV-1a 64
+}
+
+// WorkdirKey: a workload's working directory.
+type WorkdirKey struct {
+	Wid uint32
+	Dev uint32
+	Ino uint64
+}
+
+// FileEvent: a protected place a governed process was refused.
+type FileEvent struct {
+	Type   uint8
+	Action uint8
+	Kind   uint8
+	Depth  uint8
+	Wid    uint32
+	Pid    uint32
+	UID    uint32
+	Cgid   uint64
+	TsNs   uint64
+	Comm   [16]byte
+	Names  [FileNames][FileNameLen]byte
 }
 
 // SelfCfg: the sensor's own process, which the tamper hooks never hold.

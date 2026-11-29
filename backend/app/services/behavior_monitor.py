@@ -309,6 +309,7 @@ class BehaviorMonitor:
                     why[inc.agent_id] = {"incident_id": inc.id, "at": inc.created_at,
                                          "reason": c.get("reason") or "behavior", "tool": c.get("tool"),
                                          "count": c.get("count"), "refusals": (c.get("refusals") or [])[:5],
+                                         "kind": c.get("kind"), "path": c.get("path"),
                                          "score": d.get("score"), "signals": sorted((d.get("signals") or {}))}
         rows = []
         for a in agents:

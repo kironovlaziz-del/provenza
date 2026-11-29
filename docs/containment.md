@@ -57,6 +57,13 @@ behaviour monitor's mode:
   not only the database's word. The [incident bundle](incident-bundle.md)
   carries it with the agent's own signed requests for those calls.
 
+On a host with the egress sensor, **one attempt to get away from what
+governs it** quarantines the agent too: leaving its cgroup, switching the
+sensor off, or touching a protected place - Provenza's files, the host's
+ways to persist or escalate, secrets, control sockets, mounts
+([egress lockdown](egress-lockdown.md#what-a-governed-process-may-not-touch)).
+The sensor has refused it already; the incident names what and where.
+
 A **tripwire tool** is a name no agent has a reason to call - a decoy such
 as `secrets.dump` or `admin.delete_*`. One call quarantines the agent, and
 that call is already refused. It works also for a tool in the agent's own

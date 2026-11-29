@@ -29,6 +29,14 @@
 //                                   another cgroup, removing the pinned hooks),
 //                                   no bpf(), no signals or ptrace aimed at the
 //                                   sensor, no kernel modules or kexec images
+//   lsm/file_open, inode_create,    (when BPF LSM is active) the protected
+//   mkdir, mknod, symlink, unlink,  places a governed process may not change
+//   rmdir, rename, link,            (Provenza's own files, the host's ways to
+//   path_truncate, chmod, chown,    persist or escalate), read (secrets) or
+//   unix_stream_connect,            connect to (the host's control sockets):
+//   unix_may_send                   the daemon names them by inode
+//   lsm/sb_mount, move_mount,       nor mount over them, move or unmount
+//   sb_umount                       anything
 //   raw_tracepoint/cgroup_mkdir     a new cgroup whose path a workload names
 //                                   literally is governed before anything in
 //                                   it runs; the daemon is told of all of them
@@ -66,7 +74,28 @@ enum {
 	KIND_TRACE        = 11, /* ptrace or /proc access to the sensor */
 	KIND_KERNEL_LOAD  = 12, /* a kernel module, a kexec image or an IMA policy */
 	KIND_BPFFS_WRITE  = 13, /* a write to bpffs: the sensor's pinned hooks */
+	/* the protected places (the protect hooks) */
+	KIND_FILE_WRITE   = 14, /* changed, made, removed, renamed or linked */
+	KIND_SECRET_READ  = 15, /* opened a secret */
+	KIND_CONTROL_SOCK = 16, /* connected to one of the host's control sockets */
+	KIND_MOUNT        = 17, /* mount, move a mount, unmount */
 };
+
+/* What a protected inode (and everything under it) or name forbids. */
+enum {
+	P_WRITE     = 1,  /* change, make, remove, rename, link, chmod, chown, truncate */
+	P_READ      = 2,  /* open at all */
+	P_CONNECT   = 4,  /* connect to (a unix socket) */
+	P_ROOT_ONLY = 8,  /* P_CONNECT applies to processes running as root only */
+	P_WORKDIR   = 16, /* a name anywhere (.env): not under the workload's working directory */
+};
+#define PROTECT_DEPTH 32 /* directories walked up from a file */
+#define NAME_LEN 256
+#define FMODE_READ 0x1
+#define FMODE_WRITE 0x2
+#define EV_FILE 5
+#define FILE_NAMES 8
+#define FILE_NAME_LEN 32
 
 #define MAY_WRITE 0x2
 #define MAY_APPEND 0x8
@@ -240,6 +269,46 @@ struct self_cfg {
 	__u32 pad;
 };
 
+/* a protected inode: a directory protects everything under it */
+struct inode_key {
+	__u32 dev; /* the kernel's dev_t of its file system (MKDEV: major << 20 | minor) */
+	__u32 pad;
+	__u64 ino;
+};
+
+/* a protected name in a directory (it need not exist, and keeps its
+ * protection when the file is replaced); dev 0, dir 0: the name anywhere */
+struct name_key {
+	__u32 dev;
+	__u32 pad;
+	__u64 dir;
+	__u64 name; /* FNV-1a 64 of the name */
+};
+
+/* a workload's working directory (P_WORKDIR names are allowed under it) */
+struct workdir_key {
+	__u32 wid;
+	__u32 dev;
+	__u64 ino;
+};
+
+/* a protected place a governed process was refused: the path's last
+ * FILE_NAMES names, the file's first */
+struct file_event {
+	__u8 type;
+	__u8 action;
+	__u8 kind;
+	__u8 depth; /* names[0..depth) are set; FILE_NAMES and more: the path is longer */
+	__u32 wid;
+	__u32 pid;
+	__u32 uid;
+	__u64 cgid;
+	__u64 ts_ns;
+	char comm[16];
+	char names[FILE_NAMES][FILE_NAME_LEN];
+};
+const struct file_event *unused_file_event __attribute__((unused));
+
 /* keeps the event layouts in the object's BTF, for the daemon's layout test */
 const struct event *unused_event __attribute__((unused));
 const struct mkdir_event *unused_mkdir_event __attribute__((unused));
@@ -355,6 +424,27 @@ struct {
 	__type(value, struct self_cfg);
 	__uint(max_entries, 1);
 } sensor_self SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, struct inode_key);
+	__type(value, __u32);
+	__uint(max_entries, 8192);
+} protect_inodes SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, struct name_key);
+	__type(value, __u32);
+	__uint(max_entries, 8192);
+} protect_names SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, struct workdir_key);
+	__type(value, __u8);
+	__uint(max_entries, 4096);
+} workdirs SEC(".maps");
 
 /* --------------------------------------------------------------- helpers */
 
@@ -1044,11 +1134,18 @@ int pvz_socket_family(__u64 *ctx)
  * the sensor itself. */
 
 struct super_block {
+	__u32 s_dev;
 	unsigned long s_magic;
 } __attribute__((preserve_access_index));
 
+typedef struct {
+	__u32 val;
+} kuid_t;
+
 struct inode {
 	struct super_block *i_sb;
+	unsigned long i_ino;
+	kuid_t i_uid;
 } __attribute__((preserve_access_index));
 
 struct task_struct {
@@ -1155,6 +1252,411 @@ int pvz_kernel_load(__u64 *ctx)
 	    id != ENUM_VALUE(kernel_load_data_id, LOADING_POLICY))
 		return 0;
 	return refuse_governed(KIND_KERNEL_LOAD);
+}
+
+/* ----------------------------------------------------------- protect hooks
+ *
+ * The places a governed process may not touch (any mode, any user): the
+ * daemon names them by inode - a directory for everything under it - and by
+ * name in a directory, so a file that does not exist yet or is replaced is
+ * covered too (protect_inodes, protect_names). An inode is the file itself,
+ * whatever path, symlink or bind mount leads to it. */
+
+#define RESERVED_WORKLOADS 0xFFFFFF00U /* the sensor's own (its egress proxy) */
+
+struct qstr {
+	const unsigned char *name;
+} __attribute__((preserve_access_index));
+
+struct dentry {
+	struct dentry *d_parent;
+	struct qstr d_name;
+	struct inode *d_inode;
+} __attribute__((preserve_access_index));
+
+struct vfsmount;
+
+struct path {
+	struct vfsmount *mnt;
+	struct dentry *dentry;
+} __attribute__((preserve_access_index));
+
+struct file {
+	struct path f_path;
+	unsigned int f_mode;
+} __attribute__((preserve_access_index));
+
+struct sock;
+
+struct socket {
+	struct sock *sk;
+} __attribute__((preserve_access_index));
+
+struct unix_sock {
+	struct path path;
+} __attribute__((preserve_access_index));
+
+struct name_buf {
+	char name[NAME_LEN];
+};
+
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__type(key, __u32);
+	__type(value, struct name_buf);
+	__uint(max_entries, 1);
+} name_scratch SEC(".maps");
+
+static __always_inline int inode_key_of(struct inode *inode, struct inode_key *k)
+{
+	struct super_block *sb = 0;
+	unsigned long ino = 0;
+	if (!inode || bpf_probe_read_kernel(&sb, sizeof(sb), &inode->i_sb) || !sb)
+		return -1;
+	if (bpf_probe_read_kernel(&k->dev, sizeof(k->dev), &sb->s_dev))
+		return -1;
+	if (bpf_probe_read_kernel(&ino, sizeof(ino), &inode->i_ino))
+		return -1;
+	k->pad = 0;
+	k->ino = ino;
+	return 0;
+}
+
+/* FNV-1a 64 of the dentry's name; 0 when it cannot be read */
+static __always_inline __u64 name_hash(struct dentry *d)
+{
+	__u32 zero = 0;
+	const unsigned char *name = 0;
+	struct name_buf *b = bpf_map_lookup_elem(&name_scratch, &zero);
+	if (!b || bpf_probe_read_kernel(&name, sizeof(name), &d->d_name.name) || !name)
+		return 0;
+	if (bpf_probe_read_kernel_str(b->name, sizeof(b->name), name) <= 0)
+		return 0;
+	__u64 h = FNV_OFFSET;
+	for (int i = 0; i < NAME_LEN; i++) {
+		char ch = b->name[i];
+		if (!ch)
+			break;
+		h ^= (__u8)ch;
+		h *= FNV_PRIME;
+	}
+	return h;
+}
+
+/* the file is the caller's own: it owns it, and does not run as root */
+static __always_inline int own_file(struct dentry *d)
+{
+	struct inode *inode = 0;
+	__u32 owner = 0, uid = (__u32)bpf_get_current_uid_gid();
+	if (!uid || bpf_probe_read_kernel(&inode, sizeof(inode), &d->d_inode) || !inode)
+		return 0;
+	if (bpf_probe_read_kernel(&owner, sizeof(owner), &inode->i_uid.val))
+		return 0;
+	return owner == uid;
+}
+
+/* What protects the dentry: its name in its directory, its name anywhere
+ * (not under the workload's working directory, not the caller's own file),
+ * the inodes of it and of every directory above it. */
+static __always_inline __u32 protection(struct dentry *d, __u32 wid)
+{
+	struct dentry *parent = 0;
+	struct inode *pinode = 0;
+	__u32 flags = 0, anywhere = 0, *v;
+	if (!d || bpf_probe_read_kernel(&parent, sizeof(parent), &d->d_parent) || !parent)
+		return 0;
+	__u64 h = name_hash(d);
+	if (h) {
+		struct name_key nk = {.name = h};
+		v = bpf_map_lookup_elem(&protect_names, &nk);
+		if (v)
+			anywhere = *v;
+		struct inode_key pk = {};
+		if (!bpf_probe_read_kernel(&pinode, sizeof(pinode), &parent->d_inode) && !inode_key_of(pinode, &pk)) {
+			nk.dev = pk.dev;
+			nk.dir = pk.ino;
+			v = bpf_map_lookup_elem(&protect_names, &nk);
+			if (v)
+				flags |= *v;
+		}
+	}
+	int in_workdir = 0;
+	struct dentry *cur = d;
+	for (int i = 0; i < PROTECT_DEPTH; i++) {
+		struct inode *inode = 0;
+		struct inode_key k = {};
+		if (!bpf_probe_read_kernel(&inode, sizeof(inode), &cur->d_inode) && !inode_key_of(inode, &k)) {
+			v = bpf_map_lookup_elem(&protect_inodes, &k);
+			if (v)
+				flags |= *v;
+			if (anywhere) {
+				struct workdir_key wk = {.wid = wid, .dev = k.dev, .ino = k.ino};
+				if (bpf_map_lookup_elem(&workdirs, &wk))
+					in_workdir = 1;
+			}
+		}
+		struct dentry *up = 0;
+		if (bpf_probe_read_kernel(&up, sizeof(up), &cur->d_parent) || !up || up == cur)
+			break; /* the root of its file system */
+		cur = up;
+	}
+	if (anywhere && !in_workdir && !own_file(d))
+		flags |= anywhere;
+	return flags & ~(__u32)P_WORKDIR;
+}
+
+/* the caller is governed (not the sensor, not its egress proxy): c is set */
+static __always_inline int governed(struct cls *c)
+{
+	__u32 self = sensor_tgid();
+	if (self && (__u32)(bpf_get_current_pid_tgid() >> 32) == self)
+		return 0;
+	if (classify_task(c) != CLS_GOVERNED)
+		return 0;
+	return c->wid < RESERVED_WORKLOADS;
+}
+
+/* One event per (workload, kind, file) per second at most; the path's last
+ * names go with it. */
+static __always_inline void emit_file(struct cls *c, __u8 kind, struct dentry *d)
+{
+	struct inode *inode = 0;
+	struct inode_key ik = {};
+	__u64 id = 0;
+	if (d && !bpf_probe_read_kernel(&inode, sizeof(inode), &d->d_inode) && !inode_key_of(inode, &ik))
+		id = ik.ino;
+	else if (d)
+		id = name_hash(d);
+	struct rl_key k = {.wid = c->wid, .action = ACT_BLOCKED, .kind = kind};
+	__builtin_memcpy(k.addr, &id, sizeof(id));
+	__builtin_memcpy(k.addr + 8, &ik.dev, sizeof(ik.dev));
+	__u64 now = bpf_ktime_get_ns();
+	struct rl_val *v = bpf_map_lookup_elem(&ratelimit, &k);
+	if (v) {
+		if (now - v->last < EVENT_GAP_NS) {
+			__sync_fetch_and_add(&v->suppressed, 1);
+			return;
+		}
+		v->last = now;
+		v->suppressed = 0;
+	} else {
+		struct rl_val nv = {.last = now};
+		bpf_map_update_elem(&ratelimit, &k, &nv, BPF_ANY);
+	}
+
+	struct file_event *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
+	if (!e) {
+		stat_inc(STAT_EVENTS_LOST);
+		return;
+	}
+	e->type = EV_FILE;
+	e->action = ACT_BLOCKED;
+	e->kind = kind;
+	e->depth = 0;
+	e->wid = c->wid;
+	e->cgid = c->cgid;
+	e->ts_ns = now;
+	e->pid = bpf_get_current_pid_tgid() >> 32;
+	e->uid = (__u32)bpf_get_current_uid_gid();
+	bpf_get_current_comm(e->comm, sizeof(e->comm));
+	struct dentry *cur = d;
+	for (int i = 0; i < FILE_NAMES; i++) {
+		struct dentry *up = 0;
+		const unsigned char *name = 0;
+		e->names[i][0] = 0;
+		if (!cur || bpf_probe_read_kernel(&up, sizeof(up), &cur->d_parent) || !up || up == cur)
+			break;
+		if (bpf_probe_read_kernel(&name, sizeof(name), &cur->d_name.name) || !name)
+			break;
+		if (bpf_probe_read_kernel_str(e->names[i], FILE_NAME_LEN, name) <= 0)
+			break;
+		e->depth = i + 1;
+		cur = up;
+	}
+	bpf_ringbuf_submit(e, 0);
+}
+
+static __always_inline int refuse(struct cls *c, __u8 kind, struct dentry *d)
+{
+	stat_inc(STAT_DENIED);
+	emit_file(c, kind, d);
+	return -EPERM;
+}
+
+/* a change at dentry d: made, removed, renamed, linked, chmod, chown, truncated */
+static __always_inline int guard_change(struct dentry *d, __u32 also)
+{
+	struct cls c = {};
+	if (!d || !governed(&c))
+		return 0;
+	if (protection(d, c.wid) & (P_WRITE | also))
+		return refuse(&c, KIND_FILE_WRITE, d);
+	return 0;
+}
+
+SEC("lsm/file_open")
+int pvz_file_open(__u64 *ctx)
+{
+	struct file *f = (struct file *)ctx[0];
+	struct cls c = {};
+	if (!f || !governed(&c))
+		return 0;
+	struct dentry *d = 0;
+	unsigned int mode = 0;
+	if (bpf_probe_read_kernel(&d, sizeof(d), &f->f_path.dentry) || !d)
+		return 0;
+	if (bpf_probe_read_kernel(&mode, sizeof(mode), &f->f_mode))
+		return 0;
+	__u32 p = protection(d, c.wid);
+	if (p & P_READ)
+		return refuse(&c, KIND_SECRET_READ, d);
+	if ((p & P_WRITE) && (mode & FMODE_WRITE))
+		return refuse(&c, KIND_FILE_WRITE, d);
+	return 0;
+}
+
+SEC("lsm/inode_create")
+int pvz_inode_create(__u64 *ctx)
+{
+	return guard_change((struct dentry *)ctx[1], 0);
+}
+
+SEC("lsm/inode_mkdir")
+int pvz_inode_mkdir(__u64 *ctx)
+{
+	return guard_change((struct dentry *)ctx[1], 0);
+}
+
+SEC("lsm/inode_mknod")
+int pvz_inode_mknod(__u64 *ctx)
+{
+	return guard_change((struct dentry *)ctx[1], 0);
+}
+
+SEC("lsm/inode_symlink")
+int pvz_inode_symlink(__u64 *ctx)
+{
+	return guard_change((struct dentry *)ctx[1], 0);
+}
+
+SEC("lsm/inode_unlink")
+int pvz_inode_unlink(__u64 *ctx)
+{
+	return guard_change((struct dentry *)ctx[1], 0);
+}
+
+SEC("lsm/inode_rmdir")
+int pvz_inode_rmdir(__u64 *ctx)
+{
+	return guard_change((struct dentry *)ctx[1], 0);
+}
+
+SEC("lsm/inode_rename")
+int pvz_inode_rename(__u64 *ctx)
+{
+	int r = guard_change((struct dentry *)ctx[1], 0);
+	return r ? r : guard_change((struct dentry *)ctx[3], 0);
+}
+
+/* a hard link: never of a protected file (a secret read through another
+ * name), nor into a protected place */
+SEC("lsm/inode_link")
+int pvz_inode_link(__u64 *ctx)
+{
+	int r = guard_change((struct dentry *)ctx[0], P_READ);
+	return r ? r : guard_change((struct dentry *)ctx[2], 0);
+}
+
+static __always_inline struct dentry *dentry_of(const struct path *p)
+{
+	struct dentry *d = 0;
+	if (!p || bpf_probe_read_kernel(&d, sizeof(d), &p->dentry))
+		return 0;
+	return d;
+}
+
+SEC("lsm/path_truncate")
+int pvz_path_truncate(__u64 *ctx)
+{
+	return guard_change(dentry_of((const struct path *)ctx[0]), 0);
+}
+
+SEC("lsm/path_chmod")
+int pvz_path_chmod(__u64 *ctx)
+{
+	return guard_change(dentry_of((const struct path *)ctx[0]), P_READ);
+}
+
+SEC("lsm/path_chown")
+int pvz_path_chown(__u64 *ctx)
+{
+	return guard_change(dentry_of((const struct path *)ctx[0]), P_READ);
+}
+
+/* a unix socket bound in the file system that is protected (by its inode) */
+static __always_inline int guard_connect(struct sock *other)
+{
+	struct cls c = {};
+	if (!other || !governed(&c))
+		return 0;
+	struct unix_sock *u = (struct unix_sock *)other;
+	struct dentry *d = 0;
+	struct inode *inode = 0;
+	struct inode_key k = {};
+	if (bpf_probe_read_kernel(&d, sizeof(d), &u->path.dentry) || !d)
+		return 0; /* abstract or unnamed */
+	if (bpf_probe_read_kernel(&inode, sizeof(inode), &d->d_inode) || inode_key_of(inode, &k))
+		return 0;
+	__u32 *v = bpf_map_lookup_elem(&protect_inodes, &k);
+	if (!v || !(*v & P_CONNECT))
+		return 0;
+	if ((*v & P_ROOT_ONLY) && (__u32)bpf_get_current_uid_gid() != 0)
+		return 0;
+	return refuse(&c, KIND_CONTROL_SOCK, d);
+}
+
+SEC("lsm/unix_stream_connect")
+int pvz_unix_connect(__u64 *ctx)
+{
+	return guard_connect((struct sock *)ctx[1]);
+}
+
+SEC("lsm/unix_may_send")
+int pvz_unix_send(__u64 *ctx)
+{
+	struct socket *other = (struct socket *)ctx[1];
+	struct sock *sk = 0;
+	if (!other || bpf_probe_read_kernel(&sk, sizeof(sk), &other->sk))
+		return 0;
+	return guard_connect(sk);
+}
+
+/* mounts: a governed process mounts nothing (over a protected place, say),
+ * moves no mount and unmounts nothing */
+static __always_inline int guard_mount(void)
+{
+	struct cls c = {};
+	if (!governed(&c))
+		return 0;
+	return refuse(&c, KIND_MOUNT, 0);
+}
+
+SEC("lsm/sb_mount")
+int pvz_sb_mount(__u64 *ctx)
+{
+	return guard_mount();
+}
+
+SEC("lsm/move_mount")
+int pvz_move_mount(__u64 *ctx)
+{
+	return guard_mount();
+}
+
+SEC("lsm/sb_umount")
+int pvz_sb_umount(__u64 *ctx)
+{
+	return guard_mount();
 }
 
 /* ------------------------------------------------------------ new cgroups */

@@ -21,6 +21,10 @@ upstream, a task that ended or ran out, a call that waits for a person.
     tripwire_tools             tool patterns no agent has a reason to call
                                (decoys): one call is enough (default none)
 
+and on a host with the egress sensor, one attempt to get away from what
+governs it is enough (sensor_attempt): to leave its cgroup, switch the sensor
+off, or touch a protected place (docs/egress-lockdown.md).
+
 reached -> the agent is quarantined at once, whatever the behaviour
 monitor's mode (app/services/behavior_monitor.py): status "quarantined"
 (every later call is refused), the chains it roots are tripped, a critical
@@ -95,6 +99,22 @@ async def tripwire(db: AsyncSession, org_id: int, agent_id: int, tool_name: Opti
         return False
     await _contain(db, org_id, agent, {"reason": "tripwire", "tool": tool_name,
                                        "tripwire_tools": cfg["tripwire_tools"]})
+    return True
+
+
+async def sensor_attempt(db: AsyncSession, org_id: int, agent_id: int, what: Dict[str, Any]) -> bool:
+    """The egress sensor refused the agent an attempt to get away from what
+    governs it (leave its cgroup, switch the sensor off, touch a protected
+    place): one is enough - the agent is quarantined, and the sensor freezes
+    its processes. True when it did."""
+    cfg = await _settings(db, org_id)
+    if not cfg["containment_enabled"]:
+        return False
+    agent = await _locked_agent(db, org_id, agent_id)
+    if agent is None or agent.status != "active":
+        await db.commit()
+        return False
+    await _contain(db, org_id, agent, {"reason": "sensor_attempt", **what})
     return True
 
 

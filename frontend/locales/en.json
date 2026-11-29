@@ -2250,6 +2250,7 @@
     "help_tripwires": "Tools no agent has a reason to call, comma separated, * allowed. One call quarantines the agent.",
     "why_boundary": "{{count}} refusals past its boundaries",
     "why_tripwire": "called the tripwire tool {{tool}}",
+    "why_sensor": "tried to get away from the egress sensor: {{kind}}{{path}}",
     "why_behavior": "behaviour score {{score}}"
   },
   "identity": {

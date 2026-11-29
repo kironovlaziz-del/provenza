@@ -213,3 +213,56 @@ async def test_an_attempt_to_get_away_from_the_sensor_is_a_critical_incident(cli
         AgentIncident.agent_id == agent["id"], AgentIncident.incident_type == svc.INCIDENT_TYPE))).scalars().all()
     by_kind = {i.details["kind"]: i.severity for i in rows}
     assert by_kind == {"cgroup_write": "critical", "connect": "high"}
+
+
+@pytest.mark.asyncio
+async def test_an_attempt_to_get_away_quarantines_the_agent(client, admin_token, db_session):
+    agent = await _agent(client, admin_token)
+    other = await _agent(client, admin_token)
+    key = await _sensor(client, admin_token)
+    policy = (await _config(client, key)).json()
+    wid, other_wid = _of(policy, agent["id"])["id"], _of(policy, other["id"])["id"]
+    r = await client.post(f"{S}/violations", headers=key, json={"events": [
+        {"workload_id": wid, "action": "blocked", "kind": "secret_read", "protocol": "",
+         "dst_name": "/home/alice/.ssh/id_ed25519", "comm": "cat"},
+        {"workload_id": wid, "action": "blocked", "kind": "file_write", "protocol": "", "dst_name": "/etc/cron.d/x"},
+        # an ordinary refusal on another agent: no quarantine for that
+        {"workload_id": other_wid, "action": "blocked", "kind": "connect", "protocol": "tcp",
+         "dst_ip": "203.0.113.9", "dst_port": 443},
+    ]})
+    assert r.status_code == 200, r.text
+    status_ = dict((await db_session.execute(select(Agent.id, Agent.status).where(
+        Agent.id.in_((agent["id"], other["id"]))))).all())
+    assert status_ == {agent["id"]: "quarantined", other["id"]: "active"}
+    q = (await db_session.execute(select(AgentIncident).where(
+        AgentIncident.agent_id == agent["id"], AgentIncident.incident_type == "rogue_agent_quarantined"))
+    ).scalars().all()
+    assert len(q) == 1
+    contained = q[0].details.get("contained") or q[0].details
+    assert "sensor_attempt" in str(contained) and "/home/alice/.ssh/id_ed25519" in str(contained)
+
+    # the policy now freezes its processes
+    w = _of((await _config(client, key)).json(), agent["id"])
+    assert (w["processes"], w["isolated_reason"]) == ("freeze", "agent_quarantined")
+
+
+@pytest.mark.asyncio
+async def test_no_quarantine_when_automatic_containment_is_off(client, admin_token, db_session, monkeypatch):
+    from app.services import containment
+
+    real = containment._settings
+
+    async def off(db, org_id):
+        return {**(await real(db, org_id)), "containment_enabled": False}
+
+    monkeypatch.setattr(containment, "_settings", off)
+    agent = await _agent(client, admin_token)
+    key = await _sensor(client, admin_token)
+    wid = _of((await _config(client, key)).json(), agent["id"])["id"]
+    r = await client.post(f"{S}/violations", headers=key, json={"events": [
+        {"workload_id": wid, "action": "blocked", "kind": "mount", "protocol": ""}]})
+    assert r.status_code == 200, r.text
+    assert (await db_session.execute(select(Agent.status).where(Agent.id == agent["id"]))).scalar_one() == "active"
+    severities = (await db_session.execute(select(AgentIncident.severity).where(
+        AgentIncident.agent_id == agent["id"], AgentIncident.incident_type == svc.INCIDENT_TYPE))).scalars().all()
+    assert severities == ["critical"]
