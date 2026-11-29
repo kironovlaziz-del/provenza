@@ -10,6 +10,8 @@ An agent's own network (app/services/agent_network.py):
     POST /api/v1/agents/{id}/network/enforce   allow these destinations, refuse the rest
     POST /api/v1/agents/{id}/network/attach    govern a service or container a sensor listed as the agent
     POST /api/v1/agents/{id}/network/detach    no longer
+    POST /api/v1/agents/{id}/network/rules     its own file or program rules: observe, or
+                                               allow these and enforce
 
 Administrators only, as every egress workload.
 """
@@ -28,6 +30,7 @@ from app.core.database import get_db
 from app.core.errors import api_error
 from app.models.user import User, UserRole
 from app.services import agent_network as net
+from app.schemas.egress_sensor import rule_paths
 from app.services.agent_registry import AgentRegistry
 
 router = APIRouter()
@@ -44,6 +47,10 @@ class NetworkWorkloadOut(BaseModel):
     isolated: bool
     egress_allow: List[dict]
     cgroup_patterns: List[str] = Field(default_factory=list)
+    files_mode: str = "off"
+    exec_mode: str = "off"
+    write_allow: List[str] = Field(default_factory=list)
+    exec_allow: List[str] = Field(default_factory=list)
 
 
 class RunningOut(BaseModel):
@@ -84,12 +91,23 @@ class HostOut(BaseModel):
     units: List[HostUnitOut] = Field(default_factory=list)
 
 
+class PathSeenOut(BaseModel):
+    """A directory the agent changed, or a program it ran, outside its rules."""
+    path: str
+    count: int
+    last_at: datetime
+    blocked: bool
+    exact: bool  # a whole path the sensor could name; "…/x" is not one to allow
+
+
 class NetworkOut(BaseModel):
     agent_id: int
     workload: Optional[NetworkWorkloadOut] = None
     running: List[RunningOut] = Field(default_factory=list)
     destinations: List[DestinationOut] = Field(default_factory=list)
     hosts: List[HostOut] = Field(default_factory=list)
+    writes: List[PathSeenOut] = Field(default_factory=list)
+    programs: List[PathSeenOut] = Field(default_factory=list)
 
 
 class DestinationIn(BaseModel):
@@ -129,6 +147,19 @@ class DetachIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     pattern: str = Field(min_length=1, max_length=512)
+
+
+class RulesIn(BaseModel):
+    """files: the directories it may change; exec: the programs it may run.
+    observe: report what is outside them, refuse nothing (allow is kept as
+    it is when left out); enforce: allow exactly these, refuse the rest."""
+    model_config = ConfigDict(extra="forbid")
+
+    what: Literal["files", "exec"]
+    mode: Literal["off", "observe", "enforce"]
+    allow: Optional[List[str]] = None
+
+    _paths = field_validator("allow")(classmethod(lambda cls, v: rule_paths(v)))
 
 
 async def _agent(db: AsyncSession, agent_id: int, user: User):
@@ -180,6 +211,19 @@ async def attach_unit(agent_id: int, data: AttachIn, db: AsyncSession = Depends(
         await net.attach(db, agent, w, data.sensor_id, data.cgroup, current_user.id)
     except net.UnitError as e:
         raise api_error(e.status, e.code)
+    await db.commit()
+    return await net.network_state(db, agent)
+
+
+@router.post("/{agent_id}/network/rules", response_model=NetworkOut,
+             summary="The agent's own file or program rules")
+async def set_rules(agent_id: int, data: RulesIn, db: AsyncSession = Depends(get_db),
+                    current_user: User = Depends(require_role(UserRole.admin))):
+    agent = await _agent(db, agent_id, current_user)
+    w = await _workload(db, agent)
+    if data.mode == "enforce" and data.allow is None:
+        raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "agent_network.rules_need_allow")
+    await net.set_rules(db, agent, w, data.what, data.mode, data.allow, current_user.id)
     await db.commit()
     return await net.network_state(db, agent)
 

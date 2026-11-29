@@ -79,7 +79,13 @@ enum {
 	KIND_SECRET_READ  = 15, /* opened a secret */
 	KIND_CONTROL_SOCK = 16, /* connected to one of the host's control sockets */
 	KIND_MOUNT        = 17, /* mount, move a mount, unmount */
+	/* the agent's own rules (file_rules): outside them, observed or refused */
+	KIND_WRITE        = 18, /* a change outside the directories it may write */
+	KIND_EXEC         = 19, /* a program it may not run */
 };
+
+/* file_cfg.files / .exec */
+enum { RULES_OFF = 0, RULES_OBSERVE = 1, RULES_ENFORCE = 2 };
 
 /* What a protected inode (and everything under it) or name forbids. */
 enum {
@@ -93,9 +99,17 @@ enum {
 #define NAME_LEN 256
 #define FMODE_READ 0x1
 #define FMODE_WRITE 0x2
+#define FMODE_EXEC 0x20
+#define S_IFMT 00170000
+#define S_IFREG 0100000
+#define PROC_SUPER_MAGIC 0x9fa0
+#define SYSFS_MAGIC 0x62656572
 #define EV_FILE 5
-#define FILE_NAMES 8
-#define FILE_NAME_LEN 32
+#define FILE_NAMES 16
+#define FILE_NAME_LEN 64
+/* file_event.flags */
+#define FE_COMPLETE 1 /* the names reach the root of the file system */
+#define FE_CUT 2      /* a name was longer than FILE_NAME_LEN - 1 */
 
 #define MAY_WRITE 0x2
 #define MAY_APPEND 0x8
@@ -292,20 +306,39 @@ struct workdir_key {
 	__u64 ino;
 };
 
-/* a protected place a governed process was refused: the path's last
- * FILE_NAMES names, the file's first */
+/* a file event: a protected place refused, or a write or a program outside
+ * the agent's rules (observed or refused). names: the path's names from
+ * the file (or directory) up to the root of its file system (dev) */
 struct file_event {
 	__u8 type;
 	__u8 action;
 	__u8 kind;
-	__u8 depth; /* names[0..depth) are set; FILE_NAMES and more: the path is longer */
+	__u8 depth; /* names[0..depth) are set */
 	__u32 wid;
 	__u32 pid;
 	__u32 uid;
+	__u32 dev;
+	__u8 flags; /* FE_* */
+	__u8 pad[3];
 	__u64 cgid;
 	__u64 ts_ns;
 	char comm[16];
 	char names[FILE_NAMES][FILE_NAME_LEN];
+};
+
+/* the agent's own file and program rules, per workload */
+struct file_cfg {
+	__u8 files; /* RULES_*: changes outside write_allow */
+	__u8 exec;  /* RULES_*: programs outside exec_allow / exec_names */
+	__u8 pad[2];
+};
+
+/* a program a workload may run, by its name in its directory */
+struct exec_name_key {
+	__u32 wid;
+	__u32 dev;
+	__u64 dir;
+	__u64 name;
 };
 const struct file_event *unused_file_event __attribute__((unused));
 
@@ -445,6 +478,36 @@ struct {
 	__type(value, __u8);
 	__uint(max_entries, 4096);
 } workdirs SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, __u32);
+	__type(value, struct file_cfg);
+	__uint(max_entries, 8192);
+} file_rules SEC(".maps");
+
+/* the directories a workload may change (each covers what is under it, on
+ * its own file system), and the programs it may run: {wid, dev, inode} */
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, struct workdir_key);
+	__type(value, __u8);
+	__uint(max_entries, 16384);
+} write_allow SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, struct workdir_key);
+	__type(value, __u8);
+	__uint(max_entries, 16384);
+} exec_allow SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, struct exec_name_key);
+	__type(value, __u8);
+	__uint(max_entries, 16384);
+} exec_names SEC(".maps");
 
 /* --------------------------------------------------------------- helpers */
 
@@ -1143,6 +1206,7 @@ typedef struct {
 } kuid_t;
 
 struct inode {
+	unsigned short i_mode;
 	struct super_block *i_sb;
 	unsigned long i_ino;
 	kuid_t i_uid;
@@ -1272,6 +1336,7 @@ struct dentry {
 	struct dentry *d_parent;
 	struct qstr d_name;
 	struct inode *d_inode;
+	struct super_block *d_sb;
 } __attribute__((preserve_access_index));
 
 struct vfsmount;
@@ -1418,7 +1483,7 @@ static __always_inline int governed(struct cls *c)
 
 /* One event per (workload, kind, file) per second at most; the path's last
  * names go with it. */
-static __always_inline void emit_file(struct cls *c, __u8 kind, struct dentry *d)
+static __always_inline void emit_file(struct cls *c, __u8 action, __u8 kind, struct dentry *d)
 {
 	struct inode *inode = 0;
 	struct inode_key ik = {};
@@ -1427,7 +1492,7 @@ static __always_inline void emit_file(struct cls *c, __u8 kind, struct dentry *d
 		id = ik.ino;
 	else if (d)
 		id = name_hash(d);
-	struct rl_key k = {.wid = c->wid, .action = ACT_BLOCKED, .kind = kind};
+	struct rl_key k = {.wid = c->wid, .action = action, .kind = kind};
 	__builtin_memcpy(k.addr, &id, sizeof(id));
 	__builtin_memcpy(k.addr + 8, &ik.dev, sizeof(ik.dev));
 	__u64 now = bpf_ktime_get_ns();
@@ -1450,28 +1515,45 @@ static __always_inline void emit_file(struct cls *c, __u8 kind, struct dentry *d
 		return;
 	}
 	e->type = EV_FILE;
-	e->action = ACT_BLOCKED;
+	e->action = action;
 	e->kind = kind;
 	e->depth = 0;
+	e->flags = 0;
+	e->dev = 0;
 	e->wid = c->wid;
 	e->cgid = c->cgid;
 	e->ts_ns = now;
 	e->pid = bpf_get_current_pid_tgid() >> 32;
 	e->uid = (__u32)bpf_get_current_uid_gid();
 	bpf_get_current_comm(e->comm, sizeof(e->comm));
+	struct super_block *sb = 0;
+	if (d && !bpf_probe_read_kernel(&sb, sizeof(sb), &d->d_sb) && sb)
+		bpf_probe_read_kernel(&e->dev, sizeof(e->dev), &sb->s_dev);
 	struct dentry *cur = d;
 	for (int i = 0; i < FILE_NAMES; i++) {
 		struct dentry *up = 0;
 		const unsigned char *name = 0;
 		e->names[i][0] = 0;
-		if (!cur || bpf_probe_read_kernel(&up, sizeof(up), &cur->d_parent) || !up || up == cur)
+		if (!cur || bpf_probe_read_kernel(&up, sizeof(up), &cur->d_parent) || !up)
 			break;
+		if (up == cur) {
+			e->flags |= FE_COMPLETE;
+			break;
+		}
 		if (bpf_probe_read_kernel(&name, sizeof(name), &cur->d_name.name) || !name)
 			break;
-		if (bpf_probe_read_kernel_str(e->names[i], FILE_NAME_LEN, name) <= 0)
+		long n = bpf_probe_read_kernel_str(e->names[i], FILE_NAME_LEN, name);
+		if (n <= 0)
 			break;
+		if (n >= FILE_NAME_LEN)
+			e->flags |= FE_CUT;
 		e->depth = i + 1;
 		cur = up;
+	}
+	if (e->depth == FILE_NAMES && cur) {
+		struct dentry *up = 0;
+		if (!bpf_probe_read_kernel(&up, sizeof(up), &cur->d_parent) && up == cur)
+			e->flags |= FE_COMPLETE;
 	}
 	bpf_ringbuf_submit(e, 0);
 }
@@ -1479,19 +1561,134 @@ static __always_inline void emit_file(struct cls *c, __u8 kind, struct dentry *d
 static __always_inline int refuse(struct cls *c, __u8 kind, struct dentry *d)
 {
 	stat_inc(STAT_DENIED);
-	emit_file(c, kind, d);
+	emit_file(c, ACT_BLOCKED, kind, d);
 	return -EPERM;
 }
 
-/* a change at dentry d: made, removed, renamed, linked, chmod, chown, truncated */
-static __always_inline int guard_change(struct dentry *d, __u32 also)
+/* ------------------------------------------------------ the agent's rules
+ *
+ * Its own rules, per workload (file_rules): the directories it may change
+ * (write_allow, by inode: each covers what is under it on its own file
+ * system) and the programs it may run (exec_allow by inode, exec_names by
+ * name in their directory, so an updated program keeps its place). Outside
+ * them: observe - the event says where, nothing is refused; enforce - EPERM.
+ * Only real files count: not /proc, /sys, cgroupfs or bpffs, not devices,
+ * pipes or sockets opened for writing (/dev/null, a terminal). */
+
+static __always_inline struct dentry *parent_of(struct dentry *d)
+{
+	struct dentry *up = 0;
+	if (!d || bpf_probe_read_kernel(&up, sizeof(up), &d->d_parent))
+		return 0;
+	return up;
+}
+
+/* on a file system the rules are about */
+static __always_inline int ruled_fs(struct dentry *d)
+{
+	struct super_block *sb = 0;
+	unsigned long magic = 0;
+	if (!d || bpf_probe_read_kernel(&sb, sizeof(sb), &d->d_sb) || !sb)
+		return 0;
+	if (bpf_probe_read_kernel(&magic, sizeof(magic), &sb->s_magic))
+		return 0;
+	return magic != PROC_SUPER_MAGIC && magic != SYSFS_MAGIC && magic != CGROUP2_SUPER_MAGIC &&
+	       magic != CGROUP_SUPER_MAGIC && magic != BPF_FS_MAGIC;
+}
+
+static __always_inline int regular_file(struct dentry *d)
+{
+	struct inode *inode = 0;
+	unsigned short mode = 0;
+	if (!d || bpf_probe_read_kernel(&inode, sizeof(inode), &d->d_inode) || !inode)
+		return 0;
+	if (bpf_probe_read_kernel(&mode, sizeof(mode), &inode->i_mode))
+		return 0;
+	return (mode & S_IFMT) == S_IFREG;
+}
+
+/* d, or a directory above it, is one the workload may change */
+static __always_inline int write_allowed(struct dentry *d, __u32 wid)
+{
+	struct dentry *cur = d;
+	for (int i = 0; i < PROTECT_DEPTH; i++) {
+		struct inode *inode = 0;
+		struct inode_key k = {};
+		if (!bpf_probe_read_kernel(&inode, sizeof(inode), &cur->d_inode) && !inode_key_of(inode, &k)) {
+			struct workdir_key wk = {.wid = wid, .dev = k.dev, .ino = k.ino};
+			if (bpf_map_lookup_elem(&write_allow, &wk))
+				return 1;
+		}
+		struct dentry *up = 0;
+		if (bpf_probe_read_kernel(&up, sizeof(up), &cur->d_parent) || !up || up == cur)
+			break;
+		cur = up;
+	}
+	return 0;
+}
+
+/* the program at d is one the workload may run */
+static __always_inline int exec_allowed(struct dentry *d, __u32 wid)
+{
+	struct inode *inode = 0;
+	struct inode_key k = {};
+	if (!bpf_probe_read_kernel(&inode, sizeof(inode), &d->d_inode) && !inode_key_of(inode, &k)) {
+		struct workdir_key wk = {.wid = wid, .dev = k.dev, .ino = k.ino};
+		if (bpf_map_lookup_elem(&exec_allow, &wk))
+			return 1;
+	}
+	struct dentry *dir = parent_of(d);
+	struct inode *dinode = 0;
+	struct inode_key dk = {};
+	if (!dir || bpf_probe_read_kernel(&dinode, sizeof(dinode), &dir->d_inode) || inode_key_of(dinode, &dk))
+		return 0;
+	__u64 h = name_hash(d);
+	if (!h)
+		return 0;
+	struct exec_name_key nk = {.wid = wid, .dev = dk.dev, .dir = dk.ino, .name = h};
+	return bpf_map_lookup_elem(&exec_names, &nk) != 0;
+}
+
+/* outside the rules: observed (0) or refused (-EPERM), the event names report */
+static __always_inline int outside(struct cls *c, __u8 mode, __u8 kind, struct dentry *report)
+{
+	if (mode == RULES_ENFORCE) {
+		stat_inc(STAT_DENIED);
+		emit_file(c, ACT_BLOCKED, kind, report);
+		return -EPERM;
+	}
+	stat_inc(STAT_OBSERVED);
+	emit_file(c, ACT_OBSERVED, kind, report);
+	return 0;
+}
+
+/* a change at d under the workload's write rules (the event names its directory) */
+static __always_inline int rule_write(struct cls *c, struct dentry *d)
+{
+	struct file_cfg *fc = bpf_map_lookup_elem(&file_rules, &c->wid);
+	if (!fc || fc->files == RULES_OFF || !ruled_fs(d) || write_allowed(d, c->wid))
+		return 0;
+	return outside(c, fc->files, KIND_WRITE, parent_of(d));
+}
+
+static __always_inline int rule_exec(struct cls *c, struct dentry *d)
+{
+	struct file_cfg *fc = bpf_map_lookup_elem(&file_rules, &c->wid);
+	if (!fc || fc->exec == RULES_OFF || exec_allowed(d, c->wid))
+		return 0;
+	return outside(c, fc->exec, KIND_EXEC, d);
+}
+
+/* a change at dentry d: made, removed, renamed, linked, chmod, chown,
+ * truncated - the protected places, then the workload's write rules */
+static __always_inline int guard_change(struct dentry *d, __u32 also, int rules)
 {
 	struct cls c = {};
 	if (!d || !governed(&c))
 		return 0;
 	if (protection(d, c.wid) & (P_WRITE | also))
 		return refuse(&c, KIND_FILE_WRITE, d);
-	return 0;
+	return rules ? rule_write(&c, d) : 0;
 }
 
 SEC("lsm/file_open")
@@ -1512,50 +1709,57 @@ int pvz_file_open(__u64 *ctx)
 		return refuse(&c, KIND_SECRET_READ, d);
 	if ((p & P_WRITE) && (mode & FMODE_WRITE))
 		return refuse(&c, KIND_FILE_WRITE, d);
+	if (mode & FMODE_EXEC) {
+		int r = rule_exec(&c, d);
+		if (r)
+			return r;
+	}
+	if ((mode & FMODE_WRITE) && regular_file(d))
+		return rule_write(&c, d);
 	return 0;
 }
 
 SEC("lsm/inode_create")
 int pvz_inode_create(__u64 *ctx)
 {
-	return guard_change((struct dentry *)ctx[1], 0);
+	return guard_change((struct dentry *)ctx[1], 0, 1);
 }
 
 SEC("lsm/inode_mkdir")
 int pvz_inode_mkdir(__u64 *ctx)
 {
-	return guard_change((struct dentry *)ctx[1], 0);
+	return guard_change((struct dentry *)ctx[1], 0, 1);
 }
 
 SEC("lsm/inode_mknod")
 int pvz_inode_mknod(__u64 *ctx)
 {
-	return guard_change((struct dentry *)ctx[1], 0);
+	return guard_change((struct dentry *)ctx[1], 0, 1);
 }
 
 SEC("lsm/inode_symlink")
 int pvz_inode_symlink(__u64 *ctx)
 {
-	return guard_change((struct dentry *)ctx[1], 0);
+	return guard_change((struct dentry *)ctx[1], 0, 1);
 }
 
 SEC("lsm/inode_unlink")
 int pvz_inode_unlink(__u64 *ctx)
 {
-	return guard_change((struct dentry *)ctx[1], 0);
+	return guard_change((struct dentry *)ctx[1], 0, 1);
 }
 
 SEC("lsm/inode_rmdir")
 int pvz_inode_rmdir(__u64 *ctx)
 {
-	return guard_change((struct dentry *)ctx[1], 0);
+	return guard_change((struct dentry *)ctx[1], 0, 1);
 }
 
 SEC("lsm/inode_rename")
 int pvz_inode_rename(__u64 *ctx)
 {
-	int r = guard_change((struct dentry *)ctx[1], 0);
-	return r ? r : guard_change((struct dentry *)ctx[3], 0);
+	int r = guard_change((struct dentry *)ctx[1], 0, 1);
+	return r ? r : guard_change((struct dentry *)ctx[3], 0, 1);
 }
 
 /* a hard link: never of a protected file (a secret read through another
@@ -1563,8 +1767,8 @@ int pvz_inode_rename(__u64 *ctx)
 SEC("lsm/inode_link")
 int pvz_inode_link(__u64 *ctx)
 {
-	int r = guard_change((struct dentry *)ctx[0], P_READ);
-	return r ? r : guard_change((struct dentry *)ctx[2], 0);
+	int r = guard_change((struct dentry *)ctx[0], P_READ, 0);
+	return r ? r : guard_change((struct dentry *)ctx[2], 0, 1);
 }
 
 static __always_inline struct dentry *dentry_of(const struct path *p)
@@ -1578,19 +1782,19 @@ static __always_inline struct dentry *dentry_of(const struct path *p)
 SEC("lsm/path_truncate")
 int pvz_path_truncate(__u64 *ctx)
 {
-	return guard_change(dentry_of((const struct path *)ctx[0]), 0);
+	return guard_change(dentry_of((const struct path *)ctx[0]), 0, 1);
 }
 
 SEC("lsm/path_chmod")
 int pvz_path_chmod(__u64 *ctx)
 {
-	return guard_change(dentry_of((const struct path *)ctx[0]), P_READ);
+	return guard_change(dentry_of((const struct path *)ctx[0]), P_READ, 1);
 }
 
 SEC("lsm/path_chown")
 int pvz_path_chown(__u64 *ctx)
 {
-	return guard_change(dentry_of((const struct path *)ctx[0]), P_READ);
+	return guard_change(dentry_of((const struct path *)ctx[0]), P_READ, 1);
 }
 
 /* a unix socket bound in the file system that is protected (by its inode) */

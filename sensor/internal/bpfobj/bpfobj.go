@@ -85,6 +85,14 @@ const (
 	KindSecretRead  = 15
 	KindControlSock = 16
 	KindMount       = 17
+	// the agent's own rules
+	KindWrite = 18
+	KindExec  = 19
+
+	// FileCfg.Files / .Exec
+	RulesOff     = 0
+	RulesObserve = 1
+	RulesEnforce = 2
 
 	// what a protected inode or name forbids (protect_inodes, protect_names)
 	PWrite    = 1
@@ -99,8 +107,12 @@ const (
 	EvAllowed   = 4
 	EvFile      = 5
 
-	FileNames   = 8
-	FileNameLen = 32
+	FileNames   = 16
+	FileNameLen = 64
+
+	// FileEvent.Flags
+	FileComplete = 1 // the names reach the root of the file system
+	FileCut      = 2 // a name was cut
 
 	DirEgress  = 0
 	DirIngress = 1
@@ -187,7 +199,9 @@ type WorkdirKey struct {
 	Ino uint64
 }
 
-// FileEvent: a protected place a governed process was refused.
+// FileEvent: a protected place refused, or a write or a program outside
+// the agent's rules. Names: from the file up to the root of its file
+// system (Dev, the kernel's dev_t).
 type FileEvent struct {
 	Type   uint8
 	Action uint8
@@ -196,10 +210,28 @@ type FileEvent struct {
 	Wid    uint32
 	Pid    uint32
 	UID    uint32
+	Dev    uint32
+	Flags  uint8
+	Pad    [3]uint8
 	Cgid   uint64
 	TsNs   uint64
 	Comm   [16]byte
 	Names  [FileNames][FileNameLen]byte
+}
+
+// FileCfg: a workload's own file and program rules (RulesOff/Observe/Enforce).
+type FileCfg struct {
+	Files uint8
+	Exec  uint8
+	Pad   [2]uint8
+}
+
+// ExecNameKey: a program a workload may run, by its name in its directory.
+type ExecNameKey struct {
+	Wid  uint32
+	Dev  uint32
+	Dir  uint64
+	Name uint64
 }
 
 // SelfCfg: the sensor's own process, which the tamper hooks never hold.

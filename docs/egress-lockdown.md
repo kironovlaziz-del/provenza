@@ -174,6 +174,54 @@ Claude Code or Cursor, say - is not contained by this: only its calls
 through Provenza (MCP tools, the LLM gateway) are governed. Its page says
 so.
 
+## The agent's files and programs
+
+The network is one way an agent acts; the host is the other. An agent with
+tools of its own - Claude Code's Bash, Cursor's terminal - changes files and
+runs programs directly, not through Provenza's gateway. So, like its
+network, every agent has its own file and program rules, in two parts:
+
+| | Observe (from the start) | Enforce |
+|---|---|---|
+| **What it changes** | every directory where it makes, changes, renames or removes a file outside the ones it may change is listed on its page | the kernel refuses any change outside them (`EPERM`) |
+| **What it runs** | every program it runs that is not on its list is listed | the kernel refuses any other program (`EPERM`) |
+
+On the agent's page, under **Files and programs**, an administrator checks
+what it needs - everything listed is checked at first - and clicks **Allow
+and enforce**, for each part on its own. Once enforced, what it was refused
+shows there too, unchecked, to be allowed with a click; **Back to observe**
+refuses nothing again and keeps the list. On the Runtime page any workload
+has them too (`files_mode`, `exec_mode`, `write_allow`, `exec_allow`;
+`off` for a workload no agent is linked to).
+
+What is listed is meant to be worth allowing: a change in the agent's
+working directory is listed as the working directory; one in `/tmp`,
+`/var/tmp`, `/dev/shm` or `/run/user/<uid>` as that directory; anything
+else as its directory, at most four levels deep (`/home/agent/.cache/pip`).
+An allowed directory covers everything under it on its own file system.
+Programs are listed by their path. The same entry is reported at most once
+a minute, with a count.
+
+- Only real files count: not `/proc`, `/sys`, cgroupfs or bpffs, and not
+  a device, a pipe or a socket opened for writing (`/dev/null`, a terminal).
+- Paths are as the agent sees them - a container's own (`/app`) for an
+  agent in a container: the sensor looks them up from inside each mount
+  namespace the agent's processes run in, every five seconds.
+- A program is allowed by its file and by its name in its directory, so an
+  update of `/usr/bin/git` keeps its place. A script needs its interpreter
+  allowed too (`/usr/bin/bash`), and a dynamically linked program the
+  system's loader (`/lib64/ld-linux-x86-64.so.2`): both are listed in
+  observe mode. Allowing an interpreter (`python3`, `sh`) allows whatever it
+  runs - the list limits which programs start, not what they do.
+- A path deeper than the sensor can name is shown as `…/the/end` and cannot
+  be allowed from the list.
+- A refusal is a `blocked` sensor event (`kind`: `write`, `exec`) and a high
+  incident on the agent; it does not quarantine it - that is for attempts to
+  get away from the sensor.
+- A sensor that follows the signed policy holds the server to the signed
+  rules: the stricter mode, and under a signed enforce only paths within the
+  signed lists.
+
 ## Stopping an agent's processes
 
 Cutting the network does not stop a program that is already at work on the
@@ -296,7 +344,7 @@ What it means for an agent:
   working directory, or one it owns while not running as root;
 - an agent that runs as root keeps root's other powers - what it can do
   to files outside these places is for the agent's own file and program
-  rules (the next part).
+  rules ([The agent's files and programs](#the-agents-files-and-programs)).
 
 The heartbeat lists the hooks (`lsm_file_open`, `lsm_inode_create`,
 `lsm_inode_mkdir`, `lsm_inode_mknod`, `lsm_inode_symlink`,

@@ -22,8 +22,13 @@ RestartSec=5s
 # creates directories under provenza-run and writes cgroup.freeze and
 # cgroup.kill of the cgroups it governs when an agent is stopped
 # (docs/egress-lockdown.md, "Stopping an agent's processes").
-AmbientCapabilities=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN
-CapabilityBoundingSet=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN
+#
+# CAP_SYS_PTRACE: only to look into the governed processes' /proc/<pid>/cwd
+# and /proc/<pid>/root (an agent's working directory, a container's own
+# files), which the kernel shows another user's process only with it. The
+# sensor attaches to no process.
+AmbientCapabilities=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE
+CapabilityBoundingSet=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE
 LimitMEMLOCK=infinity
 LimitNOFILE=1048576
 

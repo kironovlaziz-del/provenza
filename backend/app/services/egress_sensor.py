@@ -318,6 +318,10 @@ async def build_policy(db: AsyncSession, org_id: int) -> PolicyOut:
             isolated=bool(w.isolated) or w.id in forced,
             isolated_reason=w.isolated_reason if w.isolated else (forced[w.id][0] if w.id in forced else None),
             processes=(forced[w.id][1] if w.id in forced else None) or "run",
+            files_mode=w.files_mode or "off",
+            exec_mode=w.exec_mode or "off",
+            write_allow=list(w.write_allow or []),
+            exec_allow=list(w.exec_allow or []),
         ))
 
     settings = await settings_for(db, org_id)

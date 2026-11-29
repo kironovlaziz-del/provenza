@@ -8,6 +8,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **The agent's files and programs** ([docs](docs/egress-lockdown.md#the-agents-files-and-programs)): on a host with the egress sensor and BPF LSM, every agent's page now lists the directories it changed and the programs it ran, observed from the start, nothing refused. An administrator checks what it needs and clicks **Allow and enforce** - for what it changes and what it runs, each on its own - and the kernel then refuses any other change or program to the agent. What it was refused shows there too, to be allowed with a click. Paths are as the agent sees them, a container's own included. A sensor that follows the signed policy holds the server to the signed rules.
 - **What a governed process may not touch** ([docs](docs/egress-lockdown.md#what-a-governed-process-may-not-touch)): where BPF LSM is active, a process the egress sensor governs - in every mode, root too - cannot change Provenza's files on the host or read its keys, change the host's ways to persist or escalate (cron, systemd units - people's own too - sudoers, PAM, the loader's preload, the boot and more), read secrets (`/etc/shadow`, `~/.ssh`, `~/.aws`, a `.env` outside its working directory unless it is its own), connect to the host's control sockets (Docker, Podman, containerd, systemd's private socket, and for a process running as root the D-Bus system bus), or mount anything. The sensor names the places to the kernel by inode, so no symlink, hard link or bind mount leads around them. Each attempt is refused and reported with its path.
 - **One attempt to get away quarantines the agent** ([docs](docs/containment.md)): an agent the sensor refuses an attempt to leave its cgroup, switch the sensor off or touch a protected place is quarantined at once, and its processes are frozen; the critical incident names what and where. With automatic containment off for the organization, the incident stays and nothing is quarantined.
 - CI loads every sensor program, the optional BPF LSM ones too, into the runner's kernel verifier.
@@ -16,6 +17,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The sensor's service gets `CAP_SYS_PTRACE`, only to read the governed processes' `/proc/<pid>/cwd` and `/proc/<pid>/root` (an agent's working directory, a container's own files), which the kernel shows another user's process only with it.
+- A signed policy release now carries each workload's file and program rules: after the upgrade the working copy differs from the last signed release until administrators sign a new one.
 - **A stop reaches the sensors within about a second**: a sensor holds its policy request open (`GET /egress-sensor/config?wait=15`) and Provenza answers as soon as the policy changes - a kill switch, a quarantine, an enforced allow list - instead of at the sensor's next poll (`refresh_seconds`). An older server is polled as before.
 
 ## [0.7.0] - 2026-11-29

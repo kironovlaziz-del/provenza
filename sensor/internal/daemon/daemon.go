@@ -44,6 +44,9 @@ type Daemon struct {
 	contain *containment
 	// a refresh of the protected places and working directories (protect.go)
 	protectKick chan struct{}
+	// file events: the agents' mount tables, what went out lately (rules.go)
+	mounts  mountTables
+	reports seenReports
 
 	// startTime and lastPolicyAt are only read by snapshot; both are set
 	// under mu or before any goroutine starts.

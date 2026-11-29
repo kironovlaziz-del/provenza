@@ -127,7 +127,9 @@ def egress_workload_view(w) -> Dict[str, Any]:
     return {"name": w.name, "agent_id": w.agent_id, "cgroup_patterns": _list(w.cgroup_patterns),
             "run_as_users": _list(w.run_as_users), "egress_allow": _allow_view(w.egress_allow),
             "ingress_allow": _allow_view(w.ingress_allow), "dns": w.dns or "off", "mode": w.mode or "observe",
-            "isolated": bool(w.isolated), "enabled": bool(w.enabled)}
+            "isolated": bool(w.isolated), "enabled": bool(w.enabled),
+            "files_mode": w.files_mode or "off", "exec_mode": w.exec_mode or "off",
+            "write_allow": sorted(w.write_allow or []), "exec_allow": sorted(w.exec_allow or [])}
 
 
 def layer_key(scope: str, target: Optional[int]) -> str:

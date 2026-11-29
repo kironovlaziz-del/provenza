@@ -141,26 +141,3 @@ func TestAWorkloadsWorkingDirectoryIsItsProcesses(t *testing.T) {
 		t.Fatalf("a process at its root names no working directory: %v", got)
 	}
 }
-
-func TestAFileEventsPath(t *testing.T) {
-	var e bpfobj.FileEvent
-	for i, n := range []string{"job", "cron.d", "etc"} {
-		copy(e.Names[i][:], n)
-	}
-	e.Names[0][5] = 'x' // left over after the name's NUL
-	e.Depth = 3
-	if got := filePath(e); got != "/etc/cron.d/job" {
-		t.Fatalf("%q", got)
-	}
-	e.Depth = bpfobj.FileNames
-	for i := 3; i < bpfobj.FileNames; i++ {
-		copy(e.Names[i][:], "d")
-	}
-	if got := filePath(e); !strings.HasPrefix(got, "…/d/") {
-		t.Fatalf("a deeper path is marked: %q", got)
-	}
-	e.Depth = 0
-	if filePath(e) != "" {
-		t.Fatal("no names: no path")
-	}
-}

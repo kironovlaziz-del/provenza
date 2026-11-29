@@ -72,6 +72,11 @@ type Kernel struct {
 	ProtectInodes *ebpf.Map
 	ProtectNames  *ebpf.Map
 	Workdirs      *ebpf.Map
+	// the agent's own rules (rules.go fills them)
+	FileRules  *ebpf.Map
+	WriteAllow *ebpf.Map
+	ExecAllow  *ebpf.Map
+	ExecNames  *ebpf.Map
 
 	// the optional LSM programs the kernel accepted, and the hooks attached:
 	// Tamper - a governed process cannot leave its cgroup or switch the
@@ -159,6 +164,10 @@ func Load(opt Options) (*Kernel, error) {
 	k.ProtectInodes = coll.Maps["protect_inodes"]
 	k.ProtectNames = coll.Maps["protect_names"]
 	k.Workdirs = coll.Maps["workdirs"]
+	k.FileRules = coll.Maps["file_rules"]
+	k.WriteAllow = coll.Maps["write_allow"]
+	k.ExecAllow = coll.Maps["exec_allow"]
+	k.ExecNames = coll.Maps["exec_names"]
 	// the tamper hooks never hold the sensor's own process
 	if err := k.SensorSelf.Update(uint32(0), bpfobj.SelfCfg{TGID: uint32(os.Getpid())}, ebpf.UpdateAny); err != nil {
 		coll.Close()

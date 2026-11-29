@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { AgentRules } from "@/components/AgentRules";
 import { confirmDialog } from "@/components/Dialog";
 import { errorMessage } from "@/lib/errors";
 import { usePollWhileVisible } from "@/lib/use_poll";
@@ -129,6 +130,7 @@ export function AgentNetwork({ agentId }: { agentId: number }) {
   const chosen = net ? net.destinations.filter((d) => !unchecked.has(key(d))).length : 0;
 
   return (
+    <>
     <section className="panel ag-section">
       <div className="panel-header">
         <h2>{t("agent_net.title")}</h2>
@@ -250,5 +252,9 @@ export function AgentNetwork({ agentId }: { agentId: number }) {
         )}
       </div>
     </section>
+    {net?.workload && (
+      <AgentRules agentId={agentId} net={net} busy={busy} setBusy={setBusy} onChange={setNet} setError={setError} />
+    )}
+    </>
   );
 }

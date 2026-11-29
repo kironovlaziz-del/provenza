@@ -270,6 +270,53 @@ func (k *Kernel) SetWorkdirs(dirs map[bpfobj.WorkdirKey]uint8) error {
 	return replaceMap(k.Workdirs, dirs)
 }
 
+// FileRules: the workloads' own file and program rules, as the kernel holds them.
+type FileRules struct {
+	Cfg   map[uint32]bpfobj.FileCfg
+	Write map[bpfobj.WorkdirKey]uint8
+	Exec  map[bpfobj.WorkdirKey]uint8
+	Names map[bpfobj.ExecNameKey]uint8
+}
+
+// SetFileRules makes them exactly these. What a rule allows is added before
+// a workload's mode changes and removed after, so a workload switched to
+// enforce never runs a moment without its allow list.
+func (k *Kernel) SetFileRules(r FileRules) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.FileRules == nil || k.WriteAllow == nil || k.ExecAllow == nil || k.ExecNames == nil {
+		return nil
+	}
+	for key := range r.Write {
+		if err := k.WriteAllow.Update(key, uint8(1), ebpf.UpdateAny); err != nil {
+			return fmt.Errorf("write_allow: %w", err)
+		}
+	}
+	for key := range r.Exec {
+		if err := k.ExecAllow.Update(key, uint8(1), ebpf.UpdateAny); err != nil {
+			return fmt.Errorf("exec_allow: %w", err)
+		}
+	}
+	for key := range r.Names {
+		if err := k.ExecNames.Update(key, uint8(1), ebpf.UpdateAny); err != nil {
+			return fmt.Errorf("exec_names: %w", err)
+		}
+	}
+	if err := replaceMap(k.FileRules, r.Cfg); err != nil {
+		return fmt.Errorf("file_rules: %w", err)
+	}
+	if err := replaceMap(k.WriteAllow, r.Write); err != nil {
+		return fmt.Errorf("write_allow: %w", err)
+	}
+	if err := replaceMap(k.ExecAllow, r.Exec); err != nil {
+		return fmt.Errorf("exec_allow: %w", err)
+	}
+	if err := replaceMap(k.ExecNames, r.Names); err != nil {
+		return fmt.Errorf("exec_names: %w", err)
+	}
+	return nil
+}
+
 func replaceMap[K comparable, V comparable](m *ebpf.Map, want map[K]V) error {
 	for key, v := range want {
 		if err := m.Update(key, v, ebpf.UpdateAny); err != nil {

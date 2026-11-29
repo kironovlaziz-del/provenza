@@ -16,6 +16,7 @@ HeartbeatIn and ViolationIn are the inputs the sensor POSTs; their field
 names match sensor/internal/client/client.go.
 """
 
+import posixpath
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
@@ -129,6 +130,27 @@ class AllowRule(BaseModel):
         return [p.lower() for p in v]
 
 
+RulesMode = Literal["off", "observe", "enforce"]
+RULE_PATHS_MAX = 500
+
+
+def rule_paths(v: Optional[List[str]]) -> Optional[List[str]]:
+    """The paths of an agent's file or program rules: absolute, clean, as
+    the agent sees them (sensor/internal/config RulePath); duplicates go."""
+    if v is None:
+        return v
+    if len(v) > RULE_PATHS_MAX:
+        raise ValueError(f"at most {RULE_PATHS_MAX} paths")
+    out: List[str] = []
+    for p in v:
+        if not isinstance(p, str) or not p.startswith("/") or len(p) > 4096 or "\x00" in p \
+                or posixpath.normpath(p) != p or p.startswith("//"):
+            raise ValueError(f"not an absolute, clean path: {p!r}")
+        if p not in out:
+            out.append(p)
+    return out
+
+
 class WorkloadIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -145,10 +167,18 @@ class WorkloadIn(BaseModel):
     dns: Literal["off", "listed", "any"] = "off"
     mode: Literal["observe", "alert", "enforce"] = "observe"
 
+    # the agent's own file and program rules (the sensor, BPF LSM)
+    files_mode: RulesMode = "off"
+    exec_mode: RulesMode = "off"
+    write_allow: List[str] = Field(default_factory=list)
+    exec_allow: List[str] = Field(default_factory=list)
+
     isolated: bool = False
     isolated_reason: Optional[str] = Field(default=None, max_length=500)
 
     enabled: bool = True
+
+    _paths = field_validator("write_allow", "exec_allow")(classmethod(lambda cls, v: rule_paths(v)))
 
 
 class WorkloadUpdate(BaseModel):
@@ -167,10 +197,17 @@ class WorkloadUpdate(BaseModel):
     dns: Optional[Literal["off", "listed", "any"]] = None
     mode: Optional[Literal["observe", "alert", "enforce"]] = None
 
+    files_mode: Optional[RulesMode] = None
+    exec_mode: Optional[RulesMode] = None
+    write_allow: Optional[List[str]] = None
+    exec_allow: Optional[List[str]] = None
+
     isolated: Optional[bool] = None
     isolated_reason: Optional[str] = Field(default=None, max_length=500)
 
     enabled: Optional[bool] = None
+
+    _paths = field_validator("write_allow", "exec_allow")(classmethod(lambda cls, v: rule_paths(v)))
 
 
 class WorkloadOut(BaseModel):
@@ -189,6 +226,11 @@ class WorkloadOut(BaseModel):
 
     dns: str = "off"
     mode: str = "observe"
+
+    files_mode: str = "off"
+    exec_mode: str = "off"
+    write_allow: List[str] = Field(default_factory=list)
+    exec_allow: List[str] = Field(default_factory=list)
 
     isolated: bool = False
     isolated_reason: Optional[str] = None
@@ -332,6 +374,11 @@ class PolicyWorkload(BaseModel):
     # agent that is not active, the organization's AI traffic stopped;
     # services/egress_sensor.forced_stops)
     processes: Literal["run", "freeze", "kill"] = "run"
+    # the agent's own file and program rules
+    files_mode: str = "off"
+    exec_mode: str = "off"
+    write_allow: List[str] = Field(default_factory=list)
+    exec_allow: List[str] = Field(default_factory=list)
 
 
 class PolicyOut(BaseModel):

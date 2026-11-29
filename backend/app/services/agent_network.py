@@ -155,14 +155,16 @@ async def ensure_agent_workload(db: AsyncSession, agent, actor_user_id: Optional
         name=await _free_name(db, agent.org_id, f"agent-{agent.id}"),
         description=_description(agent.id),
         cgroup_patterns=[], run_as_users=[], egress_allow=[], ingress_allow=[],
-        dns="any", mode="observe", isolated=False, enabled=True, created_by=actor_user_id,
+        dns="any", mode="observe", files_mode="observe", exec_mode="observe", write_allow=[], exec_allow=[],
+        isolated=False, enabled=True, created_by=actor_user_id,
     )
     db.add(w)
     await db.flush()
     await svc.bump_revision(db, agent.org_id)
     await AuditService(db).log(
         agent.org_id, actor_user_id, "egress_workload", w.id, "created",
-        {"name": w.name, "agent_id": agent.id, "mode": w.mode, "dns": w.dns, "with_agent": True},
+        {"name": w.name, "agent_id": agent.id, "mode": w.mode, "dns": w.dns, "files_mode": w.files_mode,
+         "exec_mode": w.exec_mode, "with_agent": True},
     )
     return w
 
@@ -170,14 +172,17 @@ async def ensure_agent_workload(db: AsyncSession, agent, actor_user_id: Optional
 def _workload_out(w: EgressWorkload) -> Dict[str, Any]:
     return {"id": w.id, "name": w.name, "mode": w.mode, "dns": w.dns, "enabled": bool(w.enabled),
             "isolated": bool(w.isolated), "egress_allow": list(w.egress_allow or []),
-            "cgroup_patterns": list(w.cgroup_patterns or [])}
+            "cgroup_patterns": list(w.cgroup_patterns or []),
+            "files_mode": w.files_mode or "off", "exec_mode": w.exec_mode or "off",
+            "write_allow": list(w.write_allow or []), "exec_allow": list(w.exec_allow or [])}
 
 
 async def network_state(db: AsyncSession, agent) -> Dict[str, Any]:
     """What the agent's page shows: its workload, the hosts that run it under
     the sensor now, and where it went."""
     w = await agent_workload(db, agent.org_id, agent.id)
-    out: Dict[str, Any] = {"agent_id": agent.id, "workload": None, "running": [], "destinations": [], "hosts": []}
+    out: Dict[str, Any] = {"agent_id": agent.id, "workload": None, "running": [], "destinations": [], "hosts": [],
+                           "writes": [], "programs": []}
     if w is None:
         return out
     out["workload"] = _workload_out(w)
@@ -239,6 +244,21 @@ async def network_state(db: AsyncSession, agent) -> Dict[str, Any]:
     out["destinations"] = [{"dest": r[0], "port": r[1], "protocol": r[2] or None, "count": int(r[3] or 0),
                             "last_at": r[4], "address": r[5], "named": bool(r[6]), "blocked": bool(r[7])}
                            for r in rows]
+
+    # what it changed and ran outside its own rules (the sensor: kind write / exec)
+    for kind, key in (("write", "writes"), ("exec", "programs")):
+        rows = (await db.execute(
+            select(EgressViolation.dst_name, func.sum(EgressViolation.count), func.max(EgressViolation.created_at),
+                   func.bool_or(EgressViolation.action == "blocked"))
+            .where(EgressViolation.org_id == agent.org_id, EgressViolation.workload_id == w.id,
+                   EgressViolation.created_at >= now - DESTINATIONS_WINDOW, EgressViolation.kind == kind,
+                   EgressViolation.dst_name.isnot(None))
+            .group_by(EgressViolation.dst_name)
+            .order_by(func.max(EgressViolation.created_at).desc())
+            .limit(DESTINATIONS_LIMIT)
+        )).all()
+        out[key] = [{"path": r[0], "count": int(r[1] or 0), "last_at": r[2], "blocked": bool(r[3]),
+                     "exact": r[0].startswith("/")} for r in rows]
     return out
 
 
@@ -323,6 +343,26 @@ async def detach(db: AsyncSession, agent, w: EgressWorkload, pattern: str,
     await AuditService(db).log(
         agent.org_id, actor_user_id, "egress_workload", w.id, "updated",
         {"changes": {"cgroup_patterns": {"from": before, "to": list(w.cgroup_patterns)}}, "agent_id": agent.id,
+         "via": "agent_network"},
+    )
+    return w
+
+
+async def set_rules(db: AsyncSession, agent, w: EgressWorkload, what: str, mode: str,
+                    allow: Optional[List[str]], actor_user_id: Optional[int]) -> EgressWorkload:
+    """The agent's own file ("files": the directories it may change) or
+    program ("exec": the programs it may run) rules: off, observe, or allow
+    exactly these and enforce."""
+    mode_attr, allow_attr = ("files_mode", "write_allow") if what == "files" else ("exec_mode", "exec_allow")
+    before = {mode_attr: getattr(w, mode_attr), allow_attr: list(getattr(w, allow_attr) or [])}
+    setattr(w, mode_attr, mode)
+    if allow is not None:
+        setattr(w, allow_attr, list(allow))
+    await svc.bump_revision(db, agent.org_id)
+    await db.flush()
+    await AuditService(db).log(
+        agent.org_id, actor_user_id, "egress_workload", w.id, "updated",
+        {"changes": {k: {"from": before[k], "to": getattr(w, k)} for k in before}, "agent_id": agent.id,
          "via": "agent_network"},
     )
     return w

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 )
 
@@ -209,6 +210,16 @@ type Workload struct {
 	// the server sends it (an agent stopped, quarantined or retired, or the
 	// organization's AI traffic stopped): stopping is never looser.
 	Processes string `json:"processes,omitempty"`
+	// The agent's own file and program rules (sensor.bpf.c, "the agent's
+	// rules"): "off" or "", "observe" (what it writes and runs outside them
+	// is reported), "enforce" (refused). WriteAllow: absolute directories it
+	// may change (each covers what is under it); ExecAllow: absolute paths of
+	// the programs it may run. Paths are as the agent sees them (a
+	// container's own).
+	FilesMode  string   `json:"files_mode,omitempty"`
+	ExecMode   string   `json:"exec_mode,omitempty"`
+	WriteAllow []string `json:"write_allow,omitempty"`
+	ExecAllow  []string `json:"exec_allow,omitempty"`
 
 	// Set by the sensor for a workload the verified signed release names
 	// (internal/daemon/signedwl.go): its own patterns and users take
@@ -228,6 +239,21 @@ type Allow struct {
 }
 
 const SchemaVersion = 1
+
+// Workload.FilesMode / ExecMode, and the paths of their lists.
+const (
+	RulesOff     = "off"
+	RulesObserve = "observe"
+	RulesEnforce = "enforce"
+
+	MaxRulePaths = 500
+)
+
+// RulePath: an absolute, clean path, as a rule names it.
+func RulePath(p string) bool {
+	return len(p) > 0 && len(p) <= 4096 && strings.HasPrefix(p, "/") && path.Clean(p) == p &&
+		!strings.ContainsRune(p, 0)
+}
 
 // Workload.Processes
 const (
@@ -267,6 +293,23 @@ func (p *Policy) Check() error {
 		case "", ProcessesRun, ProcessesFreeze, ProcessesKill:
 		default:
 			return fmt.Errorf("workload %d: unknown processes %q", w.ID, w.Processes)
+		}
+		for _, m := range []string{w.FilesMode, w.ExecMode} {
+			switch m {
+			case "", RulesOff, RulesObserve, RulesEnforce:
+			default:
+				return fmt.Errorf("workload %d: unknown files or exec mode %q", w.ID, m)
+			}
+		}
+		for _, list := range [][]string{w.WriteAllow, w.ExecAllow} {
+			if len(list) > MaxRulePaths {
+				return fmt.Errorf("workload %d: more than %d paths", w.ID, MaxRulePaths)
+			}
+			for _, p := range list {
+				if !RulePath(p) {
+					return fmt.Errorf("workload %d: %q is not an absolute, clean path", w.ID, p)
+				}
+			}
 		}
 	}
 	return nil

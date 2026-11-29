@@ -12,6 +12,23 @@ export interface AgentNetworkWorkloadT {
   egress_allow: { dest?: string; ports?: number[]; protocols?: string[] }[];
   /** the cgroups it governs as the agent (an attached service or container) */
   cgroup_patterns: string[];
+  /** its own file and program rules: what it may change, what it may run */
+  files_mode: RulesModeT;
+  exec_mode: RulesModeT;
+  write_allow: string[];
+  exec_allow: string[];
+}
+
+export type RulesModeT = "off" | "observe" | "enforce";
+
+/** a directory the agent changed, or a program it ran, outside its rules */
+export interface AgentPathSeenT {
+  path: string;
+  count: number;
+  last_at: string;
+  blocked: boolean;
+  /** a whole path; "…/x" (deeper than the sensor names) cannot be allowed */
+  exact: boolean;
 }
 
 /** a systemd service or a container a sensor listed on its host */
@@ -62,6 +79,8 @@ export interface AgentNetworkT {
   running: AgentNetworkRunningT[];
   destinations: AgentDestinationT[];
   hosts: AgentHostT[];
+  writes: AgentPathSeenT[];
+  programs: AgentPathSeenT[];
 }
 
 export const getAgentNetwork = async (agentId: number) =>
@@ -83,3 +102,9 @@ export const attachAgentUnit = async (agentId: number, sensorId: number, cgroup:
 /** no longer govern what this pattern matches as the agent */
 export const detachAgentUnit = async (agentId: number, pattern: string) =>
   (await api.post<AgentNetworkT>(`/agents/${agentId}/network/detach`, { pattern })).data;
+
+/** the agent's own file ("files": directories it may change) or program
+ * ("exec": programs it may run) rules: observe, or allow exactly these and enforce */
+export const setAgentRules = async (
+  agentId: number, what: "files" | "exec", mode: RulesModeT, allow?: string[],
+) => (await api.post<AgentNetworkT>(`/agents/${agentId}/network/rules`, { what, mode, allow })).data;
