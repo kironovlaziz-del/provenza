@@ -91,6 +91,9 @@ func constrain(server *config.Policy, signed map[uint32]config.Workload) (*confi
 		}
 		// only the server stops processes (an agent stopped, quarantined, ...)
 		c.Processes = w.Processes
+		// the agent's own file and program rules: as strict as both
+		c.FilesMode, c.WriteAllow = stricterRules(w.FilesMode, w.WriteAllow, s.FilesMode, s.WriteAllow, underAny)
+		c.ExecMode, c.ExecAllow = stricterRules(w.ExecMode, w.ExecAllow, s.ExecMode, s.ExecAllow, inList)
 		c.DNS = s.DNS
 		if s.DNS == "any" && w.DNS == "listed" {
 			c.DNS = "listed"
@@ -121,6 +124,52 @@ func constrain(server *config.Policy, signed map[uint32]config.Workload) (*confi
 			"governed as signed until a release without it is in force", id))
 	}
 	return &eff, notes
+}
+
+// stricterRules: the server's file or program rules held to the signed
+// ones. The stricter mode wins (off < observe < enforce). Under a signed
+// enforce the server may only narrow the list (what keep accepts of the
+// signed list); when the server does not enforce, the signed list stands.
+// A release that names no rules (older) holds nothing: the server's stand.
+func stricterRules(mode string, list []string, signedMode string, signed []string,
+	keep func(p string, signed []string) bool) (string, []string) {
+	rank := map[string]int{"": 0, config.RulesOff: 0, config.RulesObserve: 1, config.RulesEnforce: 2}
+	out := mode
+	if rank[signedMode] > rank[mode] {
+		out = signedMode
+	}
+	if signedMode != config.RulesEnforce {
+		return out, list
+	}
+	if mode != config.RulesEnforce {
+		return out, append([]string(nil), signed...)
+	}
+	var kept []string
+	for _, p := range list {
+		if keep(p, signed) {
+			kept = append(kept, p)
+		}
+	}
+	return out, kept
+}
+
+// underAny: p is one of the directories or under one.
+func underAny(p string, dirs []string) bool {
+	for _, d := range dirs {
+		if p == d || d == "/" || strings.HasPrefix(p, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func inList(p string, list []string) bool {
+	for _, q := range list {
+		if p == q {
+			return true
+		}
+	}
+	return false
 }
 
 func stricterMode(a, b string) string {

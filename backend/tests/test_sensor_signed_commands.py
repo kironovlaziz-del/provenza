@@ -265,7 +265,8 @@ async def test_workloads_are_in_the_signed_bundle(client, admin_token, db_sessio
     assert section[str(w["id"])] == {
         "name": "payer", "agent_id": None, "cgroup_patterns": ["system.slice/payer.service"], "run_as_users": [],
         "egress_allow": [{"dest": "10.0.0.0/24", "ports": [443, 8443], "protocols": ["tcp"]}], "ingress_allow": [],
-        "dns": "off", "mode": "enforce", "isolated": False, "enabled": True}
+        "dns": "off", "mode": "enforce", "isolated": False, "enabled": True,
+        "files_mode": "off", "exec_mode": "off", "write_allow": [], "exec_allow": []}
 
     await signer.signer(client, admin_token)
     draft = (await client.post(f"{R}/prepare", headers=auth_headers(admin_token))).json()["draft"]

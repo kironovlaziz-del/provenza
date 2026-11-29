@@ -18,6 +18,7 @@ import (
 
 	"github.com/kironovlaziz-del/provenza/sensor/internal/bpfobj"
 	"github.com/kironovlaziz-del/provenza/sensor/internal/cgroups"
+	"github.com/kironovlaziz-del/provenza/sensor/internal/kern"
 	"golang.org/x/sys/unix"
 )
 
@@ -212,4 +213,70 @@ func inodeKey(t *testing.T, p string) bpfobj.InodeKey {
 		t.Fatal(err)
 	}
 	return bpfobj.InodeKey{Dev: unix.Major(st.Dev)<<20 | unix.Minor(st.Dev), Ino: st.Ino}
+}
+
+// The agent's own write rules: enforce refuses a change outside the allowed
+// directories, and only there.
+func TestTheAgentsWriteRules(t *testing.T) {
+	e := setup(t)
+	if len(e.k.Protect) != len(bpfobj.ProtectProgs) {
+		t.Skipf("the protect hooks are not all in force here (%v): %v", e.k.Protect, e.k.Notes)
+	}
+	e.applyPolicy(42, bpfobj.ModeObserve, bpfobj.DNSOff, nil)
+	dir := filepath.Join(e.testDir, "rules")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(dir) })
+	id, err := cgroups.ID(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.govern(id, 42)
+
+	tmp := t.TempDir()
+	allowed := filepath.Join(tmp, "allowed")
+	other := filepath.Join(tmp, "other")
+	for _, d := range []string{allowed, other} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k := inodeKey(t, allowed)
+	if err := e.k.SetFileRules(kern.FileRules{
+		Cfg:   map[uint32]bpfobj.FileCfg{42: {Files: bpfobj.RulesEnforce, Exec: bpfobj.RulesOff}},
+		Write: map[bpfobj.WorkdirKey]uint8{{Wid: 42, Dev: k.Dev, Ino: k.Ino}: 1},
+		Exec:  map[bpfobj.WorkdirKey]uint8{},
+		Names: map[bpfobj.ExecNameKey]uint8{},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(fd)
+	for _, c := range []struct {
+		arg     string
+		refused bool
+	}{
+		{filepath.Join(allowed, "fine"), false},
+		{filepath.Join(allowed, "fine"), false}, // opened again for writing
+		{filepath.Join(other, "no"), true},
+	} {
+		cmd := exec.Command(os.Args[0], "-test.run", "^$")
+		cmd.Env = append(os.Environ(), tamperHelperEnv+"=write", "PROVENZA_TAMPER_ARG="+c.arg)
+		cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: fd}
+		out, err := cmd.CombinedOutput()
+		code := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{true: 0, false: 1}[c.refused]; code != want {
+			t.Errorf("write %s: exit %d, want %d (0: refused, 1: allowed): %s", c.arg, code, want, out)
+		}
+	}
 }

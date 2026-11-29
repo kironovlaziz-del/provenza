@@ -135,6 +135,14 @@ class EgressWorkload(Base):
     dns = Column(String(10), nullable=False, default="off")
     mode = Column(String(10), nullable=False, default="observe")
 
+    # the agent's own file and program rules (the sensor, BPF LSM): off |
+    # observe | enforce, and what they allow - absolute directories it may
+    # change, absolute programs it may run, as the agent sees them
+    files_mode = Column(String(10), nullable=False, default="off", server_default="off")
+    exec_mode = Column(String(10), nullable=False, default="off", server_default="off")
+    write_allow = Column(JSONB, nullable=False, default=list, server_default="[]")
+    exec_allow = Column(JSONB, nullable=False, default=list, server_default="[]")
+
     isolated = Column(Boolean, nullable=False, default=False)
     isolated_reason = Column(String(500))
 

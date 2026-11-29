@@ -15,19 +15,21 @@ func TestLayouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]uintptr{
-		"cg_entry":    unsafe.Sizeof(CgEntry{}),
-		"wl_key":      unsafe.Sizeof(WlKey{}),
-		"wl_cfg":      unsafe.Sizeof(WlCfg{}),
-		"lpm4":        unsafe.Sizeof(LPM4{}),
-		"lpm6":        unsafe.Sizeof(LPM6{}),
-		"globals":     unsafe.Sizeof(Globals{}),
-		"event":       unsafe.Sizeof(Event{}),
-		"mkdir_event": unsafe.Sizeof(MkdirEvent{}),
-		"self_cfg":    unsafe.Sizeof(SelfCfg{}),
-		"inode_key":   unsafe.Sizeof(InodeKey{}),
-		"name_key":    unsafe.Sizeof(NameKey{}),
-		"workdir_key": unsafe.Sizeof(WorkdirKey{}),
-		"file_event":  unsafe.Sizeof(FileEvent{}),
+		"cg_entry":      unsafe.Sizeof(CgEntry{}),
+		"wl_key":        unsafe.Sizeof(WlKey{}),
+		"wl_cfg":        unsafe.Sizeof(WlCfg{}),
+		"lpm4":          unsafe.Sizeof(LPM4{}),
+		"lpm6":          unsafe.Sizeof(LPM6{}),
+		"globals":       unsafe.Sizeof(Globals{}),
+		"event":         unsafe.Sizeof(Event{}),
+		"mkdir_event":   unsafe.Sizeof(MkdirEvent{}),
+		"self_cfg":      unsafe.Sizeof(SelfCfg{}),
+		"inode_key":     unsafe.Sizeof(InodeKey{}),
+		"name_key":      unsafe.Sizeof(NameKey{}),
+		"workdir_key":   unsafe.Sizeof(WorkdirKey{}),
+		"file_event":    unsafe.Sizeof(FileEvent{}),
+		"file_cfg":      unsafe.Sizeof(FileCfg{}),
+		"exec_name_key": unsafe.Sizeof(ExecNameKey{}),
 	}
 	for name, size := range cases {
 		var s *btf.Struct

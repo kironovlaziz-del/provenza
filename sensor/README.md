@@ -28,6 +28,10 @@ beyond the kernel.
   containerd, systemd, and for root the D-Bus system bus) or mount anything.
   The places go to the kernel by inode
   ([docs](../docs/egress-lockdown.md#what-a-governed-process-may-not-touch)).
+- **The agent's files and programs.** Per workload, observe then enforce,
+  like the network: the directories it may change and the programs it may
+  run; outside them a change or a program is reported, or refused
+  ([docs](../docs/egress-lockdown.md#the-agents-files-and-programs)).
 - **Stopping an agent's processes.** When the policy says so (an agent
   quarantined or suspended: freeze; stopped by a kill switch, retired, or
   the organization's AI traffic stopped: freeze, then kill), the sensor

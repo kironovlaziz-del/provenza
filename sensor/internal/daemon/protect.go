@@ -283,16 +283,23 @@ func (d *Daemon) refreshProtections() {
 	}
 }
 
-// protectLoop refreshes them every containEvery, and when nudged.
+// protectLoop refreshes them every containEvery and when nudged, and the
+// workloads' own rules every ruleRefresh (rules.go).
 func (d *Daemon) protectLoop(ctx context.Context) {
-	t := time.NewTicker(containEvery)
+	t := time.NewTicker(ruleRefresh)
 	defer t.Stop()
+	var last time.Time
 	for {
-		d.refreshProtections()
+		if time.Since(last) >= containEvery {
+			d.refreshProtections()
+			last = time.Now()
+		}
+		d.refreshFileRules()
 		select {
 		case <-ctx.Done():
 			return
 		case <-d.protectKick:
+			last = time.Time{}
 		case <-t.C:
 		}
 	}

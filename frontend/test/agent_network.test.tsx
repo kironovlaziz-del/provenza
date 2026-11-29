@@ -11,7 +11,7 @@ vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.Re
 
 const api = vi.hoisted(() => ({
   getAgentNetwork: vi.fn(), observeAgentNetwork: vi.fn(), enforceAgentNetwork: vi.fn(),
-  attachAgentUnit: vi.fn(), detachAgentUnit: vi.fn(),
+  attachAgentUnit: vi.fn(), detachAgentUnit: vi.fn(), setAgentRules: vi.fn(),
 }));
 vi.mock("@/lib/agent_network_api", () => api);
 
@@ -98,5 +98,40 @@ describe("Agent network", () => {
     render(<AgentNetwork agentId={7} />);
     fireEvent.click(await screen.findByRole("button", { name: "Attach to a service or container…" }));
     expect(screen.getByText(/No sensor has listed its services yet/)).toBeTruthy();
+  });
+
+  it("allows the directories it changed and enforces, then what was refused", async () => {
+    const seen = (path: string, blocked = false, exact = true) =>
+      ({ path, count: 4, last_at: "2026-11-29T00:00:00Z", blocked, exact });
+    const rules = (files: "observe" | "enforce", allow: string[]) =>
+      ({ ...workload("observe"), files_mode: files, exec_mode: "observe" as const, write_allow: allow, exec_allow: [] });
+    api.getAgentNetwork.mockResolvedValue({
+      agent_id: 7, workload: rules("observe", []), destinations: [], hosts: [], programs: [],
+      running: [{ sensor_id: 1, sensor: "s1", hostname: "build-1", cgroups: 1, processes: 2, last_seen_at: null }],
+      writes: [seen("/home/agent/project"), seen("/tmp"), seen("…/deep/er", false, false)],
+    });
+    api.setAgentRules.mockResolvedValueOnce({
+      agent_id: 7, workload: rules("enforce", ["/home/agent/project"]), running: [], destinations: [], hosts: [],
+      programs: [], writes: [seen("/home/agent/project"), seen("/srv/out", true)],
+    });
+    render(<AgentNetwork agentId={7} />);
+    expect(await screen.findByText("Files and programs")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Allow …/deep/er" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Allow /tmp" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Allow 1 and enforce" })[0]);
+    await waitFor(() => expect(api.setAgentRules).toHaveBeenCalledWith(7, "files", "enforce", ["/home/agent/project"]));
+
+    // enforced: what was refused can be allowed, nothing is checked by default
+    expect(await screen.findByText(/allowed now/)).toBeTruthy();
+    const refused = screen.getByRole("checkbox", { name: "Allow /srv/out" }) as HTMLInputElement;
+    expect(refused.checked).toBe(false);
+    fireEvent.click(refused);
+    api.setAgentRules.mockResolvedValueOnce({
+      agent_id: 7, workload: rules("enforce", ["/home/agent/project", "/srv/out"]), running: [], destinations: [],
+      hosts: [], programs: [], writes: [],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Allow 1 checked" }));
+    await waitFor(() => expect(api.setAgentRules).toHaveBeenLastCalledWith(
+      7, "files", "enforce", ["/home/agent/project", "/srv/out"]));
   });
 });

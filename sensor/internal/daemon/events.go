@@ -92,8 +92,8 @@ func (d *Daemon) handleViolation(raw []byte) {
 
 var fileEventSize = int(unsafe.Sizeof(bpfobj.FileEvent{}))
 
-// handleFile: a protected place a governed process was refused. The path
-// goes as dst_name (… when it was deeper than the kernel walked).
+// handleFile: a protected place refused, or a write or a program outside
+// the agent's rules (rules.go makes the report).
 func (d *Daemon) handleFile(raw []byte) {
 	if len(raw) < fileEventSize {
 		return
@@ -102,47 +102,12 @@ func (d *Daemon) handleFile(raw []byte) {
 	if err := binary.Read(bytes.NewReader(raw), binary.NativeEndian, &e); err != nil {
 		return
 	}
-	v := client.Violation{
-		WorkloadID: e.Wid,
-		Action:     actionName(e.Action),
-		Kind:       kindName(e.Kind),
-		Count:      1,
-	}
-	if p := filePath(e); p != "" {
-		v.DstName = &p
-	}
-	if comm := strings.TrimRight(string(e.Comm[:]), "\x00"); comm != "" {
-		v.Comm = &comm
+	v, ok := d.fileReport(e, time.Now())
+	if !ok {
+		return
 	}
 	v.Ts = d.eventTime(e.TsNs)
 	d.viol.add(v)
-}
-
-// filePath: the path from the names the kernel sent, the file's first.
-func filePath(e bpfobj.FileEvent) string {
-	n := int(e.Depth)
-	if n > bpfobj.FileNames {
-		n = bpfobj.FileNames
-	}
-	parts := make([]string, 0, n)
-	for i := n - 1; i >= 0; i-- {
-		name := e.Names[i][:]
-		if j := bytes.IndexByte(name, 0); j >= 0 {
-			name = name[:j]
-		}
-		parts = append(parts, string(name))
-	}
-	if n == 0 {
-		return ""
-	}
-	p := "/" + strings.Join(parts, "/")
-	if n == bpfobj.FileNames {
-		p = "…" + p
-	}
-	if len(p) > 255 {
-		p = p[:255]
-	}
-	return p
 }
 
 func (d *Daemon) handleAllowed(raw []byte) {
@@ -280,6 +245,10 @@ func kindName(k uint8) string {
 		return "control_socket"
 	case bpfobj.KindMount:
 		return "mount"
+	case bpfobj.KindWrite:
+		return "write"
+	case bpfobj.KindExec:
+		return "exec"
 	}
 	return "unknown"
 }
