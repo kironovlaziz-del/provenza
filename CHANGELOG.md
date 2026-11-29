@@ -6,6 +6,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
 ### Added
 
 - **The key manifest names the passkeys' site** ([spec](docs/pvp/spec.md#2-canonical-form-and-signatures)): the signed manifest now carries the WebAuthn relying party (`rp_id`), and the offline verifier (`tools/provenza_audit.py`), the egress proxy and the sensor check every passkey signature - a release's, a task's, an approval's - against the manifest that governs it, without asking the server. A file whose manifests were signed before this reports a gap (`passkeys`), not a failure; administrators sign a new release after the upgrade and it names the site.
@@ -1120,7 +1122,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 - `_detect_gpu` fallback when torch is installed but built for CPU only.
 - Various N+1 query fixes via cached model loading (`lru_cache`).
 
-[Unreleased]: https://github.com/kironovlaziz-del/provenza/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/kironovlaziz-del/provenza/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/kironovlaziz-del/provenza/releases/tag/v0.7.0
 [0.6.0]: https://github.com/kironovlaziz-del/provenza/releases/tag/v0.6.0
 [0.5.0]: https://github.com/kironovlaziz-del/provenza/releases/tag/v0.5.0
 [0.4.0]: https://github.com/kironovlaziz-del/provenza/releases/tag/v0.4.0

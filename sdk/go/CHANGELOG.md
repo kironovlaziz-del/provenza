@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0 (unreleased)
+## v0.1.0 (2026-11-29)
 
 First release. It has the same behaviour and the same bytes as the Python
 and JS SDKs 0.1.
