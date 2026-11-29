@@ -520,9 +520,10 @@ def passkey_fingerprint(spki_b64) -> str:
     return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(spki_b64)).digest()).decode().rstrip("=")
 
 
-def _verify_passkey(passkey, assertion, challenge: bytes, label="approval"):
+def _verify_passkey(passkey, assertion, challenge: bytes, label="approval", rp_id=None):
     """A WebAuthn assertion (docs/pvp/edge.md, section 2) by this passkey
-    over this challenge, made with the person verified (PIN or biometric)."""
+    over this challenge, made with the person verified (PIN or biometric) -
+    and, given the relying party a signed manifest names, made for it."""
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec, padding
@@ -536,6 +537,7 @@ def _verify_passkey(passkey, assertion, challenge: bytes, label="approval"):
         raise Fail(f"{label}: the passkey did not sign this session certificate")
     if len(auth) < 37 or auth[32] & 0x05 != 0x05:
         raise Fail(f"{label}: the passkey was used without verifying the person (PIN or biometric)")
+    check_rp(auth, rp_id, label)
     key = serialization.load_der_public_key(base64.b64decode(passkey["public_key"]))
     signed, sig = auth + hashlib.sha256(client_raw).digest(), _b64url_decode(assertion["signature"])
     try:
@@ -549,6 +551,21 @@ def _verify_passkey(passkey, assertion, challenge: bytes, label="approval"):
             raise Fail(f"{label}: unsupported passkey algorithm {passkey['alg']}")
     except (InvalidSignature, TypeError, AttributeError):
         raise Fail(f"{label}: the passkey's signature on the session certificate does not verify")
+
+
+def _rp_hash(rp_id: str) -> bytes:
+    return hashlib.sha256(rp_id.encode("idna")).digest()
+
+
+def check_rp(auth: bytes, rp_id, label):
+    """The assertion was made for the relying party the signed manifest names
+    (its rpIdHash, the first 32 bytes of the authenticator data)."""
+    if rp_id is not None and auth[:32] != _rp_hash(rp_id):
+        raise Fail(f"{label}: the passkey signed for another relying party than {rp_id}")
+
+
+def _assertion_rp(assertion, rp_id, label):
+    check_rp(_b64url_decode(assertion["authenticator_data"]), rp_id, label)
 
 
 def check_approval(ap, action, check, passkey_fps=None) -> str:
@@ -699,7 +716,8 @@ def check_release(doc, passkey_fps=None):
             for key in (person.get("passkeys") or {}).values():
                 if key.get("fingerprint") != passkey_fingerprint(key["public_key"]):
                     raise Fail(f"the {what} lists a passkey of user {uid} whose fingerprint is not its key's")
-    signed = {}
+    signed, skipped = {}, []
+    rp_id = governing.get("rp_id")
     for s in doc.get("signatures") or []:
         st = s["statement"]
         want = {"type": RELEASE_TYPE, "v": 1, "org_id": bundle["org_id"], "user_id": s["user_id"],
@@ -713,8 +731,10 @@ def check_release(doc, passkey_fps=None):
         if person.get("role") != "admin" or not key:
             continue
         try:
-            _verify_passkey(key, s["assertion"], hashlib.sha256(canonical(st)).digest())
-        except Fail:
+            _verify_passkey(key, s["assertion"], hashlib.sha256(canonical(st)).digest(),
+                            f"release signature of user {s['user_id']}", rp_id)
+        except Fail as e:
+            skipped.append(str(e))
             continue
         signed[s["user_id"]] = passkey_fingerprint(key["public_key"])
     quorum = max(1, int(governing.get("quorum") or 1))
@@ -723,7 +743,7 @@ def check_release(doc, passkey_fps=None):
         distinct = len(set(signed.values()))
         raise Fail(f"{len(signed)} valid administrator signature(s)"
                    f"{'' if distinct == len(signed) else f' with {distinct} distinct passkey(s)'}; the governing "
-                   f"manifest requires {quorum}")
+                   f"manifest requires {quorum}" + (f" ({skipped[0]})" if skipped else ""))
     if passkey_fps and not set(signed.values()) & set(passkey_fps):
         raise Fail("none of the passkeys you gave signed this release")
     return rel, signed
@@ -1173,6 +1193,25 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
                 who, listed = f"{found[1]} {found[0]}", True
         lines.append(f"approval:   approved by {who} with passkey {afp}"
                      f"{' (listed in the signed manifest)' if listed else ''}")
+    # 5a. every passkey assertion was made for the relying party the signed manifests name
+    #     (the release signatures were checked against their governing manifest's)
+    if manifest is not None:
+        rp_id = manifest.get("rp_id")
+        if rp_id is None or any(d["manifest"].get("rp_id") is None or
+                                (d.get("governed_by") or {}).get("manifest", d["manifest"]).get("rp_id") is None
+                                for d in doc.get("releases") or []):
+            gaps.append("passkeys: a signed manifest names no relying party (a release made before manifests "
+                        "named it) - which site the passkeys signed for was not checked")
+        if rp_id is not None:
+            if receipt.get("approval"):
+                _assertion_rp(receipt["approval"]["certificate"]["assertion"], rp_id, "approval")
+            if doc.get("mandate"):
+                _assertion_rp(doc["mandate"]["certificate"]["assertion"], rp_id, "task")
+                end = doc["mandate"].get("ended")
+                if end and end.get("certificate"):
+                    _assertion_rp(end["certificate"]["assertion"], rp_id, "task end")
+            lines.append(f"passkeys:   every passkey signature here was made for {rp_id}, the relying party the "
+                         f"signed manifest names")
     # 6. the record
     lines.append(f"record:     sealed in seal {receipt['seal']['seal_id']}; checkpoint of {cp['tree_size']} records "
                  f"of organization {cp['org_id']} signed by {fp}")

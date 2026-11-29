@@ -85,7 +85,7 @@ func VerifySealed(proof map[string]any, manifest map[string]any, want SealedWant
 	if err != nil {
 		return "", err
 	}
-	if err := verifyAssertion(str(key["public_key"]), alg, obj(certificate["assertion"]), challenge); err != nil {
+	if err := verifyAssertion(str(key["public_key"]), alg, obj(certificate["assertion"]), challenge, str(manifest["rp_id"])); err != nil {
 		return "", fmt.Errorf("sealer: the passkey did not certify the session: %w", err)
 	}
 	return user, nil

@@ -116,7 +116,7 @@ func VerifyCommand(proof map[string]any, manifest map[string]any, sensorID int64
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyAssertion(str(key["public_key"]), alg, obj(certificate["assertion"]), challenge); err != nil {
+	if err := verifyAssertion(str(key["public_key"]), alg, obj(certificate["assertion"]), challenge, str(manifest["rp_id"])); err != nil {
 		return nil, fmt.Errorf("command: the passkey did not certify the session: %w", err)
 	}
 	return &Command{Kind: kind, Nonce: nonce, UserID: user, ExpiresAt: time.Unix(expires, 0),

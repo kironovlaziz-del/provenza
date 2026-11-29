@@ -151,7 +151,7 @@ func VerifyRelease(doc map[string]any) (*Release, []string, error) {
 		}
 		alg, _ := smallInt(key["alg"])
 		challenge, err := statementChallenge(st)
-		if err != nil || verifyAssertion(str(key["public_key"]), alg, obj(s["assertion"]), challenge) != nil {
+		if err != nil || verifyAssertion(str(key["public_key"]), alg, obj(s["assertion"]), challenge, str(governing["rp_id"])) != nil {
 			continue
 		}
 		signed[uid] = PasskeyFingerprint(str(key["public_key"]))

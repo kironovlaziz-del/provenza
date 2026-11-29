@@ -37,10 +37,11 @@ def passkey_fp(spki_b64: str) -> str:
     return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(spki_b64)).digest()).decode().rstrip("=")
 
 
-def resign_first_release(doc, claimed_fp=None, admins=("1",), quorum=None):
+def resign_first_release(doc, claimed_fp=None, admins=("1",), quorum=None, rp_id=None):
     """The file's only release, made again: the same bundle (the evidence
     names its hash), a manifest that lists the forger's passkey for the
-    administrators, and their signatures with it. `claimed_fp`: the
+    administrators, and their signatures with it (made on the relying party
+    `rp_id`, when given, instead of the test one). `claimed_fp`: the
     fingerprint the manifest claims for that passkey (a lie, when it is
     someone else's); `quorum`: the manifest's quorum."""
     doc = copy.deepcopy(doc)
@@ -64,7 +65,8 @@ def resign_first_release(doc, claimed_fp=None, admins=("1",), quorum=None):
               "manifest": {"version": manifest["version"], "sha256": rel["manifest"]["sha256"]},
               "not_after": bundle["not_after"], "issued_at": issued}
         d["signatures"].append({"user_id": int(uid), "credential_id": device.id, "statement": st,
-                                "assertion": device.get(b64url(hashlib.sha256(canonical(st)).digest()))})
+                                "assertion": device.get(b64url(hashlib.sha256(canonical(st)).digest()),
+                                                        **({"rp_id": rp_id} if rp_id else {}))})
     return doc
 
 

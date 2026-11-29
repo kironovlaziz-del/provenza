@@ -3925,6 +3925,7 @@
       "manifest__egress_proxies": "egress proksi",
       "manifest__egress_sensors": "egress sensor",
       "manifest__sensor_command_key": "sensor buyruq kaliti",
+      "manifest__rp_id": "passkey tayanuvchi tomoni (RP ID)",
       "manifest__proxy_binaries": "egress proksi binar fayllari",
       "ai_providers": "AI ulanishi",
       "egress_workloads": "ish yuki",

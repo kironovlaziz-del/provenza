@@ -1,0 +1,91 @@
+{
+  "$id": "urn:provenza:pvp:1:files/completeness.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Consecutive chained seals, each with its audit record's proof and every action it seals. docs/proof-of-authority.md#completeness",
+  "properties": {
+    "agent_id": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "issued_at": {
+      "description": "Unix time, seconds",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "org_id": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "period": {
+      "additionalProperties": false,
+      "properties": {
+        "since": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "until": {
+          "description": "Unix time, seconds",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "since",
+        "until"
+      ],
+      "type": "object"
+    },
+    "pvp": {
+      "const": "pvp/1"
+    },
+    "seals": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "audit_proof": {
+            "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/audit_proof"
+          },
+          "members": {
+            "description": "the evidence of every action the seal holds, in action-id order: its leaves",
+            "items": {
+              "$ref": "urn:provenza:pvp:1:action.schema.json"
+            },
+            "type": "array"
+          },
+          "seal_id": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "audit_proof",
+          "members",
+          "seal_id"
+        ],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "type": {
+      "const": "completeness"
+    },
+    "v": {
+      "const": 1
+    }
+  },
+  "required": [
+    "agent_id",
+    "issued_at",
+    "org_id",
+    "period",
+    "pvp",
+    "seals",
+    "type",
+    "v"
+  ],
+  "title": "A completeness report (GET /pvp/completeness)",
+  "type": "object"
+}

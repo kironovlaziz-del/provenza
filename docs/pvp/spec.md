@@ -117,9 +117,34 @@ peer's card without its `signatures` (§5.2), an HTTP tool's `name`,
 
 A signature as evidence (`PVPSignature`) carries the key or keys that
 verified it at the time the record was made, never "the agent's current
-key". The key fingerprint is `SHA256:` followed by unpadded base64 of
-SHA-256 over the raw Ed25519 key, followed for a hybrid key by the raw
-ML-DSA-65 key.
+key".
+
+**Fingerprints.** Two kinds of key are named by a fingerprint, each
+computed from the key itself, never read from a file:
+
+```
+key fingerprint     = "SHA256:" + b64(SHA-256(ed25519_raw || mldsa65_raw))
+passkey fingerprint = "SHA256:" + b64(SHA-256(spki_der))
+```
+
+- a **key fingerprint** names an agent's key, the audit key and an egress
+  proxy's key: `ed25519_raw` is the 32-byte Ed25519 public
+  key and `mldsa65_raw` the 1952-byte ML-DSA-65 public key of a hybrid key
+  (empty for an Ed25519-only one) - the raw keys, as the base64 in
+  `public_key` and `pq_public_key` decodes;
+- a **passkey fingerprint** names a person's passkey: `spki_der` is its
+  public key as DER SubjectPublicKeyInfo, as the base64 in a passkey's
+  `public_key` decodes (ECDSA P-256, Ed25519 or RSA, per its COSE `alg`:
+  -7, -8, -257);
+- `b64` is standard base64 (RFC 4648, section 4: `+` and `/`) with the
+  trailing `=` padding removed.
+
+**Relying party.** A passkey signs for one site: the first 32 bytes of its
+authenticator data are `rpIdHash` = SHA-256 of the WebAuthn RP ID. The
+signed key manifest names that RP ID (`rp_id`, in its ASCII form: a domain
+name in IDNA/punycode, no scheme or port), so a verifier checks every
+passkey assertion against the manifest that governs it - offline, without
+asking the server which site it is.
 
 **Never taken from a message:** the signer's public key, the agent's
 capabilities, tools, models, depth limit, and the rights it holds in a
@@ -337,7 +362,10 @@ shows it separately as `current_decision`.
 action of an organization on the audit log's lock. Instead, a Celery task
 runs every minute and commits the organization's new evidence in batches.
 It computes an RFC 9162 Merkle root over `SHA-256(canonical evidence)`,
-taken in action-id order, and writes it as **one** audit record
+taken in action-id order - each leaf hash is
+`SHA-256(0x00 || SHA-256(canonical_bytes(evidence)))` and each interior node
+`SHA-256(0x01 || left || right)`, with `canonical_bytes` the first form of
+section 2 - and writes it as **one** audit record
 (`entity_type: "pvp_action_seal"`, metadata `root`, `size`, `first_action_id`,
 `last_action_id`, `prev_seal_id`, `prev_root`). The next signed checkpoint
 then covers that record. A receipt asked for before the next run seals the

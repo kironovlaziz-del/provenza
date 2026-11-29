@@ -10,6 +10,7 @@
 package trust
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -47,9 +48,10 @@ func statementChallenge(statement any) ([]byte, error) {
 
 // verifyAssertion checks a WebAuthn assertion: made by this passkey (SPKI,
 // COSE algorithm), over this challenge, with the person present and
-// verified (PIN or biometric). Origin and counter were checked by the
-// server when it accepted it.
-func verifyAssertion(spkiB64 string, alg int, assertion map[string]any, challenge []byte) error {
+// verified (PIN or biometric) - and, when the signed manifest names the
+// relying party (rpID, its rp_id), made for it: the authenticator data's
+// rpIdHash. Origin and counter were checked by the server when it accepted it.
+func verifyAssertion(spkiB64 string, alg int, assertion map[string]any, challenge []byte, rpID string) error {
 	get := func(k string) ([]byte, error) {
 		s, _ := assertion[k].(string)
 		return b64url(s)
@@ -78,6 +80,12 @@ func verifyAssertion(spkiB64 string, alg int, assertion map[string]any, challeng
 	}
 	if len(auth) < 37 || auth[32]&0x05 != 0x05 {
 		return errors.New("the person was not verified (PIN or biometric)")
+	}
+	if rpID != "" {
+		want := sha256.Sum256([]byte(rpID))
+		if !bytes.Equal(auth[:32], want[:]) {
+			return fmt.Errorf("signed for another relying party than %s", rpID)
+		}
 	}
 	der, err := base64.StdEncoding.DecodeString(spkiB64)
 	if err != nil {

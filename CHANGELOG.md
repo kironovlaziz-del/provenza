@@ -6,6 +6,17 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **The key manifest names the passkeys' site** ([spec](docs/pvp/spec.md#2-canonical-form-and-signatures)): the signed manifest now carries the WebAuthn relying party (`rp_id`), and the offline verifier (`tools/provenza_audit.py`), the egress proxy and the sensor check every passkey signature - a release's, a task's, an approval's - against the manifest that governs it, without asking the server. A file whose manifests were signed before this reports a gap (`passkeys`), not a failure; administrators sign a new release after the upgrade and it names the site.
+- **JSON Schemas of the verifier's files** ([docs](docs/proof-of-authority.md#samples-and-test-vectors)): `docs/pvp/schemas/files/` describes a Proof of Authority, a release history and a completeness report, referring to the PVP message schemas; every sample fits them.
+- **Test vectors from published seeds**: the Proof of Authority samples are made with keys derived from published seeds and listed in `test_keys` (each with what it was used as), so another verifier can sign cases of its own. A new sample, `proof-of-authority-two-releases.json`, holds a history of two releases; `authority-vectors.json` now has 40 cases.
+- **Exact definitions in the spec**: the key fingerprint and the passkey fingerprint, and a seal's leaf and node hashes.
+
+### Changed
+
+- When a release has too few valid signatures, the verifier now also says why the first signature it did not count was not counted.
+
 ## [0.6.0] - 2026-11-29
 
 ### Added

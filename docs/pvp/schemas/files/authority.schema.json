@@ -1,0 +1,94 @@
+{
+  "$id": "urn:provenza:pvp:1:files/authority.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One action's receipt with the chain of authority behind it. docs/proof-of-authority.md; spec section 3.4",
+  "properties": {
+    "action_id": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "delegation": {
+      "anyOf": [
+        {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/delegation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "issued_at": {
+      "description": "Unix time, seconds",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mandate": {
+      "anyOf": [
+        {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/mandate"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "org_id": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "pvp": {
+      "const": "pvp/1"
+    },
+    "receipt": {
+      "allOf": [
+        {
+          "$ref": "urn:provenza:pvp:1:receipt.schema.json"
+        },
+        {
+          "properties": {
+            "approval": {
+              "anyOf": [
+                {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/approval"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "audit_proof": {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/audit_proof"
+            }
+          }
+        }
+      ]
+    },
+    "releases": {
+      "description": "every release from the organization's first to the one the action names, oldest first; empty when it names none",
+      "items": {
+        "$ref": "urn:provenza:pvp:1:files/release.schema.json"
+      },
+      "type": "array"
+    },
+    "type": {
+      "const": "authority"
+    },
+    "v": {
+      "const": 1
+    }
+  },
+  "required": [
+    "action_id",
+    "delegation",
+    "issued_at",
+    "org_id",
+    "pvp",
+    "receipt",
+    "releases",
+    "type",
+    "v"
+  ],
+  "title": "Proof of Authority (GET /pvp/authority/{action_id})",
+  "type": "object"
+}
