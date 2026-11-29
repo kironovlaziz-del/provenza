@@ -12,10 +12,12 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 - **JSON Schemas of the verifier's files** ([docs](docs/proof-of-authority.md#samples-and-test-vectors)): `docs/pvp/schemas/files/` describes a Proof of Authority, a release history and a completeness report, referring to the PVP message schemas; every sample fits them.
 - **Test vectors from published seeds**: the Proof of Authority samples are made with keys derived from published seeds and listed in `test_keys` (each with what it was used as), so another verifier can sign cases of its own. A new sample, `proof-of-authority-two-releases.json`, holds a history of two releases; `authority-vectors.json` now has 40 cases.
 - **Exact definitions in the spec**: the key fingerprint and the passkey fingerprint, and a seal's leaf and node hashes.
+- **The SDKs carry the reason code**: Python SDK 0.4.0 (`ProvenzaDenied.reason_code`, `.checked`, `Check.reason_code`), JS SDK 0.2.0 (`reasonCode`, `checked`) and the Go SDK (`DeniedError.ReasonCode`, `.Checked`, `Check.ReasonCode`), so code can match on why a call was refused or held instead of on the text ([reason codes](docs/pvp/reason-codes.md)). The answer of the HTTP tool gateway (`POST /http-tools/call`) to a refused call now carries `reason_code` too.
 
 ### Changed
 
 - When a release has too few valid signatures, the verifier now also says why the first signature it did not count was not counted.
+- The release workflow signs the source archive's SBOM with `actions/attest` instead of the deprecated `actions/attest-sbom`; the attestation is the same kind, checked the same way.
 
 ## [0.6.0] - 2026-11-29
 

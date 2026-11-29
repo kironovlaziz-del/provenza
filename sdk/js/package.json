@@ -1,6 +1,6 @@
 {
   "name": "provenza",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Provenza SDK: governed, signed and auditable actions for AI agents",
   "license": "Apache-2.0",
   "author": "Laziz Kironov",

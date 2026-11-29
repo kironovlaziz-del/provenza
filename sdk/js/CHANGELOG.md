@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 (2026-11-29)
+
+- The server's stable reason code (Provenza 0.6.0,
+  [reason codes](../../docs/pvp/reason-codes.md)): `ProvenzaDenied` and
+  `ProvenzaApprovalRequired` carry `reasonCode` (`argument.max_exceeded`,
+  `tool.not_allowed`, `approval.required`, ...) and `checked`, the argument
+  rules the check checked with the values sent; so does the `Check` from
+  `agent.check()`. Match on the code, not on the text. Both are `null` with a
+  server older than 0.6.0 and for refusals made by the SDK itself.
+
 ## 0.1.0 (2026-11-17)
 
 First release. It has the same behaviour and the same bytes as the Python

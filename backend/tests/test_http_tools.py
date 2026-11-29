@@ -156,12 +156,13 @@ async def test_denied_and_bad_arguments_are_recorded_and_not_sent(client, admin_
     await _tool(client, admin_token, api)
     no_right = await _agent(client, admin_token, tools=())
     out = (await _call(client, no_right)).json()
-    assert out["decision"] == "denied" and out["action_id"]
+    assert out["decision"] == "denied" and out["action_id"] and out["reason_code"] == "tool.not_allowed"
     agent = await _agent(client, admin_token)
     for args in ({"id": "1"}, {"id": "1", "tier": "platinum"}, {"id": "1", "tier": "gold", "admin": True},
                  {"id": "..", "tier": "gold"}, {"id": 1.5, "tier": "gold"}):
         out = (await _call(client, agent, args=args)).json()
         assert out["decision"] == "denied" and "arguments refused" in out["reason"], (args, out)
+        assert out["reason_code"] == "gateway.arguments_invalid"
         assert (await db_session.get(AgentAction, out["action_id"])).executed_by == "http_gateway"
     assert api.calls == []
     r = await _call(client, agent, tool="crm.unknown")

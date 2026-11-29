@@ -114,6 +114,21 @@ func str(m map[string]any, k string) string {
 	return s
 }
 
+// objects reads a list of JSON objects (nil when absent or not one).
+func objects(m map[string]any, k string) []map[string]any {
+	list, ok := m[k].([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, v := range list {
+		if o, ok := v.(map[string]any); ok {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 func optInt(m map[string]any, k string) *int64 {
 	if n, ok := m[k].(json.Number); ok {
 		if v, err := n.Int64(); err == nil {

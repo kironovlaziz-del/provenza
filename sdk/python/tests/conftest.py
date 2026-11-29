@@ -73,8 +73,12 @@ class FakeProvenza:
             if isinstance(decision, list):          # answered in turn, the last one repeats
                 decision = decision.pop(0) if len(decision) > 1 else decision[0]
             self.checks[token] = {**body, "decision": decision}
+            code = {"allowed": "ok", "denied": "argument.max_exceeded"}.get(decision, "approval.required")
+            checked = [{"policy": "limits", "tool": "*", "arg": "amount", "op": "max", "limit": 10,
+                        "effect": "deny", "outcome": "violated", "value": 100}] if decision == "denied" else None
             return self._json(200, {"decision": decision, "reason": f"policy says {decision}", "check_id": token,
-                                    "incident_type": None, "policy_id": None})
+                                    "incident_type": None, "policy_id": None, "reason_code": code,
+                                    "checked": checked})
         if path == "/agents/actions/record":
             if self.record_failures:
                 self.record_failures -= 1

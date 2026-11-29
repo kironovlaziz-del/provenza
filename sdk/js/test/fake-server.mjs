@@ -64,7 +64,11 @@ export class FakeProvenza {
       const token = `chk_${String(++this.n).padStart(40, "0")}`;
       const decision = this.verdicts.get(body.tool_name) ?? "allowed";
       this.checks.set(token, { ...body, decision });
-      return ok(200, { decision, reason: `policy says ${decision}`, check_id: token, incident_type: null, policy_id: null });
+      const reason_code = { allowed: "ok", denied: "argument.max_exceeded" }[decision] ?? "approval.required";
+      const checked = decision === "denied" ? [{ policy: "limits", tool: "*", arg: "amount", op: "max", limit: 10,
+                                                effect: "deny", outcome: "violated", value: 100 }] : null;
+      return ok(200, { decision, reason: `policy says ${decision}`, check_id: token, incident_type: null, policy_id: null,
+                       reason_code, checked });
     }
     if (path === "/agents/42/mandates/current") {
       return ok(200, { mandate: { id: 3, task: "Reconcile the October invoices", tools: null } });
@@ -101,7 +105,8 @@ export class FakeProvenza {
       this.invoked = [...(this.invoked ?? []), body];
       return ok(200, decision === "allowed"
         ? { decision, reason: "", action_id: 9, status: 200, body: { echo: body.input } }
-        : { decision, reason: `policy says ${decision}`, action_id: 10, incident_type: null });
+        : { decision, reason: `policy says ${decision}`, action_id: 10, incident_type: null,
+            reason_code: decision === "denied" ? "gateway.arguments_invalid" : "approval.required" });
     }
     if (path === "/agents/actions/record") {
       if (this.recordFailures > 0) { this.recordFailures--; return ok(503, { detail: "down" }); }

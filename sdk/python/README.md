@@ -31,6 +31,12 @@ In **connected** mode (when `PROVENZA_URL` is set):
    - a denied call raises `ProvenzaDenied` (a `PermissionError`);
    - a call that needs a human decision raises `ProvenzaApprovalRequired`.
 
+   Both carry `reason_code`, the server's stable code for why
+   (`argument.max_exceeded`, `tool.not_allowed`, `approval.required`, ...;
+   [the list](https://github.com/kironovlaziz-del/provenza/blob/main/docs/pvp/reason-codes.md)),
+   and `checked`, the argument rules that applied. Match on the code, not
+   on the text.
+
    In both cases the attempt is recorded. Once a person approves the held
    call, make exactly the same call again: it runs once, within an hour.
 

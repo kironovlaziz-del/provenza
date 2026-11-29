@@ -87,6 +87,9 @@ class TestTools:
             charge(100)
         assert isinstance(exc.value, PermissionError) and exc.value.action_id == 1
         assert ran == [] and server.records[0]["output"] is None
+        # the server's stable code, and the rule that refused, for a gate to match on
+        assert exc.value.reason_code == "argument.max_exceeded"
+        assert exc.value.checked[0]["arg"] == "amount" and exc.value.checked[0]["outcome"] == "violated"
 
     def test_pending_approval_raises_its_own_error(self, agent, server):
         server.verdicts["email.send"] = "pending_approval"
@@ -95,8 +98,9 @@ class TestTools:
         def send(to: str):
             raise AssertionError("must not run")
 
-        with pytest.raises(ProvenzaApprovalRequired):
+        with pytest.raises(ProvenzaApprovalRequired) as exc:
             send("a@b.c")
+        assert exc.value.reason_code == "approval.required" and exc.value.checked is None
 
     def test_a_failing_tool_is_recorded_without_its_message(self, agent, server):
         @agent.tool(name="db.read")
@@ -169,6 +173,12 @@ class TestTools:
         read()
         chains = [c["chain_id"] for c in server.checks.values()]
         assert chains == [9, None]
+
+    def test_a_check_carries_the_reason_code(self, agent, server):
+        assert agent.check("db.read", {"q": 1}).reason_code == "ok"
+        server.verdicts["db.drop"] = "denied"
+        chk = agent.check("db.drop", {"amount": 100})
+        assert not chk.allowed and chk.reason_code == "argument.max_exceeded" and chk.checked[0]["limit"] == 10
 
     def test_task_context(self, agent, server):
         @agent.tool(name="db.read")

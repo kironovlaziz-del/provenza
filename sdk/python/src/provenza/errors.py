@@ -4,7 +4,7 @@
 
 """Exceptions raised by the SDK. Every one derives from ProvenzaError."""
 
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional
 
 
 class ProvenzaError(Exception):
@@ -34,13 +34,21 @@ class ProvenzaRequestError(ProvenzaError):
 class ProvenzaDenied(ProvenzaError, PermissionError):
     """Provenza's verdict refused the call; the tool did not run. The
     attempt is recorded. A PermissionError, so code that already handles
-    permission failures handles this too."""
+    permission failures handles this too.
+
+    `reason_code` is the server's stable code for why (argument.max_exceeded,
+    tool.not_allowed, approval.required, ...; docs/pvp/reason-codes.md) -
+    match on it, not on the text. `checked`: the argument rules the check
+    checked, with the values sent. Both are None from a server older than
+    0.6.0 and for refusals made here (standalone)."""
 
     def __init__(self, tool: str, reason: str, decision: str = "denied", incident_type: Optional[str] = None,
-                 check_id: Optional[str] = None, action_id: Optional[int] = None):
+                 check_id: Optional[str] = None, action_id: Optional[int] = None, *,
+                 reason_code: Optional[str] = None, checked: Optional[List[Dict[str, Any]]] = None):
         super().__init__(f"{tool}: {decision}: {reason}")
         self.tool, self.reason, self.decision = tool, reason, decision
         self.incident_type, self.check_id, self.action_id = incident_type, check_id, action_id
+        self.reason_code, self.checked = reason_code, checked
 
 
 class ProvenzaApprovalRequired(ProvenzaDenied):

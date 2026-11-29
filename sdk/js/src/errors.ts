@@ -39,6 +39,12 @@ export class ProvenzaDenied extends ProvenzaError {
     readonly incidentType: string | null = null,
     readonly checkId: string | null = null,
     readonly actionId: number | null = null,
+    /** The server's stable code for why (argument.max_exceeded, tool.not_allowed, approval.required, ...;
+     *  docs/pvp/reason-codes.md): match on it, not on the text. Null before Provenza 0.6.0 and for
+     *  refusals made by the SDK itself. */
+    readonly reasonCode: string | null = null,
+    /** The argument rules the check checked, with the values sent. */
+    readonly checked: Array<Record<string, unknown>> | null = null,
   ) {
     super(`${tool}: ${decision}: ${reason}`);
   }

@@ -38,6 +38,12 @@ type DeniedError struct {
 	IncidentType string
 	CheckID      string
 	ActionID     *int64
+	// ReasonCode is the server's stable code for why (argument.max_exceeded,
+	// tool.not_allowed, approval.required, ...; docs/pvp/reason-codes.md):
+	// match on it, not on Reason. Empty before Provenza 0.6.0.
+	ReasonCode string
+	// Checked lists the argument rules the check checked, with the values sent.
+	Checked []map[string]any
 }
 
 func (e *DeniedError) Error() string {
