@@ -58,6 +58,18 @@ BPF_LSM_STATES = ("active", "inactive", "prepared", "unavailable")
 # Only these actions produce an incident or a notification: observe mode is a
 # record, not a signal.
 _LOUD = ("alerted", "blocked")
+# a governed process tried to leave its cgroup or to switch the sensor off
+# (sensor/bpf/sensor.bpf.c, the tamper hooks): refused in every mode
+TAMPER_KINDS = ("cgroup_write", "bpffs_write", "bpf", "signal_sensor", "trace_sensor", "kernel_load")
+# the sensor's containment events (POST /containment) -> audit log actions
+CONTAINMENT_ACTIONS = {
+    "frozen": "processes_frozen",
+    "killed": "processes_killed",
+    "thawed": "processes_thawed",
+    "refused": "processes_not_stopped",
+    "failed": "processes_not_stopped",
+}
+CONTAINMENT_INCIDENT = "agent_processes_not_stopped"
 
 
 def new_sensor_key() -> Tuple[str, str, str]:
@@ -184,21 +196,59 @@ async def forced_isolation(db: AsyncSession, org_id: int, workloads) -> dict:
     every one while the organization's AI traffic is stopped (kill switch),
     and those linked to an agent that is not active (stopped, quarantined,
     suspended, retired or gone). workload id -> reason."""
+    return {wid: reason for wid, (reason, _) in (await forced_stops(db, org_id, workloads)).items()}
+
+
+async def forced_stops(db: AsyncSession, org_id: int, workloads) -> dict:
+    """forced_isolation, with what becomes of each workload's processes
+    (the sensor, sensor/internal/daemon/contain.go): workload id ->
+    (reason, "freeze" | "kill").
+
+      kill    a kill switch holds the agent (an agent, team or organization-
+              wide stop, the organization's AI traffic stopped); the agent
+              retired or gone - its processes are killed, and whatever
+              starts there again stays frozen
+      freeze  the agent quarantined (automatic containment may be a false
+              alarm) or suspended by hand - its processes wait, and go on
+              when it is active again
+      None    a workload no agent is linked to: while the organization's AI
+              traffic is stopped its network is cut, its processes - some
+              service an administrator governs - are not touched
+
+    Either way they are thawed when the agent is active again."""
     from app.models.agent import Agent
-    from app.services.kill_switch import traffic_stop
+    from app.services.kill_switch import active_events, covering, traffic_stop
 
     if not workloads:
         return {}
     if await traffic_stop(db, org_id) is not None:
-        return {w.id: "org_traffic_stopped" for w in workloads}
+        return {w.id: ("org_traffic_stopped", "kill" if w.agent_id is not None else None) for w in workloads}
     agent_ids = {w.agent_id for w in workloads if w.agent_id is not None}
     if not agent_ids:
         return {}
-    statuses = dict((await db.execute(
-        select(Agent.id, Agent.status).where(Agent.org_id == org_id, Agent.id.in_(agent_ids))
-    )).all())
-    return {w.id: f"agent_{statuses.get(w.agent_id) or 'missing'}" for w in workloads
-            if w.agent_id is not None and statuses.get(w.agent_id) != "active"}
+    agents = {a.id: a for a in (await db.execute(
+        select(Agent).where(Agent.org_id == org_id, Agent.id.in_(agent_ids))
+    )).scalars()}
+    events = None
+    out = {}
+    for w in workloads:
+        if w.agent_id is None:
+            continue
+        agent = agents.get(w.agent_id)
+        status_ = agent.status if agent is not None else None
+        if status_ == "active":
+            continue
+        if status_ in ("quarantined", "suspended"):
+            if status_ == "suspended":
+                if events is None:
+                    events = await active_events(db, org_id)
+                processes = "kill" if await covering(db, agent, events) is not None else "freeze"
+            else:
+                processes = "freeze"
+        else:  # retired, gone, anything else that is not running
+            processes = "kill"
+        out[w.id] = (f"agent_{status_ or 'missing'}", processes)
+    return out
 
 
 async def _policy_workloads(db: AsyncSession, org_id: int):
@@ -221,10 +271,10 @@ async def policy_version(db: AsyncSession, org_id: int) -> str:
     import json
 
     rev = await revision_for(db, org_id)
-    forced = await forced_isolation(db, org_id, await _policy_workloads(db, org_id))
+    forced = await forced_stops(db, org_id, await _policy_workloads(db, org_id))
     if not forced:
         return str(rev)
-    digest = hashlib.sha256(json.dumps(sorted(forced.items())).encode()).hexdigest()[:12]
+    digest = hashlib.sha256(json.dumps(sorted((k, list(v)) for k, v in forced.items())).encode()).hexdigest()[:12]
     return f"{rev}-{digest}"
 
 
@@ -248,7 +298,7 @@ async def build_policy(db: AsyncSession, org_id: int) -> PolicyOut:
         .order_by(EgressWorkload.id.asc())
     )
     workloads = result.scalars().all()
-    forced = await forced_isolation(db, org_id, workloads)
+    forced = await forced_stops(db, org_id, workloads)
 
     out_workloads: list[PolicyWorkload] = []
     for w in workloads:
@@ -263,7 +313,8 @@ async def build_policy(db: AsyncSession, org_id: int) -> PolicyOut:
             dns=w.dns or "off",
             mode=w.mode or "observe",
             isolated=bool(w.isolated) or w.id in forced,
-            isolated_reason=w.isolated_reason if w.isolated else forced.get(w.id),
+            isolated_reason=w.isolated_reason if w.isolated else (forced[w.id][0] if w.id in forced else None),
+            processes=(forced[w.id][1] if w.id in forced else None) or "run",
         ))
 
     settings = await settings_for(db, org_id)
@@ -549,6 +600,58 @@ def policy_etag(version: str) -> str:
     return f'"{version}"'
 
 
+async def ingest_containment(db: AsyncSession, sensor: EgressSensor, events) -> int:
+    """What a sensor did to workloads' processes (froze, killed, thawed) or
+    could not do (refused, failed): each goes to the organization's signed
+    audit log; a stop that did not happen is also an incident on the agent,
+    so a person knows its processes may still be running. Returns how many
+    were dropped (a workload not of this organization)."""
+    from app.models.agent_action import AgentIncident
+    from app.services.audit_service import AuditService
+
+    if not events:
+        return 0
+    wids = {e.workload_id for e in events}
+    by_id = dict((await db.execute(
+        select(EgressWorkload.id, EgressWorkload.agent_id).where(
+            EgressWorkload.org_id == sensor.org_id, EgressWorkload.id.in_(wids))
+    )).all())
+    dropped = 0
+    now = now_utc()
+    for e in events:
+        if e.workload_id not in by_id:
+            dropped += 1
+            continue
+        agent_id = by_id[e.workload_id]
+        when = event_time(e.ts, now)
+        meta = {
+            "sensor_id": sensor.id,
+            "sensor_name": sensor.name,
+            "hostname": sensor.hostname,
+            "workload_id": e.workload_id,
+            "agent_id": agent_id,
+            "cgroup": e.cgroup,
+            "processes": e.processes,
+            "at": (when or now).isoformat(),
+        }
+        if e.reason:
+            meta["reason"] = e.reason
+        await AuditService(db).log(sensor.org_id, None, "egress_workload", e.workload_id,
+                                   CONTAINMENT_ACTIONS[e.action], meta)
+        if e.action in ("refused", "failed") and agent_id is not None:
+            db.add(AgentIncident(
+                org_id=sensor.org_id,
+                agent_id=agent_id,
+                incident_type=CONTAINMENT_INCIDENT,
+                severity="high",
+                details={**meta, "action": e.action},
+                resolved=False,
+            ))
+    if dropped:
+        logger.warning("egress_sensor %s: dropped %d containment events for unknown workloads", sensor.id, dropped)
+    return dropped
+
+
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -664,11 +767,14 @@ async def ingest_violations(
         if key in seen:
             continue
         seen.add(key)
+        severity = "high" if e.action == "blocked" else "medium"
+        if e.kind in TAMPER_KINDS:
+            severity = "critical"  # it tried to get away from what governs it
         db.add(AgentIncident(
             org_id=sensor.org_id,
             agent_id=agent_id,
             incident_type=INCIDENT_TYPE,
-            severity="high" if e.action == "blocked" else "medium",
+            severity=severity,
             details={
                 "sensor_id": sensor.id,
                 "sensor_name": sensor.name,

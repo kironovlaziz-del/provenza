@@ -31,6 +31,12 @@ var (
 	// creation). Their absence is reported, not fatal.
 	LSMProgs   = []string{"pvz_socket_family"}
 	MkdirProgs = []string{"pvz_cgroup_mkdir", "pvz_cgroup_rmdir"}
+	// Optional, BPF LSM too: a governed process cannot leave its cgroup or
+	// switch the sensor off. Each loads on its own, so a kernel that refuses
+	// one keeps the others.
+	TamperProgs = []string{
+		"pvz_inode_perm", "pvz_bpf", "pvz_task_kill", "pvz_ptrace", "pvz_kernel_read", "pvz_kernel_load",
+	}
 )
 
 const (
@@ -58,6 +64,14 @@ const (
 	KindIngress = 5
 	KindDNS     = 6 // from the DNS proxy, not the kernel
 	KindFamily  = 7
+	// the tamper hooks: a governed process tried to leave its cgroup or to
+	// switch the sensor off
+	KindCgroupWrite = 8
+	KindBPF         = 9
+	KindSignal      = 10
+	KindTrace       = 11
+	KindKernelLoad  = 12
+	KindBPFFSWrite  = 13
 
 	EvViolation = 1
 	EvMkdir     = 2
@@ -124,6 +138,12 @@ const FixedBits = 96
 type Globals struct {
 	Gen   uint32
 	Epoch uint32
+}
+
+// SelfCfg: the sensor's own process, which the tamper hooks never hold.
+type SelfCfg struct {
+	TGID uint32
+	Pad  uint32
 }
 
 type Event struct {

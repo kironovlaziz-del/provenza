@@ -143,6 +143,7 @@ func (d *Daemon) applyPolicy(ctx context.Context, server *config.Policy) error {
 
 	d.dns.reload(ctx, wls)
 	d.names.forget(func(wid uint32) bool { return wls[wid] != nil })
+	d.contain.nudge() // processes to stop or to let go (contain.go)
 	slog.Info("policy applied", "version", p.Version, "workloads", len(p.Workloads))
 	return nil
 }
@@ -163,6 +164,7 @@ func (d *Daemon) resyncCgroups() error {
 
 	keep := map[uint64]bool{}
 	newMap := map[uint64]uint32{}
+	newRel := map[uint64]string{}
 	for _, dir := range dirs {
 		var wid uint32
 		var ok bool
@@ -183,6 +185,7 @@ func (d *Daemon) resyncCgroups() error {
 		}
 		keep[dir.ID] = true
 		newMap[dir.ID] = wid
+		newRel[dir.ID] = dir.Rel
 	}
 	for id := range old {
 		if !keep[id] {
@@ -191,6 +194,7 @@ func (d *Daemon) resyncCgroups() error {
 	}
 	d.mu.Lock()
 	d.cgWid = newMap
+	d.cgRel = newRel
 	d.mu.Unlock()
 	return nil
 }

@@ -89,6 +89,8 @@ func constrain(server *config.Policy, signed map[uint32]config.Workload) (*confi
 		if !w.Isolated {
 			c.IsolatedReason = s.IsolatedReason
 		}
+		// only the server stops processes (an agent stopped, quarantined, ...)
+		c.Processes = w.Processes
 		c.DNS = s.DNS
 		if s.DNS == "any" && w.DNS == "listed" {
 			c.DNS = "listed"

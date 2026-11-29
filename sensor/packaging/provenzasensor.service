@@ -19,7 +19,9 @@ RestartSec=5s
 # so the only workable setting is ProtectControlGroups=false. ProtectSystem
 # and ProtectKernelTunables cover everything else in /sys and /usr; the
 # cgroup tree is the one writable exception, and even then the sensor only
-# creates directories under provenza-run.
+# creates directories under provenza-run and writes cgroup.freeze and
+# cgroup.kill of the cgroups it governs when an agent is stopped
+# (docs/egress-lockdown.md, "Stopping an agent's processes").
 AmbientCapabilities=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN
 LimitMEMLOCK=infinity

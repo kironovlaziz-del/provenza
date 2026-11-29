@@ -30,7 +30,11 @@ func (d *Daemon) warnings() []string {
 	}
 	d.mu.Lock()
 	out = append(out, d.signedNotes...)
+	out = append(out, usersOnlyNotes(d.policy)...)
 	d.mu.Unlock()
+	if d.contain != nil {
+		out = append(out, d.contain.notes()...)
+	}
 	return out
 }
 

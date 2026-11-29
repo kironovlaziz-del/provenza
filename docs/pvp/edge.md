@@ -453,7 +453,9 @@ sensors):
   `not_after`, and lifts itself when the server answers again: the agents then
   still reach only their proxy, which stays stopped until it is lifted. The
   proxy's own cgroup on its host is not isolated - it must reach the server
-  to be lifted. (`sensor/internal/daemon/killswitch.go`)
+  to be lifted. It cuts the network only: the agents' processes are stopped
+  by what the server says (an agent stopped or quarantined), not by an
+  outage. (`sensor/internal/daemon/killswitch.go`, `contain.go`)
 
 ## 7. Recovery after a local kill switch
 

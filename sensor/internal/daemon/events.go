@@ -154,7 +154,12 @@ func (d *Daemon) handleMkdir(raw []byte) {
 			}
 			d.mu.Lock()
 			d.cgWid[m.Cgid] = wid
+			if d.cgRel == nil {
+				d.cgRel = map[uint64]string{}
+			}
+			d.cgRel[m.Cgid] = rel
 			d.mu.Unlock()
+			d.contain.nudge() // a new cgroup of a workload whose processes are stopped
 		}
 	case bpfobj.EvRmdir:
 		if err := d.kernel.DeleteCgroup(m.Cgid); err != nil {
@@ -162,6 +167,7 @@ func (d *Daemon) handleMkdir(raw []byte) {
 		}
 		d.mu.Lock()
 		delete(d.cgWid, m.Cgid)
+		delete(d.cgRel, m.Cgid)
 		delete(d.proxies, m.Cgid)
 		d.mu.Unlock()
 	}
@@ -197,6 +203,18 @@ func kindName(k uint8) string {
 		return "dns"
 	case bpfobj.KindFamily:
 		return "family"
+	case bpfobj.KindCgroupWrite:
+		return "cgroup_write"
+	case bpfobj.KindBPF:
+		return "bpf"
+	case bpfobj.KindSignal:
+		return "signal_sensor"
+	case bpfobj.KindTrace:
+		return "trace_sensor"
+	case bpfobj.KindKernelLoad:
+		return "kernel_load"
+	case bpfobj.KindBPFFSWrite:
+		return "bpffs_write"
 	}
 	return "unknown"
 }

@@ -103,6 +103,14 @@ func TestTheServerCannotLoosenASignedWorkload(t *testing.T) {
 	if !eff.Workloads[0].Isolated || eff.Workloads[0].Mode != "enforce" {
 		t.Fatalf("%+v", eff.Workloads[0])
 	}
+
+	// stopping the processes is the server's to say, for a signed workload too
+	server.Workloads[0].Processes = config.ProcessesKill
+	signed[1] = func() config.Workload { s := signed[1]; s.Processes = config.ProcessesRun; return s }()
+	eff, _ = constrain(server, signed)
+	if eff.Workloads[0].Processes != config.ProcessesKill {
+		t.Fatalf("processes %q", eff.Workloads[0].Processes)
+	}
 }
 
 func TestSignedPatternsComeFirst(t *testing.T) {

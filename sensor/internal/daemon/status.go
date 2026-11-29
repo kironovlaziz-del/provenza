@@ -91,6 +91,10 @@ type WorkloadStatus struct {
 	IsolatedReason string   `json:"isolated_reason,omitempty"`
 	CgroupCount    int      `json:"cgroup_count"`
 	CgroupPatterns []string `json:"cgroup_patterns,omitempty"`
+	// what the policy says of its processes (freeze, kill), and what this
+	// sensor holds stopped now (frozen, killed) - contain.go
+	Processes string `json:"processes,omitempty"`
+	Stopped   string `json:"stopped,omitempty"`
 }
 
 type CgroupsSection struct {
@@ -212,8 +216,11 @@ func (d *Daemon) snapshot() Status {
 			t := lastPolicyAt
 			ps.RefreshedAt = &t
 		}
+		stopped := d.contain.stopped()
 		for _, w := range policy.Workloads {
 			ws := WorkloadStatus{
+				Processes:      w.Processes,
+				Stopped:        stopped[w.ID],
 				ID:             w.ID,
 				Name:           w.Name,
 				Mode:           w.Mode,

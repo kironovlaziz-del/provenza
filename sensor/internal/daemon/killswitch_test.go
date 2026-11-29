@@ -39,13 +39,18 @@ func TestKillReason(t *testing.T) {
 }
 
 func TestTheKillSwitchIsolatesEveryWorkload(t *testing.T) {
-	p := &config.Policy{Schema: 1, Workloads: []config.Workload{{ID: 1, Mode: "observe"}, {ID: 2, Mode: "enforce"}}}
+	p := &config.Policy{Schema: 1, Workloads: []config.Workload{{ID: 1, Mode: "observe"},
+		{ID: 2, Mode: "enforce", Processes: config.ProcessesFreeze}}}
 	d := &Daemon{signed: &signedPolicy{pin: "tofu"}, ks: &sensorKill{reason: "no contact"}}
 	eff, notes := d.effectivePolicy(p)
 	for _, w := range eff.Workloads {
 		if !w.Isolated || !strings.Contains(*w.IsolatedReason, "kill switch") {
 			t.Fatalf("%+v", w)
 		}
+	}
+	// the network only: processes stay as the server last said
+	if eff.Workloads[0].Processes != "" || eff.Workloads[1].Processes != config.ProcessesFreeze {
+		t.Fatalf("processes %q %q", eff.Workloads[0].Processes, eff.Workloads[1].Processes)
 	}
 	if p.Workloads[0].Isolated || len(notes) != 2 {
 		t.Fatalf("the server's policy was changed, or notes %q", notes)

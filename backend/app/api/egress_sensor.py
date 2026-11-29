@@ -14,11 +14,14 @@ Two routers, one prefix (/api/v1/egress-sensor):
                    calls the sensor makes: fetch the config, post a
                    heartbeat, post a batch of violations.
 
-The sensor side is deliberately narrow: /config, /heartbeat, /violations.
+The sensor side is deliberately narrow: /config, /heartbeat, /violations,
+/activity, /containment, the commands' ack and the signed releases.
 Anything else the sensor might need is added there, not on the admin
 router, so an admin key cannot accidentally be used from a host.
 """
 
+import asyncio
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -62,6 +65,7 @@ from app.schemas.egress_sensor import (
     WorkloadUpdate,
     ActivityBatch,
     ActivityOut,
+    ContainmentBatch,
     EventOut,
     EventList,)
 from app.services import egress_sensor as svc
@@ -879,25 +883,46 @@ async def get_current_sensor(
     return sensor
 
 
+# A long poll (GET /config?wait=N) looks for a change this often.
+LONG_POLL_STEP = 1.0
+LONG_POLL_HEADER = "X-Provenza-Long-Poll"
+
+
 @sensor_router.get(
     "/config",
-    summary="Fetch the policy (ETag aware: 304 means nothing changed)",
+    summary="Fetch the policy (ETag aware: 304 means nothing changed; ?wait=N holds it until a change)",
 )
 async def get_config(
     request: Request,
+    wait: int = Query(0, ge=0, le=25),
     db: AsyncSession = Depends(get_db),
     sensor: EgressSensor = Depends(get_current_sensor),
 ):
+    """With If-None-Match and wait, the answer waits (up to wait seconds)
+    for the policy to change - a kill switch, a quarantine, an agent
+    stopped - so a sensor learns of it within about a second, not at its
+    next poll. The X-Provenza-Long-Poll header tells the sensor the request
+    was held, so it may ask again at once. No database connection is held
+    while waiting."""
     etag = (request.headers.get("if-none-match") or "").strip().strip('"')
+    held = {LONG_POLL_HEADER: "1"} if wait and etag else {}
 
     # Cheap path: answer from the revision alone when nothing has changed.
     current = await svc.policy_version(db, sensor.org_id)
+    if etag and etag == current and wait:
+        deadline = time.monotonic() + wait
+        while etag == current and time.monotonic() < deadline:
+            await db.commit()  # ends the (read-only) transaction: the connection goes back to the pool
+            await asyncio.sleep(LONG_POLL_STEP)
+            if await request.is_disconnected():
+                break
+            current = await svc.policy_version(db, sensor.org_id)
     if etag and etag == current:
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED)
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=held)
 
     pol = await svc.build_policy(db, sensor.org_id)
     body = pol.model_dump(by_alias=True, exclude_none=True)
-    return JSONResponse(body, headers={"ETag": svc.policy_etag(pol.version)})
+    return JSONResponse(body, headers={"ETag": svc.policy_etag(pol.version), **held})
 
 
 @sensor_router.post(
@@ -1020,6 +1045,23 @@ async def post_violations(
     them. Incidents and notifications are created for alerted/blocked events
     on agent-linked workloads only."""
     dropped = await svc.ingest_violations(db, sensor, data.events)
+    await db.commit()
+    return {"accepted": len(data.events) - dropped, "dropped": dropped}
+
+
+@sensor_router.post(
+    "/containment",
+    status_code=status.HTTP_200_OK,
+    summary="What the sensor did to workloads' processes (up to 500 per call)",
+)
+async def post_containment(
+    data: ContainmentBatch,
+    db: AsyncSession = Depends(get_db),
+    sensor: EgressSensor = Depends(get_current_sensor),
+):
+    """Each freeze, kill, thaw - and each stop the sensor would not or could
+    not carry out - goes to the organization's signed audit log."""
+    dropped = await svc.ingest_containment(db, sensor, data.events)
     await db.commit()
     return {"accepted": len(data.events) - dropped, "dropped": dropped}
 

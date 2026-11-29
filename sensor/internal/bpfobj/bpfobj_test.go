@@ -23,6 +23,7 @@ func TestLayouts(t *testing.T) {
 		"globals":     unsafe.Sizeof(Globals{}),
 		"event":       unsafe.Sizeof(Event{}),
 		"mkdir_event": unsafe.Sizeof(MkdirEvent{}),
+		"self_cfg":    unsafe.Sizeof(SelfCfg{}),
 	}
 	for name, size := range cases {
 		var s *btf.Struct
@@ -37,7 +38,7 @@ func TestLayouts(t *testing.T) {
 			t.Errorf("%s: C %d bytes, Go %d", name, s.Size, size)
 		}
 	}
-	for _, p := range append(append(append([]string{}, CoreProgs...), LSMProgs...), MkdirProgs...) {
+	for _, p := range append(append(append(append([]string{}, CoreProgs...), LSMProgs...), MkdirProgs...), TamperProgs...) {
 		if spec.Programs[p] == nil {
 			t.Errorf("program %s missing", p)
 		}

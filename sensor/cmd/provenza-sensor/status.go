@@ -174,6 +174,8 @@ type WorkloadStatus struct {
 	IsolatedReason string   `json:"isolated_reason,omitempty"`
 	CgroupCount    int      `json:"cgroup_count"`
 	CgroupPatterns []string `json:"cgroup_patterns,omitempty"`
+	Processes      string   `json:"processes,omitempty"`
+	Stopped        string   `json:"stopped,omitempty"`
 }
 
 type CgroupsSection struct {
@@ -318,6 +320,12 @@ func printReport(w *os.File, st *Status) {
 				}
 				if wl.Isolated {
 					flags = append(flags, "isolated="+wl.IsolatedReason)
+				}
+				if wl.Processes != "" && wl.Processes != "run" {
+					flags = append(flags, "processes="+wl.Processes)
+				}
+				if wl.Stopped != "" {
+					flags = append(flags, "stopped="+wl.Stopped)
 				}
 				fmt.Fprintf(w, "    #%d  %s  [%s]\n", wl.ID, wl.Name, strings.Join(flags, " "))
 				for _, p := range wl.CgroupPatterns {

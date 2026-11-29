@@ -25,7 +25,8 @@ func TestVerifierAcceptsPrograms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	groups := map[string][]string{"core": bpfobj.CoreProgs, "lsm": bpfobj.LSMProgs, "mkdir": bpfobj.MkdirProgs}
+	groups := map[string][]string{"core": bpfobj.CoreProgs, "lsm": bpfobj.LSMProgs, "mkdir": bpfobj.MkdirProgs,
+		"tamper": bpfobj.TamperProgs}
 	for group, names := range groups {
 		s := spec.Copy()
 		for name := range s.Programs {
