@@ -44,6 +44,9 @@ When the agent reaches the limit, it is quarantined at once, whatever the
 behaviour monitor's mode:
 
 - its status becomes `quarantined` and every later call is refused, on every gateway and SDK;
+- on a host with the egress sensor, its network is cut and its processes are
+  frozen where they are - not killed, so a release lets them go on
+  ([Stopping an agent's processes](egress-lockdown.md#stopping-an-agents-processes));
 - the delegation chains it started are tripped, so the agents it delegated to stop too;
 - the calls it left waiting for a person are closed (denied, the approval
   recorded as `expired`); an approval already given and not used yet is not

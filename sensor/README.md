@@ -15,6 +15,18 @@ beyond the kernel.
   every socket operation, whether the workload is allowed to reach the
   destination. Optional: a BPF LSM program for non-IP socket families and
   cgroup tracepoints for cgroups created after the sensor started.
+- **No way out of the cgroup.** With BPF LSM, a governed process - in any
+  mode, root too - cannot write to cgroupfs or bpffs (move itself elsewhere,
+  `clone3` into another cgroup, remove the pinned hooks), call `bpf()`,
+  signal or trace the sensor, or load a kernel module or a kexec image.
+  Each attempt is refused and reported ([docs](../docs/egress-lockdown.md#an-agent-cannot-leave-its-cgroup)).
+- **Stopping an agent's processes.** When the policy says so (an agent
+  quarantined or suspended: freeze; stopped by a kill switch, retired, or
+  the organization's AI traffic stopped: freeze, then kill), the sensor
+  writes `cgroup.freeze` / `cgroup.kill` of the agent's own cgroups, never a
+  slice, the host's init, the sensor itself or a reserved service, and thaws
+  them when the agent is active again
+  ([docs](../docs/egress-lockdown.md#stopping-an-agents-processes)).
 - **DNS mediation.** For workloads with `dns: listed`, the sensor runs a
   per-workload DNS listener on `127.0.0.1:<port>`, filters queries against
   the workload's allow list, forwards the rest to the host's resolvers,
@@ -160,9 +172,15 @@ All fields have sensible defaults. `PROVENZA_URL` and
 
 ## How it talks to Provenza
 
-- `GET /api/v1/egress-sensor/config` with `If-None-Match: "<version>"`.
-  `304 Not Modified` means the current policy is still in force. The
-  sensor polls at `refresh_seconds` from the policy it is enforcing.
+- `GET /api/v1/egress-sensor/config?wait=15` with `If-None-Match:
+  "<version>"`. `304 Not Modified` means the current policy is still in
+  force. Provenza holds the request until the policy changes (a long poll:
+  `X-Provenza-Long-Poll: 1` in the answer), so a kill switch reaches the
+  sensor within about a second; a server that does not hold it is polled
+  every `refresh_seconds`.
+- `POST /api/v1/egress-sensor/containment`: what the sensor did to
+  workloads' processes (frozen, killed, thawed) or could not do (refused,
+  failed); Provenza records each in the audit log.
 - `POST /api/v1/egress-sensor/heartbeat` with `Heartbeat`, every
   `heartbeat_seconds` (10-120 s). Includes the hooks that are actually
   attached, warnings (e.g. missing LSM), and the count of dropped events;
@@ -239,7 +257,8 @@ workload when it has not reached Provenza for the release's
 `state_dir/contact.json` across restarts) or when the release is past its
 `not_after`; it lifts itself when Provenza answers again. The egress proxy's
 own cgroup is not isolated: the proxy stops itself and is lifted by the
-administrators.
+administrators. It cuts the network only: processes are stopped by what
+Provenza says, not by an outage.
 
 What was not applied is a warning on the sensor's page. A workload the
 release does not name (added since) is applied as the server sends it. A

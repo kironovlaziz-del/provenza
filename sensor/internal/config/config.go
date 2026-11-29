@@ -203,6 +203,12 @@ type Workload struct {
 	Mode           string   `json:"mode"` // observe | alert | enforce
 	Isolated       bool     `json:"isolated"`
 	IsolatedReason *string  `json:"isolated_reason"`
+	// What becomes of the workload's processes (internal/daemon/contain.go):
+	// "" or "run"; "freeze" - they stop where they are and wait; "kill" -
+	// frozen, then killed, and what starts there later stays frozen. Only
+	// the server sends it (an agent stopped, quarantined or retired, or the
+	// organization's AI traffic stopped): stopping is never looser.
+	Processes string `json:"processes,omitempty"`
 
 	// Set by the sensor for a workload the verified signed release names
 	// (internal/daemon/signedwl.go): its own patterns and users take
@@ -222,6 +228,13 @@ type Allow struct {
 }
 
 const SchemaVersion = 1
+
+// Workload.Processes
+const (
+	ProcessesRun    = "run"
+	ProcessesFreeze = "freeze"
+	ProcessesKill   = "kill"
+)
 
 // ReservedWorkloads: workload ids from here up are the sensor's own (the
 // egress proxy's, internal/daemon/proxyrun.go).
@@ -249,6 +262,11 @@ func (p *Policy) Check() error {
 		case "off", "listed", "any":
 		default:
 			return fmt.Errorf("workload %d: unknown dns %q", w.ID, w.DNS)
+		}
+		switch w.Processes {
+		case "", ProcessesRun, ProcessesFreeze, ProcessesKill:
+		default:
+			return fmt.Errorf("workload %d: unknown processes %q", w.ID, w.Processes)
 		}
 	}
 	return nil

@@ -11,7 +11,10 @@ stop exactly.
 | `org_traffic` | every agent, **and** every call through the LLM gateway | as `all_agents`; gateway calls answer `503 kill_switch` |
 
 Agents are stopped by suspending them, so every place an agent acts refuses
-it already: agent keys, the policy engine, the gateways and delegation.
+it already: agent keys, the policy engine, the gateways and delegation. On a
+host with the egress sensor, the stopped agents' network is cut and their
+processes are frozen and killed within about a second, and thawed when the
+stop is lifted ([Stopping an agent's processes](egress-lockdown.md#stopping-an-agents-processes)).
 Agents already suspended or quarantined ([automatic containment](containment.md))
 are left out - they were not stopped by this decision. With *End their delegation chains* (default) the active
 and tripped chains the stopped agents root are terminated.

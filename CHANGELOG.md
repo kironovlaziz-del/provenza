@@ -6,6 +6,15 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **An agent's processes stop with it** ([docs](docs/egress-lockdown.md#stopping-an-agents-processes)): on a host with the egress sensor, cutting the network no longer leaves a program at work. A quarantined or hand-suspended agent's processes are frozen where they are (`cgroup.freeze`) and go on when it is active again; an agent stopped by a kill switch (the organization's AI traffic stop included) or retired is frozen and then killed (`cgroup.kill`), and stays frozen, so a service manager that restarts it starts it frozen. Only the agent's own cgroups are touched - never a slice, the host's init, the sensor itself, people's sessions, Provenza's or the host's core services - and the sensor thaws only what it froze. Every freeze, kill and thaw is in the audit log (`processes_frozen`, `processes_killed`, `processes_thawed`); a stop that did not happen is `processes_not_stopped` and an `agent_processes_not_stopped` incident. The local kill switch (Provenza unreachable) still cuts the network only.
+- **A governed process cannot leave its cgroup** ([docs](docs/egress-lockdown.md#an-agent-cannot-leave-its-cgroup)): where BPF LSM is active, a process the sensor governs - in every mode, root too - is refused any write to cgroupfs or bpffs (moving itself elsewhere, `clone3` into another cgroup, removing the pinned hooks), the `bpf()` system call, signals and `ptrace` aimed at the sensor, and loading a kernel module or a kexec image. Each attempt is a blocked sensor event and a critical incident on the agent.
+
+### Changed
+
+- **A stop reaches the sensors within about a second**: a sensor holds its policy request open (`GET /egress-sensor/config?wait=15`) and Provenza answers as soon as the policy changes - a kill switch, a quarantine, an enforced allow list - instead of at the sensor's next poll (`refresh_seconds`). An older server is polled as before.
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

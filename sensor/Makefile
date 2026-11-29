@@ -36,6 +36,7 @@ test: vet
 
 test-kernel:
 	PROVENZA_SENSOR_KERNEL_TESTS=1 go test -count=1 -v ./internal/kerneltest/
+	PROVENZA_SENSOR_KERNEL_TESTS=1 go test -count=1 -v -run TestFreezeAndKillRealProcesses ./internal/daemon/
 
 install: build
 	install -m 0755 provenza-sensor $(DESTDIR)$(PREFIX)/bin/provenza-sensor

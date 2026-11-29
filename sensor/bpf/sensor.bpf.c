@@ -22,6 +22,13 @@
 //                                   outsider to pull data out)
 //   lsm/socket_create               (when BPF LSM is active) no socket
 //                                   families but unix, IP and netlink
+//   lsm/inode_permission, bpf,      (when BPF LSM is active) a governed process
+//   task_kill, ptrace_access_check, cannot leave its cgroup or switch the sensor
+//   kernel_read_file,               off: no writes to cgroupfs or bpffs (moving
+//   kernel_load_data                itself or a child elsewhere, clone3 into
+//                                   another cgroup, removing the pinned hooks),
+//                                   no bpf(), no signals or ptrace aimed at the
+//                                   sensor, no kernel modules or kexec images
 //   raw_tracepoint/cgroup_mkdir     a new cgroup whose path a workload names
 //                                   literally is governed before anything in
 //                                   it runs; the daemon is told of all of them
@@ -51,6 +58,36 @@ enum { DNS_OFF = 0, DNS_LISTED = 1, DNS_ANY = 2 };
 enum { CG_GOVERNED = 1, CG_EXEMPT = 2, CG_PENDING = 3 };
 enum { ACT_OBSERVED = 1, ACT_ALERTED = 2, ACT_BLOCKED = 3, ACT_ALLOWED = 4 };
 enum { KIND_CONNECT = 1, KIND_SEND = 2, KIND_SOCKET = 3, KIND_PACKET = 4, KIND_INGRESS = 5, KIND_FAMILY = 7 };
+/* attempts to leave the cgroup or to switch the sensor off (the tamper hooks) */
+enum {
+	KIND_CGROUP_WRITE = 8,  /* a write to cgroupfs: cgroup.procs, clone3 into a cgroup, mkdir, ... */
+	KIND_BPF          = 9,  /* the bpf() system call */
+	KIND_SIGNAL       = 10, /* a signal to the sensor */
+	KIND_TRACE        = 11, /* ptrace or /proc access to the sensor */
+	KIND_KERNEL_LOAD  = 12, /* a kernel module, a kexec image or an IMA policy */
+	KIND_BPFFS_WRITE  = 13, /* a write to bpffs: the sensor's pinned hooks */
+};
+
+#define MAY_WRITE 0x2
+#define MAY_APPEND 0x8
+#define CGROUP_SUPER_MAGIC 0x27e0eb
+#define CGROUP2_SUPER_MAGIC 0x63677270
+#define BPF_FS_MAGIC 0xcafe4a11
+/* What a process may not load into the kernel, by the running kernel's own
+ * numbers (CO-RE: relocated against its BTF when the program is loaded). */
+enum kernel_read_file_id {
+	READING_MODULE = 2,
+	READING_KEXEC_IMAGE = 3,
+	READING_KEXEC_INITRAMFS = 4,
+	READING_POLICY = 5,
+};
+enum kernel_load_data_id {
+	LOADING_MODULE = 2,
+	LOADING_KEXEC_IMAGE = 3,
+	LOADING_KEXEC_INITRAMFS = 4,
+	LOADING_POLICY = 5,
+};
+#define ENUM_VALUE(type, name) __builtin_preserve_enum_value(*(typeof(enum type) *)name, 1)
 enum { EV_VIOLATION = 1, EV_MKDIR = 2, EV_RMDIR = 3, EV_ALLOWED = 4 };
 enum { DIR_EGRESS = 0, DIR_INGRESS = 1 };
 enum { CLS_NONE = 0, CLS_GOVERNED = 1, CLS_HOLD = 2 };
@@ -197,6 +234,12 @@ struct cls {
 	__u64 cgid;
 };
 
+/* the sensor's own process: never held by the tamper hooks */
+struct self_cfg {
+	__u32 tgid;
+	__u32 pad;
+};
+
 /* keeps the event layouts in the object's BTF, for the daemon's layout test */
 const struct event *unused_event __attribute__((unused));
 const struct mkdir_event *unused_mkdir_event __attribute__((unused));
@@ -305,6 +348,13 @@ struct {
     __type(value, __u64);
     __uint(max_entries, 1);
 } sample_tick SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__type(key, __u32);
+	__type(value, struct self_cfg);
+	__uint(max_entries, 1);
+} sensor_self SEC(".maps");
 
 /* --------------------------------------------------------------- helpers */
 
@@ -983,6 +1033,128 @@ int pvz_socket_family(__u64 *ctx)
 	__u8 act = action_for(w);
 	emit(&c, act, KIND_FAMILY, (__u8)family, (__u8)family, (__u16)ctx[1], 0, w->isolated, 0, 1);
 	return act == ACT_BLOCKED ? -EPERM : 0;
+}
+
+/* ------------------------------------------------------------ tamper hooks
+ *
+ * A governed process - in any mode, and whatever user it runs as - may not
+ * leave its cgroup nor switch off what governs it. Observe mode observes
+ * what an agent does, not attempts to blind the sensor: these are refused
+ * everywhere. Nothing changes for processes that are not governed, nor for
+ * the sensor itself. */
+
+struct super_block {
+	unsigned long s_magic;
+} __attribute__((preserve_access_index));
+
+struct inode {
+	struct super_block *i_sb;
+} __attribute__((preserve_access_index));
+
+struct task_struct {
+	int tgid;
+} __attribute__((preserve_access_index));
+
+static __always_inline __u32 sensor_tgid(void)
+{
+	__u32 zero = 0;
+	struct self_cfg *s = bpf_map_lookup_elem(&sensor_self, &zero);
+	return s ? s->tgid : 0;
+}
+
+/* -EPERM for a governed caller, with an event; 0 for everyone else. A new
+ * cgroup the daemon has not matched yet (CLS_HOLD, at most PENDING_NS) is
+ * not held here: it may not be a workload's at all - a container runtime
+ * setting up a new container - and a workload's literal paths are governed
+ * at creation already (raw_tracepoint/cgroup_mkdir). */
+static __always_inline int refuse_governed(__u8 kind)
+{
+	__u32 self = sensor_tgid();
+	if (self && (__u32)(bpf_get_current_pid_tgid() >> 32) == self)
+		return 0;
+	struct cls c = {};
+	if (classify_task(&c) != CLS_GOVERNED)
+		return 0;
+	stat_inc(STAT_DENIED);
+	emit(&c, ACT_BLOCKED, kind, 0, 0, 0, 0, 0, 0, 1);
+	return -EPERM;
+}
+
+/* the target of a signal or a trace is the sensor */
+static __always_inline int is_sensor(struct task_struct *t)
+{
+	int tgid = 0;
+	__u32 self = sensor_tgid();
+	if (!self || !t || bpf_probe_read_kernel(&tgid, sizeof(tgid), &t->tgid))
+		return 0;
+	return (__u32)tgid == self;
+}
+
+SEC("lsm/inode_permission")
+int pvz_inode_perm(__u64 *ctx)
+{
+	int mask = (int)ctx[1];
+	if (!(mask & (MAY_WRITE | MAY_APPEND)))
+		return 0; /* every path lookup passes here: reads leave at once */
+	struct inode *inode = (struct inode *)ctx[0];
+	struct super_block *sb = 0;
+	unsigned long magic = 0;
+	if (!inode || bpf_probe_read_kernel(&sb, sizeof(sb), &inode->i_sb) || !sb)
+		return 0;
+	if (bpf_probe_read_kernel(&magic, sizeof(magic), &sb->s_magic))
+		return 0;
+	if (magic == CGROUP2_SUPER_MAGIC || magic == CGROUP_SUPER_MAGIC)
+		return refuse_governed(KIND_CGROUP_WRITE);
+	if (magic == BPF_FS_MAGIC)
+		return refuse_governed(KIND_BPFFS_WRITE);
+	return 0;
+}
+
+SEC("lsm/bpf")
+int pvz_bpf(__u64 *ctx)
+{
+	return refuse_governed(KIND_BPF);
+}
+
+SEC("lsm/task_kill")
+int pvz_task_kill(__u64 *ctx)
+{
+	int sig = (int)ctx[2];
+	if (!sig || !is_sensor((struct task_struct *)ctx[0]))
+		return 0; /* signal 0 only asks whether the process exists */
+	return refuse_governed(KIND_SIGNAL);
+}
+
+SEC("lsm/ptrace_access_check")
+int pvz_ptrace(__u64 *ctx)
+{
+	if (!is_sensor((struct task_struct *)ctx[0]))
+		return 0;
+	return refuse_governed(KIND_TRACE);
+}
+
+SEC("lsm/kernel_read_file")
+int pvz_kernel_read(__u64 *ctx)
+{
+	int id = (int)ctx[1];
+	if (id != ENUM_VALUE(kernel_read_file_id, READING_MODULE) &&
+	    id != ENUM_VALUE(kernel_read_file_id, READING_KEXEC_IMAGE) &&
+	    id != ENUM_VALUE(kernel_read_file_id, READING_KEXEC_INITRAMFS) &&
+	    id != ENUM_VALUE(kernel_read_file_id, READING_POLICY))
+		return 0; /* firmware, certificates: the kernel's own business */
+	return refuse_governed(KIND_KERNEL_LOAD);
+}
+
+SEC("lsm/kernel_load_data")
+int pvz_kernel_load(__u64 *ctx)
+{
+	int id = (int)ctx[0];
+	if (id != ENUM_VALUE(kernel_load_data_id, LOADING_MODULE) &&
+	    id != ENUM_VALUE(kernel_load_data_id, LOADING_KEXEC_IMAGE) &&
+	    id != ENUM_VALUE(kernel_load_data_id, LOADING_KEXEC_INITRAMFS) &&
+	    id != ENUM_VALUE(kernel_load_data_id, LOADING_POLICY))
+		return 0;
+	return refuse_governed(KIND_KERNEL_LOAD);
 }
 
 /* ------------------------------------------------------------ new cgroups */

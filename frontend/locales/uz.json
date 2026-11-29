@@ -1810,7 +1810,8 @@
       "cascade_breaker_tripped": "Avtomatik to'xtatgich ishga tushdi",
       "ai_provider_not_self_hosted": "Bulutli AI xizmati (faqat o'z serverlarimiz)",
       "attestation_workload_changed": "Agent kaliti boshqa ish yuklamasi tomonidan ishlatilgan",
-      "egress_unconfined": "Agent xosti egress proksi bilan cheklanmagan"
+      "egress_unconfined": "Agent xosti egress proksi bilan cheklanmagan",
+      "agent_processes_not_stopped": "Agent jarayonlari to'xtatilmadi (sensor)"
     },
     "bundle": "Tergov fayli",
     "bundle_hint": "Shu hodisa atrofidagi agent harakatlari (ularning hammasi ekani isbotlangan), agentning o'zi imzolagan so'rovlari, audit yozuvlari va odamlar imzolagan narsalar bitta faylda - tools/provenza_audit.py incident bilan oflayn tekshiriladi.",

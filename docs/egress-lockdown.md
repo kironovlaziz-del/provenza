@@ -158,7 +158,7 @@ bare address of what it reached without asking the sensor's DNS.
 When the list looks right, **Allow the checked and enforce** makes it the
 agent's allow list and switches the workload to **enforce**: from then on
 the kernel refuses everything else, on every host that runs the agent under
-the sensor, within a minute. Names in the list resolve through the sensor,
+the sensor, within seconds. Names in the list resolve through the sensor,
 and no other name does (`dns: listed`). The workload stays editable on the
 Runtime page like any other.
 
@@ -173,3 +173,84 @@ An agent that runs where there is no sensor - a developer's laptop with
 Claude Code or Cursor, say - is not contained by this: only its calls
 through Provenza (MCP tools, the LLM gateway) are governed. Its page says
 so.
+
+## Stopping an agent's processes
+
+Cutting the network does not stop a program that is already at work on the
+host: a `rm -rf` started a moment before the kill switch finishes. So when an
+agent stops, the sensor stops its processes too - in the cgroups its workload
+governs (the service or container it is attached to, or what
+`provenza-sensor run` started):
+
+| The agent | Its processes |
+|---|---|
+| **quarantined** ([automatic containment](containment.md)), or suspended by hand | **frozen** (`cgroup.freeze`): every process stops where it is and waits. A quarantine may be a false alarm, and nothing is lost. |
+| stopped by a [kill switch](kill-switch.md) (the agent, its team, every agent), or retired | **frozen, then killed** (`cgroup.kill`). The cgroup stays frozen: a service manager that starts the agent again (`Restart=always`, a container's restart policy) starts it frozen. |
+| every agent while the organization's AI traffic is stopped (`org_traffic`) | frozen, then killed (a workload no agent is linked to - a service you govern yourself - loses its network only) |
+| **active** again (the stop lifted, the quarantine released) | thawed: it goes on, or the service manager starts it afresh |
+
+The network is cut at the same moment, as before. The sensors hear of it
+within about a second: a sensor holds its policy request open, and Provenza
+answers it as soon as the policy changes (`GET /egress-sensor/config?wait=15`,
+a long poll), instead of at the sensor's next poll.
+
+The sensor stops only the agent's own cgroups, and refuses - whatever a
+policy says - a slice (it holds other services), the cgroup root, the host's
+init, a cgroup that holds the sensor itself, people's login sessions,
+Provenza's own services and containers and the host's core services (the
+same list as above). It thaws only what it froze itself, and remembers it
+across a restart (`contain.json` in its state directory), so a restart
+neither thaws an agent nor kills it twice.
+
+Every freeze, kill and thaw is in the organization's audit log (entity
+`egress_workload`; actions `processes_frozen`, `processes_killed`,
+`processes_thawed`, with the host, the cgroup and how many processes). A
+stop the sensor would not or could not carry out - a reserved cgroup, a
+kernel without `cgroup.kill` (Linux 5.14 or later; the processes then stay
+frozen) - is `processes_not_stopped` there and a high
+`agent_processes_not_stopped` incident on the agent, and the sensor's
+heartbeat says it on the Runtime page. `provenza-sensor status` shows each
+workload's `processes=` and `stopped=`.
+
+What this does not stop:
+
+- what the agent asked another program to do: a `DROP DATABASE` run by
+  Postgres, a job queued in a service of its own. Stopping those is the work
+  of the checks before the call - argument rules, approvals, the network;
+- a workload governed by user (`run_as_users`) rather than by cgroup: its
+  processes have no cgroup of their own to stop. Only its network is cut, and
+  the heartbeat says so. Run such an agent as a service, a container or with
+  `provenza-sensor run`;
+- the local kill switch (Provenza unreachable for too long,
+  [PVP edge, section 6](pvp/edge.md#6-when-the-server-is-unreachable)) cuts
+  the network only: an outage of the server is no reason to throw away the
+  agents' work. What Provenza last said about processes stays as it was.
+
+## An agent cannot leave its cgroup
+
+A process governed by the sensor - in every mode, and whatever user it runs
+as, root too - cannot get away from what governs it. Where the kernel runs
+BPF LSM ([Prepare BPF LSM](sensor-commands.md#prepare-bpf-lsm)), the kernel
+refuses it:
+
+| It tries | Refused (`EPERM`) | Event `kind` |
+|---|---|---|
+| to move itself or a child to another cgroup (`cgroup.procs`, `clone3` into a cgroup), make one, or thaw itself | any write to cgroupfs | `cgroup_write` |
+| to remove the sensor's pinned hooks | any write to bpffs | `bpffs_write` |
+| to detach or rewrite the sensor's programs and maps | the `bpf()` system call | `bpf` |
+| to stop or trace the sensor | signals, `ptrace` and `/proc` access aimed at the sensor's process | `signal_sensor`, `trace_sensor` |
+| to load a kernel module, a kexec image or an IMA policy | the kernel refuses the load | `kernel_load` |
+
+Observe mode observes what the agent does; an attempt to switch the sensor
+off is refused there too. Each attempt is a `blocked` sensor event and a
+**critical** incident on the agent. The heartbeat's hooks list shows them
+(`lsm_inode_permission`, `lsm_bpf`, `lsm_task_kill`,
+`lsm_ptrace_access_check`, `lsm_kernel_read_file`, `lsm_kernel_load_data`);
+a kernel without BPF LSM has none of them, and the Runtime page says so.
+
+These close the kernel's own ways out. An agent that runs as root can still
+ask the host's other services to run something for it - systemd over D-Bus
+(`systemd-run`), a container runtime's socket, cron, `ssh localhost` - and
+what they start is not in its cgroup. Run agents as an ordinary user; file
+and program control for agents (the sensor's next part) closes those doors
+for a governed workload.

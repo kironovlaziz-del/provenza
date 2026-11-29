@@ -37,7 +37,11 @@ type Daemon struct {
 	patterns []pattern
 	wls      map[uint32]*wlState
 	cgWid    map[uint64]uint32
+	cgRel    map[uint64]string // governed cgroups' paths under cgroup_root
 	uidSet   map[uint32]bool
+
+	// what becomes of the workloads' processes (contain.go)
+	contain *containment
 
 	// startTime and lastPolicyAt are only read by snapshot; both are set
 	// under mu or before any goroutine starts.
@@ -142,6 +146,7 @@ func New(cfgPath, version string) (*Daemon, error) {
 		kernel:    k,
 		wls:       map[uint32]*wlState{},
 		cgWid:     map[uint64]uint32{},
+		cgRel:     map[uint64]string{},
 		uidSet:    map[uint32]bool{},
 		viol:      newViolationBuffer(cl),
 		act:       newActivityBuffer(cl),
@@ -155,6 +160,7 @@ func New(cfgPath, version string) (*Daemon, error) {
 		exes:      newExeHashes(),
 		cgUnder:   cgroups.Under(cfg.CgroupRoot),
 	}
+	d.contain = newContainment(cfg.CgroupRoot, cfg.StateDir, cl)
 	if d.signed != nil {
 		if err := d.signed.load(); err != nil {
 			return nil, fmt.Errorf("signed policy: %w", err)
@@ -268,6 +274,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	start(d.statsLoop)
 	start(d.proxyLoop)
 	start(d.killLoop)
+	start(d.containLoop)
+	start(d.contain.events.run)
 	d.dns.start(ctx, &wg)
 
 	<-ctx.Done()
@@ -284,25 +292,52 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	d.viol.flush(context.Background())
 	d.act.flush(context.Background())
+	d.contain.events.flush(context.Background())
 	wg.Wait()
 	return nil
 }
 
-// policyLoop polls Provenza for a new policy.
+// policyLoop keeps the policy current. A control plane that holds the
+// request open (long poll) answers the moment the policy changes, so a kill
+// switch, a quarantine or a stopped agent reaches the sensor within about a
+// second; with one that does not, the sensor asks every refresh_seconds.
+// The signed release is checked every refresh_seconds either way.
 func (d *Daemon) policyLoop(ctx context.Context) {
+	held := false
+	lastSigned := time.Now() // Run checked it just before
 	for {
-		interval := d.refreshInterval()
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(interval):
+		if !held {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(d.refreshInterval()):
+			}
 		}
-		d.refreshSigned(ctx)
-		if err := d.refreshPolicy(ctx); err != nil {
+		if time.Since(lastSigned) >= d.refreshInterval() {
+			d.refreshSigned(ctx)
+			lastSigned = time.Now()
+		}
+		start := time.Now()
+		var err error
+		held, err = d.refreshPolicyWait(ctx, true)
+		if err != nil {
+			held = false
 			if errors.Is(err, client.ErrUnauthorized) {
 				slog.Error("policy: sensor key rejected, keeping current policy")
-			} else {
+			} else if ctx.Err() == nil {
 				slog.Warn("policy refresh", "err", err)
+			}
+			continue
+		}
+		// an answer at once (a change, or a server that does not hold the
+		// request after all): never more than one request a second
+		if held {
+			if rest := time.Second - time.Since(start); rest > 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(rest):
+				}
 			}
 		}
 	}
@@ -320,6 +355,13 @@ func (d *Daemon) refreshInterval() time.Duration {
 
 // refreshPolicy fetches the policy and applies it when it changed.
 func (d *Daemon) refreshPolicy(ctx context.Context) error {
+	_, err := d.refreshPolicyWait(ctx, false)
+	return err
+}
+
+// refreshPolicyWait fetches the policy (wait: as a long poll, see
+// policyLoop) and applies it when it changed; held: the server held it.
+func (d *Daemon) refreshPolicyWait(ctx context.Context, wait bool) (bool, error) {
 	d.mu.Lock()
 	version := ""
 	if d.policy != nil {
@@ -327,12 +369,12 @@ func (d *Daemon) refreshPolicy(ctx context.Context) error {
 	}
 	d.mu.Unlock()
 
-	p, err := d.client.Policy(ctx, version)
+	p, held, err := d.client.Policy(ctx, version, wait)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if p == nil {
-		return nil // 304: current version is still in force
+		return held, nil // 304: current version is still in force
 	}
-	return d.applyPolicy(ctx, p)
+	return held, d.applyPolicy(ctx, p)
 }

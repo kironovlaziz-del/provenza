@@ -328,6 +328,10 @@ class PolicyWorkload(BaseModel):
     mode: str = "observe"
     isolated: bool = False
     isolated_reason: Optional[str] = None
+    # what becomes of the workload's processes: run | freeze | kill (an
+    # agent that is not active, the organization's AI traffic stopped;
+    # services/egress_sensor.forced_stops)
+    processes: Literal["run", "freeze", "kill"] = "run"
 
 
 class PolicyOut(BaseModel):
@@ -465,6 +469,24 @@ class ViolationIn(BaseModel):
     # Wall-clock timestamp from the sensor's kernel clock. Optional: an
     # older sensor does not send it, and the handler falls back to now().
     ts: Optional[datetime] = None
+
+
+class ContainmentIn(BaseModel):
+    """What a sensor did to a workload's processes, or could not do."""
+    model_config = ConfigDict(extra="ignore")
+
+    workload_id: int
+    action: Literal["frozen", "killed", "thawed", "refused", "failed"]
+    cgroup: str = Field(max_length=500)
+    processes: int = Field(default=0, ge=0)
+    reason: Optional[str] = Field(default=None, max_length=500)
+    ts: Optional[datetime] = None
+
+
+class ContainmentBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events: List[ContainmentIn] = Field(default_factory=list, max_length=500)
 
 
 class ViolationsBatch(BaseModel):

@@ -112,31 +112,47 @@ func (c *Client) do(ctx context.Context, method, path string, body any, hdr map[
 	return resp, nil
 }
 
-// Policy fetches the policy; (nil, nil) when it is still `version`.
-func (c *Client) Policy(ctx context.Context, version string) (*config.Policy, error) {
+// PolicyWait: how long the control plane may hold a policy request open
+// waiting for a change (well inside the client's 20 s timeout).
+const PolicyWait = 15
+
+// LongPollHeader: the control plane held the request (PolicyWait) - an
+// answer may come back at once, without the sensor waiting in between.
+const LongPollHeader = "X-Provenza-Long-Poll"
+
+// Policy fetches the policy; (nil, nil) when it is still `version`. With
+// wait, a control plane that knows how holds the request until the policy
+// changes or PolicyWait seconds have passed (held tells which), so a kill
+// switch reaches the sensor at once instead of at its next poll.
+func (c *Client) Policy(ctx context.Context, version string, wait bool) (p *config.Policy, held bool, err error) {
 	hdr := map[string]string{}
 	if version != "" {
 		hdr["If-None-Match"] = `"` + version + `"`
 	}
-	resp, err := c.do(ctx, http.MethodGet, "/config", nil, hdr)
+	path := "/config"
+	if wait && version != "" {
+		path += fmt.Sprintf("?wait=%d", PolicyWait)
+	}
+	resp, err := c.do(ctx, http.MethodGet, path, nil, hdr)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer resp.Body.Close()
+	held = resp.Header.Get(LongPollHeader) == "1"
 	if resp.StatusCode == http.StatusNotModified {
-		return nil, nil
+		return nil, held, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("policy: HTTP %d", resp.StatusCode)
+		return nil, held, fmt.Errorf("policy: HTTP %d", resp.StatusCode)
 	}
-	var p config.Policy
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&p); err != nil {
-		return nil, fmt.Errorf("policy: %w", err)
+	var got config.Policy
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&got); err != nil {
+		return nil, held, fmt.Errorf("policy: %w", err)
 	}
-	if err := p.Check(); err != nil {
-		return nil, err
+	if err := got.Check(); err != nil {
+		return nil, held, err
 	}
-	return &p, nil
+	return &got, held, nil
 }
 
 // HTTPError is a non-2xx answer from the control plane.
@@ -402,6 +418,32 @@ func (c *Client) Activities(ctx context.Context, as []Activity) error {
 			return &SendError{Sent: sent, Err: err}
 		}
 		as = as[n:]
+		sent += n
+	}
+	return nil
+}
+
+// Containment: what the sensor did to a workload's processes (frozen,
+// killed, thawed) or could not do (refused, failed). Provenza records each
+// in the organization's audit log.
+type Containment struct {
+	WorkloadID uint32    `json:"workload_id"`
+	Action     string    `json:"action"`
+	Cgroup     string    `json:"cgroup"`
+	Processes  int       `json:"processes"`
+	Reason     string    `json:"reason,omitempty"`
+	Ts         time.Time `json:"ts"`
+}
+
+// Containments posts them, at most MaxBatch per request.
+func (c *Client) Containments(ctx context.Context, cs []Containment) error {
+	sent := 0
+	for len(cs) > 0 {
+		n := min(len(cs), MaxBatch)
+		if err := c.post(ctx, "/containment", map[string]any{"events": cs[:n]}); err != nil {
+			return &SendError{Sent: sent, Err: err}
+		}
+		cs = cs[n:]
 		sent += n
 	}
 	return nil
