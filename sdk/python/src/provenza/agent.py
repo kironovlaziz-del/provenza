@@ -42,7 +42,7 @@ import time
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Optional, TypeVar
+from typing import Any, Callable, Dict, Iterable, List, Optional, TypeVar
 
 from provenza import egress_check
 from provenza import identity as ids
@@ -86,6 +86,10 @@ class Check:
     chain_id: Optional[int] = None
     incident_type: Optional[str] = None
     policy_id: Optional[int] = None
+    # the server's stable code for the verdict (docs/pvp/reason-codes.md) and the
+    # argument rules it checked, with the values sent; None from a server before 0.6.0
+    reason_code: Optional[str] = None
+    checked: Optional[List[Dict[str, Any]]] = field(default=None, repr=False)
     # allowed: the signed permit the tool verifies (provenza.permit)
     permit: Optional[str] = field(default=None, repr=False)
     # the agent's signed action.request behind this check, with its public
@@ -327,6 +331,7 @@ class Agent:
         return Check(check_id=res["check_id"], decision=res["decision"], reason=res.get("reason") or "",
                      tool=tool.name, action_type=tool.action_type, input=input, chain_id=chain_id,
                      incident_type=res.get("incident_type"), policy_id=res.get("policy_id"),
+                     reason_code=res.get("reason_code"), checked=res.get("checked"),
                      permit=res.get("permit"), request=request)
 
     def _record_body(self, chk: Check, output: Optional[Dict[str, Any]], duration_ms: Optional[int]) -> Dict[str, Any]:
@@ -491,7 +496,7 @@ class Agent:
         if res.get("decision") != "allowed":
             cls = ProvenzaApprovalRequired if res.get("decision") == "pending_approval" else ProvenzaDenied
             raise cls(tool, res.get("reason") or "", res.get("decision") or "denied", res.get("incident_type"),
-                      None, res.get("action_id"))
+                      None, res.get("action_id"), reason_code=res.get("reason_code"))
         return res
 
     def proxy_check(self, route: str, method: str, path: str, *, query=None, body=None,
@@ -636,7 +641,7 @@ class Agent:
     def _refused(self, spec: ToolSpec, chk: Check, action: Optional[Dict[str, Any]]) -> ProvenzaDenied:
         cls = ProvenzaApprovalRequired if chk.decision == "pending_approval" else ProvenzaDenied
         return cls(spec.name, chk.reason, chk.decision, chk.incident_type, chk.check_id,
-                   (action or {}).get("id"))
+                   (action or {}).get("id"), reason_code=chk.reason_code, checked=chk.checked)
 
     def _gap(self, spec: ToolSpec, chk: Check, output, duration_ms: int, exc: Exception) -> None:
         self.audit_log.append(status="unrecorded", tool=spec.name, action_type=spec.action_type,

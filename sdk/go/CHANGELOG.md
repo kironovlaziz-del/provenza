@@ -10,6 +10,11 @@ and JS SDKs 0.1.
 - `Agent.Attest`: workload attestation.
 - `Agent.EgressSelfcheck`: is this host confined to the egress proxy?
 - `Agent.Invoke`: HTTP tools called through Provenza.
+- `DeniedError.ReasonCode` / `Check.ReasonCode`: the server's stable code for
+  why (Provenza 0.6.0: `argument.max_exceeded`, `tool.not_allowed`,
+  `approval.required`, ...; docs/pvp/reason-codes.md), and `Checked`, the
+  argument rules the check checked with the values sent. Match on the code,
+  not on the text.
 - `Check.Permit` / `PermitHeaders`: the signed permit of an allowed check,
   for the tool.
 - Every `Check` is signed by the agent: a nonce, the time and a signature

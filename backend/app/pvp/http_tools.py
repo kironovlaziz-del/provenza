@@ -264,8 +264,8 @@ class HttpToolGateway:
             action = await orc.record_executed(org_id, check, input_data=arguments, output=None,
                                                   duration_ms=None, executed_by=executor, refusal=refusal)
             decision = "pending_approval" if check.decision == PENDING_APPROVAL and not refusal else "denied"
-            return {"decision": decision, "reason": refusal or check.reason, "action_id": action.id,
-                    "incident_type": None if refusal else check.incident_type}, None
+            return {"decision": decision, "reason": refusal or check.reason, "reason_code": action.reason_code,
+                    "action_id": action.id, "incident_type": None if refusal else check.incident_type}, None
         return None, (orc, check, tool, built, arguments)
 
     async def plan(self, agent: Agent, req: PVPActionRequest, proxy) -> Dict[str, Any]:

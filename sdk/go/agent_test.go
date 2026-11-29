@@ -121,8 +121,16 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 		f.checks[token] = body
 		f.order = append(f.order, token)
 		out := map[string]any{"decision": decision, "reason": "policy says " + decision, "check_id": token}
-		if decision == "allowed" {
+		switch decision {
+		case "allowed":
 			out["permit"] = "permit-of-" + token
+			out["reason_code"] = "ok"
+		case "denied":
+			out["reason_code"] = "argument.max_exceeded"
+			out["checked"] = []any{map[string]any{"policy": "limits", "tool": "*", "arg": "amount", "op": "max",
+				"limit": 10, "effect": "deny", "outcome": "violated", "value": 100}}
+		default:
+			out["reason_code"] = "approval.required"
 		}
 		reply(w, 200, out)
 	case path == "/agents/42/mandates/current":
@@ -334,6 +342,10 @@ func TestDeniedCallDoesNotRunAndIsRecorded(t *testing.T) {
 	if f.records[0]["output"] != nil {
 		t.Fatal("a refused attempt has no output")
 	}
+	// the server's stable code, and the rule that refused, for a gate to match on
+	if denied.ReasonCode != "argument.max_exceeded" || len(denied.Checked) != 1 || denied.Checked[0]["arg"] != "amount" {
+		t.Fatalf("code=%q checked=%v", denied.ReasonCode, denied.Checked)
+	}
 }
 
 func TestPendingApprovalIsADenialOfItsOwnKind(t *testing.T) {
@@ -345,7 +357,7 @@ func TestPendingApprovalIsADenialOfItsOwnKind(t *testing.T) {
 		return nil, nil
 	})
 	var denied *DeniedError
-	if !errors.As(err, &denied) || !denied.ApprovalRequired() {
+	if !errors.As(err, &denied) || !denied.ApprovalRequired() || denied.ReasonCode != "approval.required" {
 		t.Fatal(err)
 	}
 }

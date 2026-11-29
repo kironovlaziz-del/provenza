@@ -90,7 +90,8 @@ describe("governed tools", () => {
     const { agent } = await connected(server);
     const ran = [];
     const charge = agent.tool("stripe.charge", async (args) => { ran.push(args); });
-    await assert.rejects(charge({ amount: 100 }), (e) => e instanceof ProvenzaDenied && e.actionId === 1);
+    await assert.rejects(charge({ amount: 100 }), (e) => e instanceof ProvenzaDenied && e.actionId === 1
+      && e.reasonCode === "argument.max_exceeded" && e.checked[0].arg === "amount");
     assert.deepEqual(ran, []);
     assert.equal(server.records[0].output, null);
   });
@@ -100,7 +101,8 @@ describe("governed tools", () => {
     server.verdicts.set("email.send", "pending_approval");
     const { agent } = await connected(server);
     await assert.rejects(agent.tool("email.send", () => { throw new Error("must not run"); })({ to: "a" }),
-                         ProvenzaApprovalRequired);
+                         (e) => e instanceof ProvenzaApprovalRequired && e.reasonCode === "approval.required");
+    assert.equal((await agent.check("db.read", { q: 1 })).reasonCode, "ok");
   });
 
   test("a failing tool is recorded by its error name only", async () => {
@@ -294,7 +296,8 @@ describe("HTTP tools through Provenza", () => {
     assert.deepEqual(out.body, { echo: { id: "42", tier: "gold" } });
     assert.equal(server.invoked[0].action_type, "tool_call");
     server.verdicts.set("crm.delete", "denied");
-    await assert.rejects(agent.invoke("crm.delete", { id: "42" }), (e) => e instanceof ProvenzaDenied && e.actionId === 10);
+    await assert.rejects(agent.invoke("crm.delete", { id: "42" }),
+                         (e) => e instanceof ProvenzaDenied && e.actionId === 10 && e.reasonCode === "gateway.arguments_invalid");
     server.verdicts.set("crm.wipe", "pending_approval");
     await assert.rejects(agent.invoke("crm.wipe", {}), ProvenzaApprovalRequired);
   });

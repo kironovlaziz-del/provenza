@@ -45,6 +45,11 @@ var denied *provenza.DeniedError
 if errors.As(err, &denied) { ... denied.Reason, denied.ActionID ... }
 ```
 
+`denied.ReasonCode` is the server's stable code for why
+(`argument.max_exceeded`, `tool.not_allowed`, `approval.required`, ...;
+[the list](../../docs/pvp/reason-codes.md)) and `denied.Checked` the
+argument rules that applied. Match on the code, not on the text.
+
 The arguments (a map or a struct) are what policies inspect, so they must
 marshal to a JSON object.
 

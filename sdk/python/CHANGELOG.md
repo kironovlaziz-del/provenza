@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-11-29)
+
+- The server's stable reason code (Provenza 0.6.0,
+  [reason codes](../../docs/pvp/reason-codes.md)): `ProvenzaDenied` and
+  `ProvenzaApprovalRequired` carry `reason_code` (`argument.max_exceeded`,
+  `tool.not_allowed`, `approval.required`, ...) and `checked`, the argument
+  rules the check checked with the values sent; so does `Check` from
+  `agent.check()`. Match on the code, not on the text. Both are `None` with
+  a server older than 0.6.0 and for refusals made by the SDK itself
+  (standalone mode).
+
 ## 0.3.1 (2026-11-24)
 
 - `provenza-mcp` started without `PROVENZA_URL` lists one tool of its own,

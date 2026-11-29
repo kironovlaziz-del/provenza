@@ -52,6 +52,10 @@ export interface Check {
   chainId: number | null;
   incidentType: string | null;
   policyId: number | null;
+  /** The server's stable code for the verdict (docs/pvp/reason-codes.md); null before Provenza 0.6.0. */
+  reasonCode?: string | null;
+  /** The argument rules the check checked, with the values sent. */
+  checked?: Array<Record<string, unknown>> | null;
   /** Allowed: the signed permit the tool verifies (permitHeaders(check), see permit.ts). */
   permit: string | null;
   /** The agent's signed action.request behind this check, with its public key(s):
@@ -273,7 +277,8 @@ export class Agent {
                          request: SignedRequest | null = null): Check {
     return { checkId: res.check_id, decision: res.decision, reason: res.reason ?? "", tool: spec.name,
              actionType: spec.actionType ?? "tool_call", input, chainId, incidentType: res.incident_type ?? null,
-             policyId: res.policy_id ?? null, permit: res.permit ?? null, request };
+             policyId: res.policy_id ?? null, reasonCode: res.reason_code ?? null, checked: res.checked ?? null,
+             permit: res.permit ?? null, request };
   }
 
   /** Ask before doing something that is not a governed tool. */
@@ -335,7 +340,8 @@ export class Agent {
       : await this.connected().post("/http-tools/call", this.checkBody(spec, inp, chainId));
     if (res.decision !== "allowed") {
       const Cls = res.decision === "pending_approval" ? ProvenzaApprovalRequired : ProvenzaDenied;
-      throw new Cls(tool, res.reason ?? "", res.decision ?? "denied", res.incident_type ?? null, null, res.action_id ?? null);
+      throw new Cls(tool, res.reason ?? "", res.decision ?? "denied", res.incident_type ?? null, null, res.action_id ?? null,
+                    res.reason_code ?? null);
     }
     return res;
   }
@@ -492,7 +498,8 @@ export class Agent {
     if (chk.decision !== "allowed") {
       const action = await this.tryRecord(chk, null, null);
       const Cls = chk.decision === "pending_approval" ? ProvenzaApprovalRequired : ProvenzaDenied;
-      throw new Cls(spec.name, chk.reason, chk.decision, chk.incidentType, chk.checkId, action?.id ?? null);
+      throw new Cls(spec.name, chk.reason, chk.decision, chk.incidentType, chk.checkId, action?.id ?? null,
+                    chk.reasonCode ?? null, chk.checked ?? null);
     }
     const started = performance.now();
     let result: R;

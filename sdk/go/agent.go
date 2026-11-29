@@ -270,6 +270,11 @@ type Check struct {
 	ChainID      *int64
 	IncidentType string
 	PolicyID     *int64
+	// ReasonCode is the server's stable code for the verdict
+	// (docs/pvp/reason-codes.md); Checked, the argument rules it checked, with
+	// the values sent. Empty before Provenza 0.6.0.
+	ReasonCode string
+	Checked    []map[string]any
 	// Permit is the signed permit of an allowed check: the tool verifies it
 	// (provenza.permit in Python, permit.ts in JS) and runs nothing without it.
 	Permit string
@@ -379,7 +384,8 @@ func (a *Agent) check(ctx context.Context, tool string, input map[string]any, o 
 	}
 	return &Check{CheckID: str(res, "check_id"), Decision: str(res, "decision"), Reason: str(res, "reason"), Tool: tool,
 		ActionType: o.actionType, Input: input, ChainID: chain, IncidentType: str(res, "incident_type"),
-		PolicyID: optInt(res, "policy_id"), Permit: str(res, "permit")}, nil
+		PolicyID: optInt(res, "policy_id"), ReasonCode: str(res, "reason_code"), Checked: objects(res, "checked"),
+		Permit: str(res, "permit")}, nil
 }
 
 // signedRequest is the agent's signed action.request: what /agents/actions/check
@@ -450,7 +456,8 @@ func (a *Agent) Invoke(ctx context.Context, tool string, args any) (map[string]a
 			d = "denied"
 		}
 		return nil, &DeniedError{Tool: tool, Reason: str(res, "reason"), Decision: d,
-			IncidentType: str(res, "incident_type"), ActionID: optInt(res, "action_id")}
+			IncidentType: str(res, "incident_type"), ActionID: optInt(res, "action_id"),
+			ReasonCode: str(res, "reason_code")}
 	}
 	return res, nil
 }
@@ -608,7 +615,8 @@ func Call[T any](ctx context.Context, a *Agent, tool string, args any, fn func(c
 	if !chk.Allowed() {
 		res := a.tryRecord(ctx, chk, nil, 0)
 		return zero, &DeniedError{Tool: tool, Reason: chk.Reason, Decision: chk.Decision,
-			IncidentType: chk.IncidentType, CheckID: chk.CheckID, ActionID: optInt(res, "id")}
+			IncidentType: chk.IncidentType, CheckID: chk.CheckID, ActionID: optInt(res, "id"),
+			ReasonCode: chk.ReasonCode, Checked: chk.Checked}
 	}
 	started := time.Now()
 	result, err := fn(ctx)
