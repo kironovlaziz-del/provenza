@@ -144,6 +144,7 @@ func (d *Daemon) applyPolicy(ctx context.Context, server *config.Policy) error {
 	d.dns.reload(ctx, wls)
 	d.names.forget(func(wid uint32) bool { return wls[wid] != nil })
 	d.contain.nudge() // processes to stop or to let go (contain.go)
+	d.nudgeProtect()  // the workloads' working directories (protect.go)
 	slog.Info("policy applied", "version", p.Version, "workloads", len(p.Workloads))
 	return nil
 }

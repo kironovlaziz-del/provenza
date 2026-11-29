@@ -241,3 +241,57 @@ func EgressProxy(id uint32) Workload {
 	}
 	return Workload{ID: id, Mode: bpfobj.ModeEnforce, DNS: bpfobj.DNSOff, Rules: rules}
 }
+
+// SetProtections makes the protected places exactly these (protect.go):
+// what is new is added, what is gone is removed. Entries are added before
+// any is removed, so nothing protected is ever open in between.
+func (k *Kernel) SetProtections(inodes map[bpfobj.InodeKey]uint32, names map[bpfobj.NameKey]uint32) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.ProtectInodes == nil || k.ProtectNames == nil {
+		return nil
+	}
+	if err := replaceMap(k.ProtectInodes, inodes); err != nil {
+		return fmt.Errorf("protect_inodes: %w", err)
+	}
+	if err := replaceMap(k.ProtectNames, names); err != nil {
+		return fmt.Errorf("protect_names: %w", err)
+	}
+	return nil
+}
+
+// SetWorkdirs makes the workloads' working directories exactly these.
+func (k *Kernel) SetWorkdirs(dirs map[bpfobj.WorkdirKey]uint8) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.Workdirs == nil {
+		return nil
+	}
+	return replaceMap(k.Workdirs, dirs)
+}
+
+func replaceMap[K comparable, V comparable](m *ebpf.Map, want map[K]V) error {
+	for key, v := range want {
+		if err := m.Update(key, v, ebpf.UpdateAny); err != nil {
+			return err
+		}
+	}
+	var stale []K
+	var key K
+	var v V
+	it := m.Iterate()
+	for it.Next(&key, &v) {
+		if _, ok := want[key]; !ok {
+			stale = append(stale, key)
+		}
+	}
+	if err := it.Err(); err != nil {
+		return err
+	}
+	for _, key := range stale {
+		if err := m.Delete(key); err != nil && !errors.Is(err, ebpf.ErrKeyNotExist) {
+			return err
+		}
+	}
+	return nil
+}

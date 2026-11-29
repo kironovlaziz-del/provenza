@@ -98,6 +98,8 @@ export default function AgentBehaviorPage() {
     if (!q) return null;
     if (q.reason === "tripwire") return t("behavior.why_tripwire", { tool: q.tool });
     if (q.reason === "boundary_refusals") return t("behavior.why_boundary", { count: q.count ?? 0 });
+    if (q.reason === "sensor_attempt")
+      return t("behavior.why_sensor", { kind: q.kind ?? "", path: q.path ? " " + q.path : "" });
     return t("behavior.why_behavior", { score: q.score ?? 0 });
   };
 

@@ -20,6 +20,14 @@ beyond the kernel.
   `clone3` into another cgroup, remove the pinned hooks), call `bpf()`,
   signal or trace the sensor, or load a kernel module or a kexec image.
   Each attempt is refused and reported ([docs](../docs/egress-lockdown.md#an-agent-cannot-leave-its-cgroup)).
+- **The protected places.** With BPF LSM, a governed process cannot change
+  Provenza's files or the host's ways to persist and escalate (cron, systemd
+  units, sudoers, PAM, the loader, the boot), read
+  secrets (`/etc/shadow`, `~/.ssh`, `~/.aws`, a `.env` outside its working
+  directory), connect to the host's control sockets (Docker, Podman,
+  containerd, systemd, and for root the D-Bus system bus) or mount anything.
+  The places go to the kernel by inode
+  ([docs](../docs/egress-lockdown.md#what-a-governed-process-may-not-touch)).
 - **Stopping an agent's processes.** When the policy says so (an agent
   quarantined or suspended: freeze; stopped by a kill switch, retired, or
   the organization's AI traffic stopped: freeze, then kill), the sensor

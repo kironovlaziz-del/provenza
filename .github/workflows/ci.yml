@@ -650,6 +650,15 @@ jobs:
       - name: Test (race detector)
         run: go test -race -count=1 ./...
 
+      # Every program - the optional BPF LSM ones too - through this runner's
+      # kernel verifier, loaded but not attached: one the verifier refuses
+      # fails here rather than on a host, where it would only be missing.
+      - name: The runner kernel's verifier accepts every program
+        run: |
+          go test -c -o /tmp/kerneltest.test ./internal/kerneltest/
+          sudo PROVENZA_SENSOR_KERNEL_TESTS=1 PROVENZA_VERIFIER_STRICT=1 \
+            /tmp/kerneltest.test -test.run '^TestVerifierAcceptsPrograms$' -test.v
+
       # The seeds run with the tests above; this explores a little past them on
       # every PR (go test -fuzz runs one target at a time).
       - name: Fuzz (15 s per target)

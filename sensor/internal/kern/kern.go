@@ -68,11 +68,17 @@ type Kernel struct {
 	Events       *ebpf.Map
 	SensorSelf   *ebpf.Map
 
-	// the tamper hooks the kernel accepted (bpfobj.TamperProgs), and those
-	// attached: a governed process cannot leave its cgroup or switch the
-	// sensor off (sensor.bpf.c)
-	tamperLoaded []string
-	Tamper       []string
+	// the protected places (protect.go fills them)
+	ProtectInodes *ebpf.Map
+	ProtectNames  *ebpf.Map
+	Workdirs      *ebpf.Map
+
+	// the optional LSM programs the kernel accepted, and the hooks attached:
+	// Tamper - a governed process cannot leave its cgroup or switch the
+	// sensor off; Protect - nor touch the protected places (sensor.bpf.c)
+	lsmLoaded []string
+	Tamper    []string
+	Protect   []string
 
 	// What is in force, for the heartbeat.
 	Hooks []string
@@ -118,7 +124,8 @@ func Load(opt Options) (*Kernel, error) {
 		spec.Maps["events"].MaxEntries = opt.RingBytes
 	}
 	optional := map[string]bool{}
-	for _, p := range append(append(append([]string{}, bpfobj.LSMProgs...), bpfobj.MkdirProgs...), bpfobj.TamperProgs...) {
+	for _, p := range append(append(append(append([]string{}, bpfobj.LSMProgs...), bpfobj.MkdirProgs...),
+		bpfobj.TamperProgs...), bpfobj.ProtectProgs...) {
 		optional[p] = true
 	}
 
@@ -149,6 +156,9 @@ func Load(opt Options) (*Kernel, error) {
 	k.Stats = coll.Maps["stats"]
 	k.Events = coll.Maps["events"]
 	k.SensorSelf = coll.Maps["sensor_self"]
+	k.ProtectInodes = coll.Maps["protect_inodes"]
+	k.ProtectNames = coll.Maps["protect_names"]
+	k.Workdirs = coll.Maps["workdirs"]
 	// the tamper hooks never hold the sensor's own process
 	if err := k.SensorSelf.Update(uint32(0), bpfobj.SelfCfg{TGID: uint32(os.Getpid())}, ebpf.UpdateAny); err != nil {
 		coll.Close()
@@ -163,8 +173,13 @@ func Load(opt Options) (*Kernel, error) {
 	k.Mkdir = k.loadOptional(spec, bpfobj.MkdirProgs, "cgroup tracepoints (new cgroups governed at creation)")
 	if k.LSM {
 		for _, p := range bpfobj.TamperProgs {
-			if k.loadOptional(spec, []string{p}, "BPF LSM "+tamperHooks[p]+" (a governed process cannot leave its cgroup or switch the sensor off)") {
-				k.tamperLoaded = append(k.tamperLoaded, p)
+			if k.loadOptional(spec, []string{p}, "BPF LSM "+lsmHooks[p]+" (a governed process cannot leave its cgroup or switch the sensor off)") {
+				k.lsmLoaded = append(k.lsmLoaded, p)
+			}
+		}
+		for _, p := range bpfobj.ProtectProgs {
+			if k.loadOptional(spec, []string{p}, "BPF LSM "+lsmHooks[p]+" (the protected places)") {
+				k.lsmLoaded = append(k.lsmLoaded, p)
 			}
 		}
 	}
@@ -195,18 +210,69 @@ func (k *Kernel) loadOptional(spec *ebpf.CollectionSpec, progs []string, what st
 	return true
 }
 
-// tamperHooks: the LSM hook of each tamper program (its pin is "tamper_<hook>").
-var tamperHooks = map[string]string{
+// lsmHooks: the LSM hook of each optional LSM program; its pin is
+// "tamper_<hook>" or "protect_<hook>".
+var lsmHooks = map[string]string{
 	"pvz_inode_perm":  "inode_permission",
 	"pvz_bpf":         "bpf",
 	"pvz_task_kill":   "task_kill",
 	"pvz_ptrace":      "ptrace_access_check",
 	"pvz_kernel_read": "kernel_read_file",
 	"pvz_kernel_load": "kernel_load_data",
+
+	"pvz_file_open":     "file_open",
+	"pvz_inode_create":  "inode_create",
+	"pvz_inode_mkdir":   "inode_mkdir",
+	"pvz_inode_mknod":   "inode_mknod",
+	"pvz_inode_symlink": "inode_symlink",
+	"pvz_inode_unlink":  "inode_unlink",
+	"pvz_inode_rmdir":   "inode_rmdir",
+	"pvz_inode_rename":  "inode_rename",
+	"pvz_inode_link":    "inode_link",
+	"pvz_path_truncate": "path_truncate",
+	"pvz_path_chmod":    "path_chmod",
+	"pvz_path_chown":    "path_chown",
+	"pvz_unix_connect":  "unix_stream_connect",
+	"pvz_unix_send":     "unix_may_send",
+	"pvz_sb_mount":      "sb_mount",
+	"pvz_move_mount":    "move_mount",
+	"pvz_sb_umount":     "sb_umount",
 }
 
-// NoteTamperMissing: some tamper hooks are not in force (the note names them).
-const NoteTamperMissing = "BPF LSM: not every tamper hook is in force"
+// NoteTamperMissing / NoteProtectMissing: some of those hooks are not in
+// force (the note names them).
+const (
+	NoteTamperMissing  = "BPF LSM: not every tamper hook is in force"
+	NoteProtectMissing = "BPF LSM: not every hook of the protected places is in force"
+)
+
+// attachLSM attaches the loaded programs of a group; the hooks attached.
+func (k *Kernel) attachLSM(opt Options, progs []string, pin, note string) []string {
+	var attached, missing []string
+	for _, p := range progs {
+		hook := lsmHooks[p]
+		if !contains(k.lsmLoaded, p) {
+			missing = append(missing, hook)
+			continue
+		}
+		prog := k.coll.Programs[p]
+		l, err := k.pinnedOr(opt, pin+"_"+hook, func() (link.Link, error) {
+			return link.AttachLSM(link.LSMOptions{Program: prog})
+		})
+		if err != nil {
+			missing = append(missing, hook)
+			k.Notes = append(k.Notes, fmt.Sprintf("BPF LSM %s: not attached (%v)", hook, err))
+			continue
+		}
+		k.links = append(k.links, l)
+		k.Hooks = append(k.Hooks, "lsm_"+hook)
+		attached = append(attached, hook)
+	}
+	if len(missing) > 0 {
+		k.Notes = append(k.Notes, note+": "+strings.Join(missing, ", "))
+	}
+	return attached
+}
 
 // Attach puts the programs on their hooks (see Load).
 func (k *Kernel) Attach(opt Options) error {
@@ -244,29 +310,8 @@ func (k *Kernel) Attach(opt Options) error {
 		}
 	}
 	if k.LSM {
-		var missing []string
-		for _, p := range bpfobj.TamperProgs {
-			hook := tamperHooks[p]
-			if !contains(k.tamperLoaded, p) {
-				missing = append(missing, hook)
-				continue
-			}
-			prog := k.coll.Programs[p]
-			l, err := k.pinnedOr(opt, "tamper_"+hook, func() (link.Link, error) {
-				return link.AttachLSM(link.LSMOptions{Program: prog})
-			})
-			if err != nil {
-				missing = append(missing, hook)
-				k.Notes = append(k.Notes, fmt.Sprintf("BPF LSM %s: not attached (%v)", hook, err))
-				continue
-			}
-			k.links = append(k.links, l)
-			k.Hooks = append(k.Hooks, "lsm_"+hook)
-			k.Tamper = append(k.Tamper, hook)
-		}
-		if len(missing) > 0 {
-			k.Notes = append(k.Notes, NoteTamperMissing+": "+strings.Join(missing, ", "))
-		}
+		k.Tamper = k.attachLSM(opt, bpfobj.TamperProgs, "tamper", NoteTamperMissing)
+		k.Protect = k.attachLSM(opt, bpfobj.ProtectProgs, "protect", NoteProtectMissing)
 	}
 	if k.Mkdir {
 		for _, tp := range []struct{ prog, name string }{
@@ -352,9 +397,14 @@ func (k *Kernel) programFor(hook string) *ebpf.Program {
 	case "cgroup_rmdir":
 		return k.coll.Programs["pvz_cgroup_rmdir"]
 	}
-	for p, h := range tamperHooks {
-		if hook == "tamper_"+h {
-			return k.coll.Programs[p]
+	for _, group := range []struct {
+		pin   string
+		progs []string
+	}{{"tamper", bpfobj.TamperProgs}, {"protect", bpfobj.ProtectProgs}} {
+		for _, p := range group.progs {
+			if hook == group.pin+"_"+lsmHooks[p] {
+				return k.coll.Programs[p]
+			}
 		}
 	}
 	return nil

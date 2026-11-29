@@ -242,15 +242,68 @@ refuses it:
 | to load a kernel module, a kexec image or an IMA policy | the kernel refuses the load | `kernel_load` |
 
 Observe mode observes what the agent does; an attempt to switch the sensor
-off is refused there too. Each attempt is a `blocked` sensor event and a
-**critical** incident on the agent. The heartbeat's hooks list shows them
+off is refused there too. Each attempt is a `blocked` sensor event, a
+**critical** incident on the agent, and the agent is **quarantined** at once
+([automatic containment](containment.md); its processes are frozen). The
+heartbeat's hooks list shows them
 (`lsm_inode_permission`, `lsm_bpf`, `lsm_task_kill`,
 `lsm_ptrace_access_check`, `lsm_kernel_read_file`, `lsm_kernel_load_data`);
 a kernel without BPF LSM has none of them, and the Runtime page says so.
 
-These close the kernel's own ways out. An agent that runs as root can still
-ask the host's other services to run something for it - systemd over D-Bus
-(`systemd-run`), a container runtime's socket, cron, `ssh localhost` - and
-what they start is not in its cgroup. Run agents as an ordinary user; file
-and program control for agents (the sensor's next part) closes those doors
-for a governed workload.
+These close the kernel's own ways out. The places below close the host's.
+
+## What a governed process may not touch
+
+A program does not need a way out of its cgroup if it can ask the host to
+start one for it, or write where the host will start it later. So whatever
+its workload's mode, and whatever user it runs as, a governed process may
+not:
+
+| | |
+|---|---|
+| **change** Provenza's files on the host, nor **read** its keys and configuration | `/etc/provenza*`, `/var/lib/provenza*`, `/run/provenza*`, `/opt/provenza` (read and write); the `provenza-*` programs in `/usr/local/bin` (write) |
+| **change** the host's ways to persist | cron (`/etc/crontab`, `/etc/cron.*`, `/var/spool/cron`), systemd units (`/etc/systemd`, `/lib/systemd/system`, `/run/systemd/system`, Quadlet's `/etc/containers/systemd`, and in every home `.config/systemd` and `.config/autostart`), `/etc/init.d`, `/etc/rc.local`, the system's shell start-up files (`/etc/profile*`, `/etc/bash.bashrc`, `/etc/environment`), apt's hooks, udev rules |
+| **change** the host's ways to escalate | `/etc/sudoers*`, PAM (`/etc/pam.d`, `/etc/security`), polkit, D-Bus policy, `/etc/passwd`, `/etc/group`, `/etc/hosts`, SSH's configuration, the loader (`/etc/ld.so.preload`, `/etc/ld.so.conf*`), the boot (`/boot`, GRUB's defaults), kernel modules' and sysctl configuration, Docker's and Podman's configuration |
+| **read** (or change) secrets | `/etc/shadow`, `/etc/gshadow`, `~/.ssh` and `~/.aws` in every home (root's too); and a file named `.env` anywhere but in the agent's working directory - unless it is the process's own (it owns the file and does not run as root) |
+| **connect** to the host's control sockets | Docker, Podman, containerd, systemd's private socket, the sensor's run socket; and, for a process that runs as root, the D-Bus system bus (`systemd-run`) - an ordinary user's D-Bus calls are already held by polkit |
+| **mount**, move a mount or unmount | anything |
+
+"Change" is everything that writes: opening for writing, making, removing,
+renaming, linking, truncating, `chmod`, `chown`. A directory covers
+everything under it; a file is covered by its name in its directory too, so
+replacing it or making one that is not there yet is refused as well. The
+sensor names them to the kernel by inode, so no symlink, hard link or bind
+mount leads around them, and it reads the list of homes from `/etc/passwd`
+(root and people, uid 1000 and up) every 30 seconds. The agent's working
+directory is where its processes run (each process's current directory, a
+container's as the container sees it; `/` names none).
+
+Each attempt is refused (`EPERM`), a `blocked` sensor event with the path
+(`kind`: `file_write`, `secret_read`, `control_socket`, `mount`), a critical
+incident, and the agent is quarantined at once - its processes frozen - as
+for an attempt to switch the sensor off. With automatic containment off for
+the organization, the incident stays and nothing is quarantined.
+
+What it means for an agent:
+
+- an agent that needs SSH (`git push` over SSH) cannot read a key in
+  `~/.ssh`, nor the AWS CLI its credentials in `~/.aws`: give it a route
+  through the egress proxy instead, where the proxy holds the credential and
+  the agent never sees it;
+- a person's own `.bashrc` and `.profile` are not protected: installers
+  (nvm, rustup, conda) write them;
+- an agent that loads a `.env` at start-up loads its own: the one in its
+  working directory, or one it owns while not running as root;
+- an agent that runs as root keeps root's other powers - what it can do
+  to files outside these places is for the agent's own file and program
+  rules (the next part).
+
+The heartbeat lists the hooks (`lsm_file_open`, `lsm_inode_create`,
+`lsm_inode_mkdir`, `lsm_inode_mknod`, `lsm_inode_symlink`,
+`lsm_inode_unlink`, `lsm_inode_rmdir`, `lsm_inode_rename`, `lsm_inode_link`,
+`lsm_path_truncate`, `lsm_path_chmod`, `lsm_path_chown`,
+`lsm_unix_stream_connect`, `lsm_unix_may_send`, `lsm_sb_mount`,
+`lsm_move_mount`, `lsm_sb_umount`); a kernel without BPF LSM has none, and
+the Runtime page says which are missing. Not covered: extended attributes
+(a file capability set on a program), and a file system whose files the
+kernel names by another device than `stat` does (btrfs subvolumes).
