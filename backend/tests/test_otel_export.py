@@ -15,6 +15,7 @@ other organizations never sent.
 import json
 import secrets
 import threading
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -473,3 +474,183 @@ async def test_the_scheduler_runs_every_organization_switched_on(client, admin_t
     await _check(client, admin_token, agent, "db.read")
     out = await otel_export.export_all(db_session)
     assert out["sent"] == 1 and out["failed"] == 0
+
+
+# ----------------------------------------------------------------------------- evidence and the sensor
+
+S = "/api/v1/egress-sensor"
+
+
+class TestEvidenceAndSensorRecords:
+    def test_a_recorded_action_names_its_evidence_and_its_check(self):
+        a = AgentAction(id=9, org_id=7, agent_id=3, action_type="tool_call", tool_name="files.read", check_id=8,
+                        executed_by="mcp_gateway", evidence_sha256="ab" * 32, input_data={"path": SECRET})
+        rec = otel_export.record("action.recorded", otel_export.obs_hooks.to_event(a)[1], a, {})
+        at = attrs(rec)
+        assert at["pvp.evidence.sha256"] == "ab" * 32 and at["pvp.check.id"] == "8"
+        assert at["pvp.executed_by"] == "mcp_gateway" and at["pvp.event.id"] == "9"
+        assert SECRET not in json.dumps(rec)
+
+    def test_sensor_events(self):
+        from app.models.egress_sensor import EgressViolation
+        names = {3: "refund-bot"}
+        sensors, workloads = {5: ("edge-1", "host-a")}, {11: 3}
+
+        def rec(**kw):
+            v = EgressViolation(id=1, org_id=7, sensor_id=5, workload_id=11, isolated=False, count=2, **kw)
+            return otel_export.record("sensor.event", otel_export.to_event("sensor.event", v, sensors, workloads),
+                                      v, names)
+
+        net = rec(action="blocked", kind="connect", protocol="TCP", dst_ip="203.0.113.9", dst_port=443,
+                  dst_name="api.example.net", comm="python3", cgroup="system.slice/a.service")
+        a = attrs(net)
+        assert net["eventName"] == "pvp.sensor.event" and net["severityText"] == "WARN"
+        assert a["gen_ai.agent.id"] == "3" and a["gen_ai.agent.name"] == "refund-bot"
+        assert a["pvp.sensor.name"] == "edge-1" and a["host.name"] == "host-a" and a["pvp.workload.id"] == "11"
+        assert (a["server.address"], a["server.port"], a["network.peer.address"], a["network.transport"]) == \
+            ("api.example.net", "443", "203.0.113.9", "tcp")
+        assert a["process.executable.name"] == "python3" and a["pvp.sensor.count"] == "2"
+        assert net["body"]["stringValue"] == "Sensor: blocked connect api.example.net:443"
+
+        w = rec(action="observed", kind="write", dst_name="/srv/data", comm="python3")
+        assert attrs(w)["file.path"] == "/srv/data" and w["severityText"] == "INFO" and "server.address" not in attrs(w)
+        e = rec(action="blocked", kind="exec", dst_name="/usr/bin/curl", comm="sh")
+        assert attrs(e)["process.executable.path"] == "/usr/bin/curl" and e["severityText"] == "WARN"
+        t = rec(action="blocked", kind="secret_read", dst_name="/root/.ssh", comm="python3")
+        assert t["severityText"] == "ERROR" and attrs(t)["pvp.sensor.target"] == "/root/.ssh"
+        assert "file.path" not in attrs(t) and "server.address" not in attrs(t)
+
+    def test_containment(self):
+        row = AIAuditLog(id=4, org_id=7, entity_type="egress_workload", entity_id=11, action="processes_frozen",
+                         metadata_json={"sensor_id": 5, "sensor_name": "edge-1", "hostname": "host-a",
+                                        "workload_id": 11, "agent_id": 3, "cgroup": "system.slice/a.service",
+                                        "processes": 2, "at": "2026-11-29T09:53:25.810013+00:00",
+                                        "reason": SECRET})
+        rec = otel_export.record("sensor.containment", otel_export.to_event("sensor.containment", row, {}, {}),
+                                 row, {3: "refund-bot"})
+        a = attrs(rec)
+        assert rec["eventName"] == "pvp.sensor.containment" and rec["severityText"] == "WARN"
+        assert a["pvp.containment.action"] == "frozen" and a["pvp.containment.processes"] == "2"
+        assert a["gen_ai.agent.name"] == "refund-bot" and a["host.name"] == "host-a"
+        assert rec["timeUnixNano"] == "1795946005810013000"                        # the sensor's time
+        assert SECRET not in json.dumps(rec)
+        row.action = "processes_not_stopped"
+        assert otel_export.record("sensor.containment", otel_export.to_event("sensor.containment", row, {}, {}),
+                                  row, {})["severityText"] == "ERROR"
+
+
+async def _sensor_key(client, token):
+    r = await client.post(f"{S}/sensors", json={"name": "otel-" + secrets.token_hex(3)}, headers=auth_headers(token))
+    assert r.status_code == 201, r.text
+    return {"X-Sensor-Key": r.json()["api_key"]}
+
+
+async def _workload_of(client, key, agent_id) -> int:
+    r = await client.get(f"{S}/config", headers=key)
+    assert r.status_code == 200, r.text
+    return next(w for w in r.json()["workloads"] if w.get("agent_id") == agent_id)["id"]
+
+
+@pytest.mark.asyncio
+async def test_the_sensors_events_and_containment_are_sent(client, admin_token, collector, db_session):
+    agent = await _agent(client, admin_token)
+    org_id = await _org_id(db_session, agent)
+    key = await _sensor_key(client, admin_token)
+    wid = await _workload_of(client, key, agent["id"])
+    old = (otel_export._now() - timedelta(days=3)).isoformat()
+    r = await client.post(f"{S}/violations", headers=key, json={"events": [
+        {"workload_id": wid, "action": "blocked", "kind": "connect", "protocol": "tcp", "dst_ip": "203.0.113.9",
+         "dst_port": 443, "comm": "python3"}]})
+    assert r.status_code in (200, 202), r.text                          # before the export: never sent
+    assert (await _enable(client, admin_token, collector)).status_code == 200
+
+    r = await client.post(f"{S}/violations", headers=key, json={"events": [
+        {"workload_id": wid, "action": "observed", "kind": "write", "dst_name": "/srv/out", "comm": "python3"},
+        {"workload_id": wid, "action": "blocked", "kind": "exec", "dst_name": "/usr/bin/curl", "comm": "sh",
+         "ts": old}]})                                                  # buffered by the sensor for days
+    assert r.status_code in (200, 202), r.text
+    r = await client.post(f"{S}/containment", headers=key, json={"events": [
+        {"workload_id": wid, "action": "frozen", "cgroup": "system.slice/a.service", "processes": 1},
+        {"workload_id": wid, "action": "failed", "cgroup": "system.slice/a.service", "reason": SECRET}]})
+    assert r.status_code in (200, 202), r.text
+
+    n = len(collector.requests)
+    out = await otel_export.export_org(db_session, org_id)
+    recs = collector.records(n)
+    names = [r["eventName"] for r in recs]
+    # containment at once; the sensor's events from the next run, once their rows are a run old
+    assert names.count("pvp.sensor.containment") == 2 and "pvp.sensor.event" not in names, names
+    assert out["sent"] == len(recs)
+    n = len(collector.requests)
+    await otel_export.export_org(db_session, org_id)
+    recs = collector.records(n)
+    ev = [attrs(r) for r in recs if r["eventName"] == "pvp.sensor.event"]
+    assert sorted(a["pvp.sensor.kind"] for a in ev) == ["exec", "write"]          # not the one from before
+    assert all(a["gen_ai.agent.id"] == str(agent["id"]) for a in ev)
+    assert "pvp.sensor.containment" not in [r["eventName"] for r in recs]       # not twice
+    assert SECRET not in json.dumps(collector.requests)
+    n = len(collector.requests)
+    assert await otel_export.export_org(db_session, org_id) == {"sent": 0}
+
+
+@pytest.mark.asyncio
+async def test_an_export_switched_on_before_does_not_replay_the_new_kinds(client, admin_token, collector, db_session):
+    agent = await _agent(client, admin_token)
+    org_id = await _org_id(db_session, agent)
+    key = await _sensor_key(client, admin_token)
+    wid = await _workload_of(client, key, agent["id"])
+    assert (await _enable(client, admin_token, collector)).status_code == 200
+    r = await client.post(f"{S}/violations", headers=key, json={"events": [
+        {"workload_id": wid, "action": "blocked", "kind": "connect", "dst_ip": "203.0.113.9", "dst_port": 443}]})
+    assert r.status_code in (200, 202), r.text
+    r = await client.post(f"{S}/containment", headers=key, json={"events": [
+        {"workload_id": wid, "action": "killed", "cgroup": "system.slice/a.service", "processes": 1}]})
+    assert r.status_code in (200, 202), r.text
+    row = await otel_export.get_settings(db_session, org_id)
+    row.cursors = {k: v for k, v in row.cursors.items() if not k.startswith("sensor.")}   # as before this change
+    await db_session.commit()
+    n = len(collector.requests)
+    for _ in range(2):
+        await otel_export.export_org(db_session, org_id)
+    assert not [r for r in collector.records(n) if r["eventName"].startswith("pvp.sensor.")]
+
+
+@pytest.mark.asyncio
+async def test_the_containment_cursor_passes_other_audit_rows(client, admin_token, collector, db_session):
+    agent = await _agent(client, admin_token)
+    org_id = await _org_id(db_session, agent)
+    assert (await _enable(client, admin_token, collector)).status_code == 200
+    for _ in range(3):
+        await _agent(client, admin_token)                                # audit rows of other kinds
+    await otel_export.export_org(db_session, org_id)
+    row = await otel_export.get_settings(db_session, org_id)
+    await db_session.refresh(row)
+    newest = (await db_session.execute(select(AIAuditLog.id).where(AIAuditLog.org_id == org_id)
+                                       .order_by(AIAuditLog.id.desc()).limit(1))).scalar_one()
+    assert row.cursors["sensor.containment"] == newest
+
+
+@pytest.mark.asyncio
+async def test_a_recorded_actions_evidence_hash_is_its_receipts(client, admin_token, collector, db_session):
+    agent = await _agent(client, admin_token)
+    org_id = await _org_id(db_session, agent)
+    assert (await _enable(client, admin_token, collector)).status_code == 200
+    chk = await _check(client, admin_token, agent, "db.read", {"q": 1})
+    r = await client.post("/api/v1/agents/actions/record",
+                          json=action_record_body(agent, chk["check_id"], "db.read", {"q": 1}),
+                          headers=auth_headers(admin_token))
+    assert r.status_code == 200, r.text
+    action_id = r.json()["id"]
+    n = len(collector.requests)
+    await otel_export.export_org(db_session, org_id)
+    recs = collector.records(n)
+    rec = next(attrs(x) for x in recs if x["eventName"] == "pvp.action.recorded")
+    checked = next(attrs(x) for x in recs if x["eventName"] == "pvp.action.checked")
+    action = await db_session.get(AgentAction, action_id)
+    await db_session.refresh(action)
+    assert rec["pvp.event.id"] == str(action_id) and rec["pvp.check.id"] == checked["pvp.event.id"]
+    assert rec["pvp.evidence.sha256"] == action.evidence_sha256 and len(action.evidence_sha256) == 64
+    # the receipt's action is the evidence: its hash is the one in the record
+    from app.pvp.evidence import evidence_hash
+    receipt = (await client.get(f"/api/v1/pvp/receipts/{action_id}", headers=auth_headers(admin_token))).json()
+    assert evidence_hash(receipt["action"]) == rec["pvp.evidence.sha256"]

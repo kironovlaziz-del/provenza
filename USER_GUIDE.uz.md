@@ -696,9 +696,12 @@ endpointlar. Grafana va uning ortidagi ogohlantirish qoidalari
 Settings → **SIEM & OpenTelemetry** (faqat admin) ikki qismdan iborat.
 
 **OpenTelemetry** har bir PVP qarorini (siyosat tekshiruvlari, yozib
-olingan harakatlar, LLM murojaatlari, delegatsiyalar va hodisalar)
+olingan harakatlar, LLM murojaatlari, delegatsiyalar va hodisalar) hamda
+egress sensori agentlar xostlarida ko‘rgan va qilgan ishlarni
 OpenTelemetry kollektoringizga log yozuvlari sifatida taxminan bir daqiqa
-ichida yuboradi. Kollektorning OTLP/HTTP manzilini va, agar u kalit talab
+ichida yuboradi. Har bir yozib olingan harakat o‘z imzolangan dalilining
+SHA-256 xeshini ko‘rsatadi, shuning uchun auditor trace’dan kvitansiyaga
+o‘ta oladi. Kollektorning OTLP/HTTP manzilini va, agar u kalit talab
 qilsa, bitta sarlavhani kiriting; biror narsa saqlanishidan oldin kollektor
 sinov yozuvini oladi. Yozuvlarda faqat metama’lumotlar bo‘ladi:
 argumentlar, promptlar va javoblar hech qachon yuborilmaydi. `traceparent`

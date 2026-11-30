@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `Config.TraceContext`: the W3C `traceparent` of the caller's span, sent
+  with each request so Provenza's decisions show inside the agent's own trace
+  in its OpenTelemetry export (three lines with OpenTelemetry, in the
+  README). Only a valid `traceparent` is sent; a hook that panics does not
+  fail the call.
+
 ## v0.1.0 (2026-11-29)
 
 First release. It has the same behaviour and the same bytes as the Python

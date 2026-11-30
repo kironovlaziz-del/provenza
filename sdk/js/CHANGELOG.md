@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- With `@opentelemetry/api` installed (an optional peer dependency) and a
+  span active, each request to Provenza carries the span's W3C
+  `traceparent`, so Provenza's decisions show inside the agent's own trace in
+  its OpenTelemetry export. Only `traceparent`; never `tracestate` or
+  baggage. Nothing changes without OpenTelemetry.
+
 ## 0.2.0 (2026-11-29)
 
 - The server's stable reason code (Provenza 0.6.0,

@@ -14,6 +14,12 @@ Failure classes matter here, because connected mode fails closed:
 
 Redirects are not followed: an agent key is never re-sent to wherever a
 redirect points. The agent key travels only as X-Agent-Key.
+
+With OpenTelemetry in the agent (opentelemetry-api installed and a span
+active), each request carries that span's W3C traceparent, so Provenza puts
+the check and the recorded action inside the agent's own trace
+(docs/opentelemetry.md). Only traceparent: never tracestate or baggage. It
+is correlation only, not part of any decision or signature.
 """
 
 import json
@@ -25,6 +31,30 @@ from provenza.errors import ProvenzaRequestError, ProvenzaUnavailable
 
 API = "/api/v1"
 USER_AGENT = "provenza-python"
+
+_W3C: Any = None        # opentelemetry's W3C trace context propagator, once found; False: not installed
+
+
+def trace_headers() -> Dict[str, str]:
+    """{"traceparent": ...} for the current OpenTelemetry span, or {} without
+    opentelemetry-api or without a valid span. Always the W3C format,
+    whatever propagator the application set globally."""
+    global _W3C
+    if _W3C is None:
+        try:
+            from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+            _W3C = TraceContextTextMapPropagator()
+        except Exception:   # noqa: BLE001 - not installed, or broken: no trace context
+            _W3C = False
+    if not _W3C:
+        return {}
+    carrier: Dict[str, str] = {}
+    try:
+        _W3C.inject(carrier)
+    except Exception:   # noqa: BLE001 - correlation must never fail a request
+        return {}
+    tp = carrier.get("traceparent")
+    return {"traceparent": tp} if isinstance(tp, str) and tp else {}
 
 
 def _detail(resp: httpx.Response) -> Any:
@@ -63,7 +93,7 @@ class Client:
         self._async: Optional[httpx.AsyncClient] = None
 
     def _headers(self, authenticated: bool) -> Dict[str, str]:
-        h = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+        h = {"User-Agent": USER_AGENT, "Accept": "application/json", **trace_headers()}
         if authenticated:
             if not self.api_key:
                 raise ProvenzaRequestError(401, "this agent has no API key", "")

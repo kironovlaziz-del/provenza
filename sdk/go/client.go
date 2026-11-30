@@ -26,12 +26,55 @@ import (
 const apiPrefix = "/api/v1"
 
 type client struct {
-	serverURL string
-	apiKey    string
-	http      *http.Client
+	serverURL    string
+	apiKey       string
+	http         *http.Client
+	traceContext func(context.Context) string // Config.TraceContext
 }
 
-func newClient(serverURL, apiKey string, timeout time.Duration, hc *http.Client) (*client, error) {
+// traceparent is the caller's W3C traceparent for ctx, or "" when there is no
+// hook, the hook gives something else, or it panics: correlation must never
+// fail a request.
+func (c *client) traceparent(ctx context.Context) (tp string) {
+	if c.traceContext == nil {
+		return ""
+	}
+	defer func() {
+		if recover() != nil {
+			tp = ""
+		}
+	}()
+	tp = strings.TrimSpace(c.traceContext(ctx))
+	if !validTraceparent(tp) {
+		return ""
+	}
+	return tp
+}
+
+// validTraceparent: version 00, a 32-hex trace id and a 16-hex span id, both
+// lowercase and not all zeros, and 2-hex flags (W3C Trace Context).
+func validTraceparent(tp string) bool {
+	p := strings.Split(tp, "-")
+	if len(p) != 4 || p[0] != "00" || !lowerHex(p[1], 32) || !lowerHex(p[2], 16) || !lowerHex(p[3], 2) {
+		return false
+	}
+	return strings.Trim(p[1], "0") != "" && strings.Trim(p[2], "0") != ""
+}
+
+func lowerHex(s string, n int) bool {
+	if len(s) != n {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func newClient(serverURL, apiKey string, timeout time.Duration, hc *http.Client,
+	traceContext func(context.Context) string) (*client, error) {
 	if !strings.HasPrefix(serverURL, "https://") && !strings.HasPrefix(serverURL, "http://") {
 		return nil, &ConfigError{"ServerURL must start with https:// (or http:// for a local server)"}
 	}
@@ -43,7 +86,8 @@ func newClient(serverURL, apiKey string, timeout time.Duration, hc *http.Client)
 		}
 	}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &client{serverURL: strings.TrimRight(serverURL, "/"), apiKey: apiKey, http: &c}, nil
+	return &client{serverURL: strings.TrimRight(serverURL, "/"), apiKey: apiKey, http: &c,
+		traceContext: traceContext}, nil
 }
 
 func (c *client) do(ctx context.Context, method, path string, body any, authenticated bool) (map[string]any, error) {
@@ -61,6 +105,9 @@ func (c *client) do(ctx context.Context, method, path string, body any, authenti
 	}
 	req.Header.Set("User-Agent", "provenza-go")
 	req.Header.Set("Accept", "application/json")
+	if tp := c.traceparent(ctx); tp != "" {
+		req.Header.Set("Traceparent", tp)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

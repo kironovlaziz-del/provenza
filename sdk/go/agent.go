@@ -54,6 +54,13 @@ type Config struct {
 	Timeout         time.Duration // per request, default 10s
 	HTTPClient      *http.Client
 	Logger          *slog.Logger // where gaps and fail-open runs are reported (default slog.Default())
+	// TraceContext gives the W3C traceparent of the caller's span in ctx, sent
+	// with each request so Provenza puts the check and the record inside the
+	// agent's own trace. Optional; the SDK has no OpenTelemetry dependency, so
+	// with OpenTelemetry it is three lines (see the README). A value that is
+	// not a valid traceparent is not sent. An HTTPClient whose transport is
+	// otelhttp.NewTransport sends the trace context itself.
+	TraceContext func(ctx context.Context) string
 }
 
 // Agent governs, records and signs an AI agent's actions.
@@ -160,7 +167,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 				return nil, &ConfigError{"this agent is not enrolled: set EnrollmentToken (or PROVENZA_TOKEN), " +
 					"issued in Provenza under Agents -> New agent"}
 			}
-			c, err := newClient(serverURL, "", timeout, cfg.HTTPClient)
+			c, err := newClient(serverURL, "", timeout, cfg.HTTPClient, cfg.TraceContext)
 			if err != nil {
 				return nil, err
 			}
@@ -171,7 +178,7 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 				return nil, err
 			}
 		}
-		if a.client, err = newClient(serverURL, identity.APIKey, timeout, cfg.HTTPClient); err != nil {
+		if a.client, err = newClient(serverURL, identity.APIKey, timeout, cfg.HTTPClient, cfg.TraceContext); err != nil {
 			return nil, err
 		}
 	}

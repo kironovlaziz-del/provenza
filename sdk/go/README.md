@@ -90,6 +90,33 @@ If a call ran but could not be recorded on the server, its result still
 stands. A signed gap is written to the local log, and a warning goes to
 `Config.Logger` (default `slog.Default()`).
 
+## OpenTelemetry
+
+The SDK has no dependencies beyond the standard library, so it does not
+import OpenTelemetry. To put Provenza's decisions inside your agent's own
+trace in its [OpenTelemetry export](../../docs/opentelemetry.md), give it
+the span's W3C `traceparent`:
+
+```go
+import "go.opentelemetry.io/otel/trace"
+
+agent, err := provenza.New(ctx, provenza.Config{
+	// ...
+	TraceContext: func(ctx context.Context) string {
+		sc := trace.SpanContextFromContext(ctx)
+		if !sc.IsValid() {
+			return ""
+		}
+		return "00-" + sc.TraceID().String() + "-" + sc.SpanID().String() + "-" + sc.TraceFlags().String()
+	},
+})
+```
+
+Each request then carries the span of the `ctx` you passed to `Call`, a
+background record too. A value that is not a valid `traceparent` is not
+sent, and a hook that panics does not fail the call. An `HTTPClient` whose
+transport is `otelhttp.NewTransport(...)` sends the trace context by itself.
+
 ## Provenza's gateways
 
 ```go

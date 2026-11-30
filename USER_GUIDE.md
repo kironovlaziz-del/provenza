@@ -650,8 +650,10 @@ the alert rules behind it are described in
 Settings → **SIEM & OpenTelemetry** (admin only) has two parts.
 
 **OpenTelemetry** sends every PVP decision (policy checks, recorded
-actions, LLM calls, delegations and incidents) to your OpenTelemetry
-collector as log records, within about a minute. Set the collector's
+actions, LLM calls, delegations and incidents) and what the egress sensor
+saw and did on the agents' hosts to your OpenTelemetry collector as log
+records, within about a minute. Each recorded action names the SHA-256 of
+its signed evidence, so an auditor goes from a trace to the receipt. Set the collector's
 OTLP/HTTP address and, if it needs a key, one header; the collector gets a
 test record before anything is saved. Records hold metadata only, never
 arguments, prompts or outputs. An agent that sends a `traceparent` sees the

@@ -61,15 +61,21 @@
   },
   "devDependencies": {
     "@langchain/core": "^1.2.17",
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/context-async-hooks": "^2.12.1",
     "@types/node": "^20.19.0",
     "openai": "^7.32.0",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
-    "@langchain/core": ">=0.3"
+    "@langchain/core": ">=0.3",
+    "@opentelemetry/api": ">=1.0"
   },
   "peerDependenciesMeta": {
     "@langchain/core": {
+      "optional": true
+    },
+    "@opentelemetry/api": {
       "optional": true
     }
   }

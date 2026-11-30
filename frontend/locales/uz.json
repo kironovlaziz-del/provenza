@@ -624,7 +624,7 @@
   },
   "otel": {
     "title": "OpenTelemetry",
-    "hint": "Provenza har bir PVP qarorini - siyosat tekshiruvlari, yozib olingan harakatlar, LLM murojaatlari, delegatsiyalar va hodisalarni - OpenTelemetry kollektoringizga log yozuvlari sifatida taxminan bir daqiqa ichida yuboradi. Faqat metama'lumotlar: argumentlar, promptlar va javoblar hech qachon yuborilmaydi. Agent W3C traceparent yuborsa, uning qarorlari agentning o'z trace'i ichida ko'rinadi. Eksport yoqilgan paytdan boshlanadi; undan oldingi hodisalar yuborilmaydi.",
+    "hint": "Provenza har bir PVP qarorini - siyosat tekshiruvlari, yozib olingan harakatlar, LLM murojaatlari, delegatsiyalar va hodisalarni - hamda egress sensori ko'rgan va qilgan ishlarni OpenTelemetry kollektoringizga log yozuvlari sifatida taxminan bir daqiqa ichida yuboradi. Faqat metama'lumotlar: argumentlar, promptlar va javoblar hech qachon yuborilmaydi. Agent W3C traceparent yuborsa, uning qarorlari agentning o'z trace'i ichida ko'rinadi. Eksport yoqilgan paytdan boshlanadi; undan oldingi hodisalar yuborilmaydi.",
     "state": "Eksport",
     "on": "yoqilgan",
     "off": "o'chirilgan",
