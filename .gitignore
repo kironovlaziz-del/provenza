@@ -51,3 +51,9 @@ backend/celerybeat-schedule.db
 sensor/provenza-sensor
 deploy/observability/alertmanager-secret
 deploy/observability/prod/alertmanager-secret
+
+# Coverage output (pytest --cov)
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
