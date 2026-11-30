@@ -624,7 +624,7 @@
   },
   "otel": {
     "title": "OpenTelemetry",
-    "hint": "Provenza sends every PVP decision - policy checks, recorded actions, LLM calls, delegations and incidents - to your OpenTelemetry collector as log records, within about a minute. Metadata only: never arguments, prompts or outputs. When an agent sends a W3C traceparent, its decisions appear inside the agent's own trace. The export starts when it is switched on; earlier events are not sent.",
+    "hint": "Provenza sends every PVP decision - policy checks, recorded actions, LLM calls, delegations and incidents - and what the egress sensor saw and did to your OpenTelemetry collector as log records, within about a minute. Metadata only: never arguments, prompts or outputs. When an agent sends a W3C traceparent, its decisions appear inside the agent's own trace. The export starts when it is switched on; earlier events are not sent.",
     "state": "Export",
     "on": "on",
     "off": "off",

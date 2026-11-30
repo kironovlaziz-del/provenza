@@ -95,6 +95,16 @@ If a call ran but could not be recorded on the server, the result still
 stands. A signed gap is written to the local log, and a process warning
 `PROVENZA_UNRECORDED` is emitted.
 
+## OpenTelemetry
+
+With `@opentelemetry/api` installed (an optional peer dependency) and a span
+active, each request to Provenza carries that span's W3C `traceparent`.
+Provenza keeps it with the check and the recorded action, so the decisions
+show inside your agent's own trace in its
+[OpenTelemetry export](../../docs/opentelemetry.md). Nothing to set up. Only
+`traceparent` is sent, never `tracestate` or baggage, and it takes no part
+in a decision or a signature.
+
 ## Auto-instrumentation
 
 ```ts

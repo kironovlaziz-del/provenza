@@ -13,6 +13,18 @@ What goes out
   stable reason code, the OWASP codes found in the reason, tokens, duration. Never arguments,
   prompts, outputs, the free-text reason or incident details.
 
+  A recorded action also names its signed evidence: the SHA-256 of the
+  action's PVP evidence (the leaf a seal commits to) and the check it was
+  recorded against. From a trace, the receipt is found by the event id and
+  recognised by that hash; from a receipt, the record by the same hash.
+
+  The egress sensor's events too: what it observed or refused for a governed
+  workload (a connection, a write, a program, an attempt to get around the
+  sensor - egress_violations) and what it did to the workload's processes
+  (froze, killed, thawed, could not stop - the audit log's processes_* rows).
+  The same metadata the SIEM feed (docs/siem-export.md) and the audit log
+  carry: destination, path or program, process name, never contents.
+
   Attributes are PVP's own (pvp.*), so the protocol is named in every
   record, plus the OpenTelemetry GenAI semantic conventions where one fits
   (gen_ai.agent.id, gen_ai.tool.name, gen_ai.operation.name,
@@ -68,9 +80,12 @@ from app.core.errors import api_error
 from app.core.outbound import _allowlist, guarded_async_client, validate_url
 from app.models.agent import Agent
 from app.models.agent_action import ActionCheck, AgentAction, AgentIncident
+from app.models.audit_log import AIAuditLog
 from app.models.delegation import DelegationHop
+from app.models.egress_sensor import EgressSensor, EgressViolation, EgressWorkload
 from app.models.gateway import GatewayCall
 from app.models.otel_export import OtelExportSettings
+from app.services.egress_sensor import CONTAINMENT_ACTIONS, TAMPER_KINDS
 
 LOGS_PATH = "/v1/logs"
 SCOPE_NAME = "provenza.pvp"
@@ -91,8 +106,24 @@ SOURCES: Tuple[Tuple[str, Any], ...] = (
     ("llm.call", GatewayCall),
     ("delegation.hop", DelegationHop),
     ("incident.created", AgentIncident),
+    ("sensor.event", EgressViolation),
+    ("sensor.containment", AIAuditLog),
 )
 KINDS = tuple(k for k, _ in SOURCES)
+
+# The audit log's rows of the sensor's containment events
+# (egress_sensor.CONTAINMENT_ACTIONS) -> what the record says
+CONTAINMENT = {audit: ("not_stopped" if audit == "processes_not_stopped" else what)
+               for what, audit in CONTAINMENT_ACTIONS.items()}
+# An attempt to get around the sensor (egress_sensor.TAMPER_KINDS) is an
+# error, whatever the sensor did about it.
+# A sensor event is dated by the sensor (a buffered event can be days old), so
+# its created_at says nothing about when its row was written. Its rows are
+# taken only up to the newest id an earlier run saw (kept under this suffix):
+# a row whose id was taken before then has had at least a run's interval to
+# commit, so a transaction still open is not skipped.
+SEEN = "@seen"
+_BY_ID_ONLY = ("sensor.event",)
 
 # OpenTelemetry severity numbers
 INFO, WARN, ERROR = 9, 13, 17
@@ -192,11 +223,25 @@ async def _settings_row(db: AsyncSession, org_id: int) -> OtelExportSettings:
     return await get_settings(db, org_id)
 
 
+def _only(kind: str, model: Any) -> List[Any]:
+    """The rows of a model that are this kind's events."""
+    if kind == "sensor.containment":
+        return [model.entity_type == "egress_workload", model.action.in_(tuple(CONTAINMENT))]
+    return []
+
+
+async def _newest(db: AsyncSession, kind: str, model: Any) -> int:
+    q = select(func.coalesce(func.max(model.id), 0))
+    return int((await db.execute(q)).scalar_one())
+
+
 async def current_cursors(db: AsyncSession) -> Dict[str, int]:
     """The newest id of every kind: where an export switched on now starts."""
     out = {}
     for kind, model in SOURCES:
-        out[kind] = int((await db.execute(select(func.coalesce(func.max(model.id), 0)))).scalar_one())
+        out[kind] = await _newest(db, kind, model)
+        if kind in _BY_ID_ONLY:
+            out[kind + SEEN] = out[kind]
     return out
 
 
@@ -334,7 +379,10 @@ def record(kind: str, ev: Dict[str, Any], row: Any, names: Dict[int, str]) -> Di
             attrs.append(("pvp.incident.type", ev.get("incident_type")))
             title = "PVP check"
         else:
-            attrs += [("pvp.duration_ms", ev.get("duration_ms")), ("pvp.checked", ev.get("has_check"))]
+            attrs += [("pvp.duration_ms", ev.get("duration_ms")), ("pvp.checked", ev.get("has_check")),
+                      ("pvp.check.id", _id(getattr(row, "check_id", None))),
+                      ("pvp.executed_by", getattr(row, "executed_by", None)),
+                      ("pvp.evidence.sha256", getattr(row, "evidence_sha256", None))]
             title = "PVP action"
         severity = _decision_severity(decision)
         body = f"{title}: {decision or 'recorded'} {action_type or 'action'} {tool or ''}".rstrip()
@@ -364,13 +412,17 @@ def record(kind: str, ev: Dict[str, Any], row: Any, names: Dict[int, str]) -> Di
         ]
         severity = INFO if ev.get("verified") else WARN
         body = f"PVP delegation: agent {agent_id} -> agent {to} (depth {ev.get('depth')})"
+    elif kind == "sensor.event":
+        attrs, severity, body = _sensor_event(ev, common)
+    elif kind == "sensor.containment":
+        attrs, severity, body = _containment(ev, common)
     else:  # incident.created
         sev = ev.get("severity")
         attrs = common + [("pvp.incident.type", ev.get("incident_type")), ("pvp.incident.severity", sev)]
         severity = ERROR if sev in ("critical", "high") else WARN if sev == "medium" else INFO
         body = f"PVP incident: {ev.get('incident_type') or 'unknown'} ({sev or 'unknown'})"
     out: Dict[str, Any] = {
-        "timeUnixNano": _nanos(getattr(row, "created_at", None)),
+        "timeUnixNano": _nanos(ev.get("at") or getattr(row, "created_at", None)),
         "observedTimeUnixNano": _nanos(None),
         "severityNumber": severity,
         "severityText": _SEVERITY_TEXT[severity],
@@ -382,6 +434,102 @@ def record(kind: str, ev: Dict[str, Any], row: Any, names: Dict[int, str]) -> Di
     if trace_id and span_id:
         out["traceId"], out["spanId"] = trace_id, span_id
     return out
+
+
+def _id(v: Any) -> Optional[str]:
+    return str(v) if v is not None else None
+
+
+def _sensor_common(ev: Dict[str, Any]) -> List[Tuple[str, Any]]:
+    return [
+        ("pvp.sensor.id", _id(ev.get("sensor_id"))),
+        ("pvp.sensor.name", ev.get("sensor_name")),
+        ("host.name", ev.get("hostname")),
+        ("pvp.workload.id", _id(ev.get("workload_id"))),
+    ]
+
+
+def _sensor_event(ev: Dict[str, Any], common: List[Tuple[str, Any]]) -> Tuple[List[Tuple[str, Any]], int, str]:
+    """What the sensor observed or refused for a governed workload: a
+    connection (connect, send, dns, family), a write or a program outside the
+    agent's own rules (write, exec), an attempt to get around the sensor
+    (TAMPER_KINDS)."""
+    kind, action, target = ev.get("kind"), ev.get("action"), ev.get("dst_name")
+    attrs = common + _sensor_common(ev) + [
+        ("pvp.sensor.action", action),
+        ("pvp.sensor.kind", kind),
+        ("pvp.sensor.target", target),
+        ("process.executable.name", ev.get("comm")),
+        ("pvp.sensor.cgroup", ev.get("cgroup")),
+        ("pvp.sensor.count", ev.get("count")),
+        ("pvp.sensor.isolated", ev.get("isolated")),
+    ]
+    if kind == "write":
+        attrs.append(("file.path", target))
+    elif kind == "exec":
+        attrs.append(("process.executable.path", target))
+    elif kind not in TAMPER_KINDS:
+        attrs += [("network.transport", (ev.get("protocol") or "").lower() or None),
+                  ("server.address", target or ev.get("dst_ip")),
+                  ("server.port", ev.get("dst_port")),
+                  ("network.peer.address", ev.get("dst_ip"))]
+    if kind in TAMPER_KINDS:
+        severity = ERROR
+    else:
+        severity = INFO if action in ("observed", "allowed") else WARN
+    where = target or ev.get("dst_ip") or ""
+    if ev.get("dst_port") and kind not in ("write", "exec") and kind not in TAMPER_KINDS:
+        where = f"{where}:{ev.get('dst_port')}"
+    body = f"Sensor: {action or 'unknown'} {kind or 'event'} {where}".rstrip()
+    return attrs, severity, body
+
+
+def _containment(ev: Dict[str, Any], common: List[Tuple[str, Any]]) -> Tuple[List[Tuple[str, Any]], int, str]:
+    """What the sensor did to a workload's processes. Never the free-text
+    reason of a stop that did not happen (its incident holds it)."""
+    what = ev.get("containment")
+    attrs = common + _sensor_common(ev) + [
+        ("pvp.containment.action", what),
+        ("pvp.containment.processes", ev.get("processes")),
+        ("pvp.sensor.cgroup", ev.get("cgroup")),
+    ]
+    severity = ERROR if what == "not_stopped" else INFO if what == "thawed" else WARN
+    body = f"Sensor: processes {what or 'unknown'} for workload {ev.get('workload_id')}"
+    return attrs, severity, body
+
+
+def _iso(v: Any) -> Optional[datetime]:
+    if isinstance(v, datetime):
+        return v
+    if isinstance(v, str):
+        try:
+            return datetime.fromisoformat(v)
+        except ValueError:
+            return None
+    return None
+
+
+def to_event(kind: str, row: Any, sensors: Dict[int, Tuple[str, Optional[str]]],
+             workloads: Dict[int, Optional[int]]) -> Optional[Dict[str, Any]]:
+    """The event of one row: obs_hooks.to_event for the live view's kinds;
+    the sensor's from its own rows. None: not sent (an LLM call's own action
+    row is sent as llm.call)."""
+    if kind == "sensor.event":
+        name, host = sensors.get(row.sensor_id, (None, None))
+        return {"id": row.id, "agent_id": workloads.get(row.workload_id), "sensor_id": row.sensor_id,
+                "sensor_name": name, "hostname": host, "workload_id": row.workload_id, "action": row.action,
+                "kind": row.kind, "protocol": row.protocol, "dst_ip": row.dst_ip, "dst_port": row.dst_port,
+                "dst_name": row.dst_name, "comm": row.comm, "cgroup": row.cgroup, "count": row.count,
+                "isolated": row.isolated}
+    if kind == "sensor.containment":
+        m = row.metadata_json or {}
+        wid = m.get("workload_id", row.entity_id)
+        return {"id": row.id, "agent_id": m.get("agent_id"), "sensor_id": m.get("sensor_id"),
+                "sensor_name": m.get("sensor_name"), "hostname": m.get("hostname"), "workload_id": wid,
+                "containment": CONTAINMENT.get(row.action), "processes": m.get("processes"),
+                "cgroup": m.get("cgroup"), "at": _iso(m.get("at"))}
+    item = obs_hooks.to_event(row)
+    return item[1] if item is not None else None
 
 
 def _resource(org_id: int) -> Dict[str, Any]:
@@ -468,15 +616,58 @@ _UNREAD = {
                     "signer_pq_public_key"),
     AgentIncident: ("details",),
 }
+_UNREAD_KIND = {"sensor.containment": ("prev_hash", "record_hash")}
 
 
-async def _batch(db: AsyncSession, org_id: int, model: Any, after: int, cutoff: datetime) -> List[Any]:
-    q = (select(model).where(model.org_id == org_id, model.id > after, model.created_at <= cutoff)
+async def _batch(db: AsyncSession, org_id: int, kind: str, model: Any, after: int, cutoff: datetime,
+                 upto: Optional[int] = None) -> List[Any]:
+    """Rows after the cursor: at least LAG_SECONDS old, or - for a kind dated
+    by the sensor - no newer than the id an earlier run saw (upto)."""
+    if kind in _BY_ID_ONLY:
+        if not upto or upto <= after:
+            return []
+        when = [model.id <= upto]
+    else:
+        when = [model.created_at <= cutoff]
+    q = (select(model).where(model.org_id == org_id, model.id > after, *when, *_only(kind, model))
          .order_by(model.id).limit(BATCH))
-    unread = _UNREAD.get(model)
+    unread = _UNREAD.get(model, ()) + _UNREAD_KIND.get(kind, ())
     if unread:
         q = q.options(*(defer(getattr(model, c)) for c in unread))
     return list((await db.execute(q)).scalars().all())
+
+
+async def _scanned(db: AsyncSession, org_id: int, model: Any, after: int, cutoff: datetime) -> int:
+    """For a kind that is some of a table's rows (the audit log's containment
+    rows): the newest id the cursor may move to when this run found fewer than
+    a batch - every row up to it was looked at - so the next run does not read
+    the same rows of other kinds again. It stops before the first row still
+    too young to be sure of, as the batch itself does."""
+    young = (await db.execute(select(func.min(model.id)).where(
+        model.org_id == org_id, model.id > after, model.created_at > cutoff))).scalar()
+    q = select(func.max(model.id)).where(model.org_id == org_id, model.id > after, model.created_at <= cutoff)
+    if young is not None:
+        q = q.where(model.id < young)
+    return int((await db.execute(q)).scalar() or after)
+
+
+async def _sensor_names(db: AsyncSession, org_id: int, rows: List[Any]) -> Tuple[Dict[int, Tuple[str, Optional[str]]],
+                                                                                  Dict[int, Optional[int]]]:
+    """sensor id -> (name, hostname) and workload id -> agent id, for the
+    sensor's events."""
+    sids = {r.sensor_id for r in rows if r.sensor_id is not None}
+    wids = {r.workload_id for r in rows if r.workload_id is not None}
+    sensors: Dict[int, Tuple[str, Optional[str]]] = {}
+    workloads: Dict[int, Optional[int]] = {}
+    if sids:
+        q = select(EgressSensor.id, EgressSensor.name, EgressSensor.hostname).where(
+            EgressSensor.org_id == org_id, EgressSensor.id.in_(sids))
+        sensors = {i: (n, h) for i, n, h in (await db.execute(q)).all()}
+    if wids:
+        q = select(EgressWorkload.id, EgressWorkload.agent_id).where(
+            EgressWorkload.org_id == org_id, EgressWorkload.id.in_(wids))
+        workloads = dict((await db.execute(q)).all())
+    return sensors, workloads
 
 
 async def _names(db: AsyncSession, org_id: int, ids: Iterable[int]) -> Dict[int, str]:
@@ -504,24 +695,47 @@ async def export_org(db: AsyncSession, org_id: int) -> Dict[str, Any]:
             decrypt_secret(row.header_value_enc)
         except ValueError:
             return await _note(db, org_id, rev, error=ExportError("otel.header_unreadable"))
-    cursors: Dict[str, int] = {k: int((row.cursors or {}).get(k) or 0) for k in KINDS}
+    stored = dict(row.cursors or {})
+    cursors: Dict[str, int] = {}
+    for kind, model in SOURCES:
+        if kind in stored:
+            cursors[kind] = int(stored.get(kind) or 0)
+        else:
+            # a kind added after the export was switched on starts now too:
+            # the past is not replayed
+            cursors[kind] = await _newest(db, kind, model)
+    # for the kinds dated by the sensor: the newest id the previous run saw
+    # (rows up to it are sent now), and the newest now (for the next run)
+    upto = {k: int(stored.get(k + SEEN) or cursors[k]) for k in _BY_ID_ONLY}
+    seen = {k + SEEN: await _newest(db, k, m) for k, m in SOURCES if k in _BY_ID_ONLY}
+    cursors.update(seen)
     sent, note = 0, None
     for _ in range(MAX_ROUNDS):
         cutoff = _now() - timedelta(seconds=LAG_SECONDS)
-        rows_by_kind = {kind: await _batch(db, org_id, model, cursors[kind], cutoff) for kind, model in SOURCES}
+        rows_by_kind = {kind: await _batch(db, org_id, kind, model, cursors[kind], cutoff, upto.get(kind))
+                        for kind, model in SOURCES}
         if not any(rows_by_kind.values()):
+            for kind, model in SOURCES:
+                if _only(kind, model):
+                    cursors[kind] = max(cursors[kind], await _scanned(db, org_id, model, cursors[kind], cutoff))
             break
         ids = [getattr(r, "agent_id", None) for rs in rows_by_kind.values() for r in rs]
         ids += [getattr(r, "from_agent_id", None) for r in rows_by_kind["delegation.hop"]]
         ids += [getattr(r, "to_agent_id", None) for r in rows_by_kind["delegation.hop"]]
-        names = await _names(db, org_id, ids)
+        sensors, workloads = await _sensor_names(db, org_id, rows_by_kind["sensor.event"])
+        ids += list(workloads.values())
+        ids += [(r.metadata_json or {}).get("agent_id") for r in rows_by_kind["sensor.containment"]]
+        names = await _names(db, org_id, [i for i in ids if isinstance(i, int)])
         records, moved = [], dict(cursors)
+        for kind, model in SOURCES:
+            if _only(kind, model) and len(rows_by_kind[kind]) < BATCH:
+                moved[kind] = max(moved[kind], await _scanned(db, org_id, model, cursors[kind], cutoff))
         for kind, rows in rows_by_kind.items():
             for r in rows:
                 moved[kind] = max(moved[kind], r.id)
-                item = obs_hooks.to_event(r)
-                if item is not None:               # LLM calls' own action rows are sent as llm.call
-                    records.append(record(kind, item[1], r, names))
+                ev = to_event(kind, r, sensors, workloads)
+                if ev is not None:                 # LLM calls' own action rows are sent as llm.call
+                    records.append(record(kind, ev, r, names))
         if records:
             try:
                 note = await send_stored(row, payload(org_id, records)) or note

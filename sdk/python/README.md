@@ -152,6 +152,15 @@ queued; that is the price of not waiting.
 Refusals are always recorded before the exception is raised, so
 `ProvenzaDenied.action_id` is known at once.
 
+## OpenTelemetry
+
+With `opentelemetry-api` installed and a span active, each request to
+Provenza carries that span's W3C `traceparent`. Provenza keeps it with the
+check and the recorded action, so the decisions show inside your agent's own
+trace in its [OpenTelemetry export](../../docs/opentelemetry.md). Nothing to
+set up. Only `traceparent` is sent, never `tracestate` or baggage, and it
+takes no part in a decision or a signature.
+
 ## Auto-instrumentation
 
 ```python
