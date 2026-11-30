@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use Provenza in your work, please cite it as below."
+type: software
+title: "Provenza"
+abstract: >-
+  Open-source, self-hosted AI governance platform for AI agents and shadow
+  AI: every tool call is checked against signed policies before it runs, a
+  kill switch stops one agent or all of them, and a signed audit log and
+  proof of authority can be verified offline by anyone.
+authors:
+  - given-names: Laziz
+    family-names: Kironov
+repository-code: "https://github.com/kironovlaziz-del/provenza"
+license: Apache-2.0
+keywords:
+  - AI governance
+  - AI agents
+  - agent security
+  - Model Context Protocol
+  - audit log
+  - shadow AI
+  - kill switch
