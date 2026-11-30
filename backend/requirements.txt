@@ -6,7 +6,7 @@ uvicorn[standard]==0.32.1
 # Database
 sqlalchemy==2.0.36
 asyncpg==0.32.0
-alembic==1.14.0
+alembic==1.20.1
 
 # Config & validation
 pydantic==2.14.1
