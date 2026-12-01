@@ -166,6 +166,22 @@ jobs:
           shellcheck agent/install/install-agent.sh
           pwsh -NoProfile -Command '$e = $null; [System.Management.Automation.Language.Parser]::ParseFile("agent/install/install-agent.ps1", [ref]$null, [ref]$e) | Out-Null; if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }'
 
+  shared-code:
+    name: Shared code (proxy and sensor copies match)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # proxy/internal/{canon,trust} and sensor/internal/{canon,trust} are
+      # copies. They may differ only in the import path (and the sensor adds
+      # command.go); see scripts/check-shared-code.sh.
+      - name: Copies of canon and trust match
+        run: |
+          shellcheck scripts/check-shared-code.sh
+          scripts/check-shared-code.sh
+
   dependency-audit:
     name: Dependency audit (known vulnerabilities)
     runs-on: ubuntu-latest
