@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -19,7 +20,7 @@ const PROMPT = "patient John Smith, diagnosis ...";
 // signatures of the recorded actions (a short hex-like "abc" could: flaky)
 const QUERY_SECRET = "sk-query-secret-do-not-record";
 const realFetch = globalThis.fetch;
-let provider, server, agent;
+let provider, server, agent, dir;
 
 beforeEach(async () => {
   provider = [];
@@ -31,14 +32,17 @@ beforeEach(async () => {
       { status: 200, headers: { "content-type": "application/json" } });
   };
   server = new FakeProvenza();
+  dir = mkdtempSync(join(tmpdir(), "pvz-auto-"));
   agent = await Agent.create({ serverUrl: SERVER, enrollmentToken: "pvz_enr_" + "x".repeat(20),
-                               identityPath: join(mkdtempSync(join(tmpdir(), "pvz-auto-")), "id.json"), fetch: server.fetch });
+                               identityPath: join(dir, "id.json"), fetch: server.fetch });
   await instrument(agent);
 });
 
-afterEach(() => {
+afterEach(async () => {
   uninstrument();
   globalThis.fetch = realFetch;
+  if (dir) await rm(dir, { recursive: true, force: true });
+  dir = undefined;
 });
 
 const egress = () => [...server.checks.values()].filter((c) => c.action_type === "egress");

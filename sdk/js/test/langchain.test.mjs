@@ -4,9 +4,10 @@
 
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { afterEach, describe, test } from "node:test";
 
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
@@ -15,10 +16,14 @@ import { Agent, ProvenzaDenied } from "../dist/index.js";
 import { governTool, governTools } from "../dist/integrations/langchain.js";
 import { FakeProvenza, SERVER } from "./fake-server.mjs";
 
+const dirs = [];
+const tmp = () => { const dir = mkdtempSync(join(tmpdir(), "pvz-lc-")); dirs.push(dir); return dir; };
+afterEach(async () => { while (dirs.length) await rm(dirs.pop(), { recursive: true, force: true }); });
+
 async function setup() {
   const server = new FakeProvenza();
   const agent = await Agent.create({ serverUrl: SERVER, enrollmentToken: "pvz_enr_" + "x".repeat(20),
-                                     identityPath: join(mkdtempSync(join(tmpdir(), "pvz-lc-")), "id.json"), fetch: server.fetch });
+                                     identityPath: join(tmp(), "id.json"), fetch: server.fetch });
   const ran = [];
   const search = tool(async ({ query, limit = 3 }) => { ran.push(query); return `${limit} results for ${query}`; },
                       { name: "search", description: "Search the knowledge base.",

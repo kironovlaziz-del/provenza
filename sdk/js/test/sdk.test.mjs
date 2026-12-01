@@ -5,9 +5,10 @@
 import assert from "node:assert/strict";
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, describe } from "node:test";
+import { afterEach, test, describe } from "node:test";
 
 import { Agent, canonical, contentHash, ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied,
          ProvenzaUnavailable, proxyDescriptor, proxyHeaders, verifyAuditLog } from "../dist/index.js";
@@ -17,7 +18,9 @@ import { gatewayOptions } from "../dist/integrations/openai.js";
 import { FakeProvenza, SERVER } from "./fake-server.mjs";
 
 const vectors = JSON.parse(readFileSync(new URL("../../testdata/canonical-vectors.json", import.meta.url), "utf8"));
-const tmp = () => mkdtempSync(join(tmpdir(), "provenza-js-"));
+const dirs = [];
+const tmp = () => { const dir = mkdtempSync(join(tmpdir(), "provenza-js-")); dirs.push(dir); return dir; };
+afterEach(async () => { while (dirs.length) await rm(dirs.pop(), { recursive: true, force: true }); });
 
 async function connected(server, extra = {}) {
   const dir = tmp();
