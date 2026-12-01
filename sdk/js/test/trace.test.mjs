@@ -8,6 +8,7 @@
 
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, describe, before } from "node:test";
@@ -51,18 +52,23 @@ describe("trace context", () => {
   test("a governed call carries the agent's trace", async () => {
     const server = new FakeProvenza();
     const { headers, fetch } = seeing(server);
-    const agent = await Agent.create({ name: "trace-bot", serverUrl: SERVER, enrollmentToken: "pvz_enr_" + "x".repeat(20),
-                                       identityPath: join(mkdtempSync(join(tmpdir(), "provenza-js-")), "id.json"), fetch });
-    const read = agent.tool("db.read", async (q) => ({ rows: 1 }));
-    headers.length = 0;
-    assert.deepEqual(await inSpan(() => read({ q: "select 1" })), { rows: 1 });
-    const governed = headers.filter((h) => "x-agent-key" in h);
-    assert.ok(governed.length >= 2, "the check and the record");
-    for (const h of governed) assert.equal(h.traceparent, TRACEPARENT);
-    assert.ok(!headers.some((h) => "tracestate" in h || "baggage" in h));
+    const dir = mkdtempSync(join(tmpdir(), "provenza-js-"));
+    try {
+      const agent = await Agent.create({ name: "trace-bot", serverUrl: SERVER, enrollmentToken: "pvz_enr_" + "x".repeat(20),
+                                         identityPath: join(dir, "id.json"), fetch });
+      const read = agent.tool("db.read", async (q) => ({ rows: 1 }));
+      headers.length = 0;
+      assert.deepEqual(await inSpan(() => read({ q: "select 1" })), { rows: 1 });
+      const governed = headers.filter((h) => "x-agent-key" in h);
+      assert.ok(governed.length >= 2, "the check and the record");
+      for (const h of governed) assert.equal(h.traceparent, TRACEPARENT);
+      assert.ok(!headers.some((h) => "tracestate" in h || "baggage" in h));
 
-    headers.length = 0;
-    await read({ q: "select 2" });                                        // outside a span: none
-    assert.ok(headers.length && !headers.some((h) => "traceparent" in h));
+      headers.length = 0;
+      await read({ q: "select 2" });                                    // outside a span: none
+      assert.ok(headers.length && !headers.some((h) => "traceparent" in h));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
