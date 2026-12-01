@@ -1,0 +1,70 @@
+# CodeQL code scanning (advanced setup).
+#
+# Replaces GitHub's default setup, which does not run on pull requests from
+# forks: with the "CodeQL" check required on main, an outside contributor's
+# pull request could never be merged. The languages and the query suite are
+# the ones default setup used: GitHub Actions, C/C++ (the sensor's BPF
+# programs), Go, JavaScript/TypeScript and Python, default queries.
+#
+# Default setup must be switched off (Settings -> Code security -> CodeQL)
+# for the results of this workflow to be accepted.
+
+name: CodeQL
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "41 3 * * 2"
+
+# Read-only unless a job asks for more.
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read            # the workflow's own run, for the analysis
+      security-events: write   # upload the results to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: c-cpp
+            build-mode: none
+          - language: go
+            build-mode: autobuild
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Go (build-mode autobuild) is built by CodeQL itself, no build step
+      # needed; the other languages need no build. Default query suite.
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          category: "/language:${{ matrix.language }}"
