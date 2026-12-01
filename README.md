@@ -12,6 +12,7 @@
   <a href="https://opensource.org/licenses/Apache-2.0"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License"></a>
   <a href="https://github.com/kironovlaziz-del/provenza/actions/workflows/ci.yml"><img src="https://github.com/kironovlaziz-del/provenza/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.bestpractices.dev/projects/16963"><img src="https://www.bestpractices.dev/projects/16963/badge" alt="OpenSSF Best Practices"></a>
+  <a href="https://www.bestpractices.dev/projects/16963"><img src="https://www.bestpractices.dev/projects/16963/baseline" alt="OpenSSF Baseline"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/kironovlaziz-del/provenza"><img src="https://api.scorecard.dev/projects/github.com/kironovlaziz-del/provenza/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://pypi.org/project/provenza/"><img src="https://img.shields.io/pypi/v/provenza?label=PyPI&color=blue" alt="PyPI"></a>
 </p>
@@ -81,7 +82,7 @@ call checked, refused and proven offline.
 
 Bug reports and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) ·
 [Code of Conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) ·
-[Changelog](CHANGELOG.md)
+[Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Laziz Kironov.
 
