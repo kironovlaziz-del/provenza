@@ -78,24 +78,60 @@ async def test_admin_can_demote_another_admin(client, db_session, org_and_users,
     assert (await db_session.get(User, second_id)).role == "approver"
 
 
-@pytest.mark.asyncio
-async def test_the_check_locks_the_active_admin_rows(
-    client, db_session, org_and_users, admin_token
-):
-    """Two admins demoting each other at once must serialize on these row locks."""
-    second_id = await _invite_admin(client, admin_token)
+async def _statements_of(db_session, call):
     statements = []
 
     def capture(conn, cursor, statement, parameters, context, executemany):
         statements.append(statement)
 
-    sync_engine = db_session.bind.sync_engine if db_session.bind else db_session.get_bind()
+    sync_engine = db_session.bind.sync_engine
     event.listen(sync_engine, "before_cursor_execute", capture)
     try:
-        r = await _set_role(client, admin_token, second_id, "user")
+        response = await call()
     finally:
         event.remove(sync_engine, "before_cursor_execute", capture)
-    assert r.status_code == 200, r.text
-    locking = [s for s in statements if "FOR UPDATE" in s]
+    return response, statements
+
+
+def _assert_locks_active_admins_first(statements):
+    """Two admins changing each other at once must serialize on these row locks,
+    taken in id order (no deadlock) and before the target user is read."""
+    locking = [i for i, s in enumerate(statements) if "FOR UPDATE" in s]
     assert locking, statements
-    assert "users.status" in locking[0] and "users.role" in locking[0]
+    first = locking[0]
+    assert "users.role" in statements[first] and "users.status" in statements[first]
+    assert "ORDER BY users.id" in statements[first]
+    target_reads = [
+        i for i, s in enumerate(statements) if "users.org_id =" in s and "users.id =" in s
+        and "FOR UPDATE" not in s
+    ]
+    assert target_reads and first < target_reads[-1]
+
+
+@pytest.mark.asyncio
+async def test_a_role_change_locks_the_active_admin_rows(
+    client, db_session, org_and_users, admin_token
+):
+    second_id = await _invite_admin(client, admin_token)
+    r, statements = await _statements_of(
+        db_session, lambda: _set_role(client, admin_token, second_id, "user")
+    )
+    assert r.status_code == 200, r.text
+    _assert_locks_active_admins_first(statements)
+
+
+@pytest.mark.asyncio
+async def test_a_status_change_locks_the_active_admin_rows(
+    client, db_session, org_and_users, admin_token
+):
+    second_id = await _invite_admin(client, admin_token)
+    r, statements = await _statements_of(
+        db_session,
+        lambda: client.put(
+            f"{USERS}/{second_id}/status",
+            json={"status": "disabled"},
+            headers=auth_headers(admin_token),
+        ),
+    )
+    assert r.status_code == 200, r.text
+    _assert_locks_active_admins_first(statements)

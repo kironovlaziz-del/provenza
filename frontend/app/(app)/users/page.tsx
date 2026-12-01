@@ -10,6 +10,7 @@ import { MfaPolicyPanel } from "@/components/profile/MfaPolicyPanel";
 import { ScimPanel } from "@/components/profile/ScimPanel";
 import { SsoPanel } from "@/components/profile/SsoPanel";
 import { useAuth } from "@/lib/auth";
+import { errorMessage } from "@/lib/errors";
 import {
   inviteUser,
   listUsers,
@@ -29,6 +30,7 @@ export default function UsersPage() {
   const [showForm, setShowForm] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -70,9 +72,12 @@ export default function UsersPage() {
 
   async function handleRoleChange(id: number, next: UserRole) {
     setBusyId(id);
+    setActionError(null);
     try {
       await updateUserRole(id, next);
       refresh();
+    } catch (err: unknown) {
+      setActionError(errorMessage(err, t, t("users.failed")));
     } finally {
       setBusyId(null);
     }
@@ -81,9 +86,12 @@ export default function UsersPage() {
   async function handleStatusToggle(u: User) {
     if (u.status === "active" && !(await confirmDialog(t("users.confirm_offboard", { name: u.name }), { danger: true }))) return;
     setBusyId(u.id);
+    setActionError(null);
     try {
       await updateUserStatus(u.id, u.status === "active" ? "disabled" : "active");
       refresh();
+    } catch (err: unknown) {
+      setActionError(errorMessage(err, t, t("users.failed")));
     } finally {
       setBusyId(null);
     }
@@ -191,6 +199,7 @@ export default function UsersPage() {
           </div>
         )}
 
+        {actionError && <p className="error-text u-mb-16">{actionError}</p>}
         <div className="panel" style={{ overflow: "hidden" }}>
           <div className="panel-header">
             <h2>{t("users.title")}</h2>
