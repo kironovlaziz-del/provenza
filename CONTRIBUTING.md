@@ -67,6 +67,24 @@ Write clear, focused commit messages. Prefer the imperative mood:
 Group related changes into a single commit; avoid mixing refactors with
 features.
 
+### Sign-off (DCO)
+
+Every commit in a pull request must be signed off: by adding a
+`Signed-off-by:` line you certify the
+[Developer Certificate of Origin](https://developercertificate.org/) - that
+you wrote the change, or otherwise have the right to submit it under this
+project's license. Git adds the line for you:
+
+```bash
+git commit -s -m "Add retry logic to discovery worker"
+```
+
+It uses the `user.name` and `user.email` from your Git config. Forgot it?
+`git commit --amend -s` fixes the last commit; for several,
+`git rebase --signoff main`, then push with `--force-with-lease`. The
+**DCO** check on the pull request says which commits miss the line. Merge
+commits are not checked.
+
 ### Coding conventions
 
 **Backend (Python):**

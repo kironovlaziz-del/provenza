@@ -26,6 +26,16 @@ You will receive an acknowledgment within **72 hours**. We aim to ship a
 fix or mitigation within **30 days** for confirmed issues. We will credit
 you in the advisory unless you prefer to stay anonymous.
 
+## Published vulnerabilities
+
+Every confirmed vulnerability is published, once a fix is released, as a
+GitHub security advisory with the affected and fixed versions:
+https://github.com/kironovlaziz-del/provenza/security/advisories. The fix
+is also listed under "Security" in [CHANGELOG.md](CHANGELOG.md).
+
+What the project has done to find problems itself is in the
+[security assessment](docs/security-model.md#security-assessment).
+
 ## Scope
 
 In scope:
