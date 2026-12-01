@@ -1146,6 +1146,7 @@
     "kill_switch.target_required": "Choose what to stop.",
     "kill_switch.no_target_expected": "An organization-wide stop has no target.",
     "kill_switch.bad_scope": "Unknown stop level.",
+    "user.last_admin": "The organization must keep at least one active admin.",
     "user.current_password_wrong": "The current password is incorrect.",
     "auth.mfa_invalid": "The code is not valid, or the sign-in took too long - start again.",
     "auth.mfa_setup_required": "Your organization requires two-factor sign-in. Set it up in your profile.",

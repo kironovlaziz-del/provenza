@@ -189,3 +189,21 @@ async def test_an_admin_disabling_a_user_offboards_their_agents_too(client, admi
     assert r.status_code == 200 and r.json()["status"] == "disabled"
     assert not await _agent_works(client, agent)
     assert (await client.get("/api/v1/agent-identity/", headers=auth_headers(approver_token))).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_a_disabled_admin_does_not_make_the_idp_able_to_switch_off_the_last_one(
+    client, admin_token, org_and_users, db_session
+):
+    token = await _token(client, admin_token)
+    r = await client.post("/api/v1/users/invite", json={
+        "email": "admin2@provenza.example", "name": "Two", "password": "TestPass123!", "role": "admin"},
+        headers=auth_headers(admin_token))
+    assert r.status_code == 200, r.text
+    second = r.json()["id"]
+    r = await client.put(f"/api/v1/users/{second}/status", json={"status": "disabled"},
+                         headers=auth_headers(admin_token))
+    assert r.status_code == 200, r.text
+    r = await client.patch(f"{S}/Users/{org_and_users['admin'].id}", json={"Operations": [
+        {"op": "replace", "path": "active", "value": False}]}, headers=_h(token))
+    assert r.status_code == 409 and r.json()["scimType"] == "mutability"

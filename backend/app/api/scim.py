@@ -46,6 +46,7 @@ from app.core.errors import api_error
 from app.core.security import get_password_hash, hash_api_key
 from app.models.scim import ScimSettings
 from app.models.user import User, UserRole
+from app.services.admin_guard import lock_active_admins, remaining_admins
 from app.services.audit_service import AuditService
 from app.services.offboarding import offboard
 
@@ -168,13 +169,12 @@ async def _email_taken(db: AsyncSession, org_id: int, email: str, except_id: Opt
 async def _set_active(db: AsyncSession, u: User, active: bool) -> None:
     """Off: offboarding (commits). On: the user only - their agents stay suspended."""
     if not active and u.status == "active":
-        if u.role == UserRole.admin.value:
-            others = (await db.execute(select(func.count()).select_from(User).where(
-                User.org_id == u.org_id, User.role == UserRole.admin.value, User.status == "active",
-                User.id != u.id))).scalar_one()
-            if not others:
-                raise ScimError(409, "the last active admin cannot be deactivated from the identity provider",
-                                "mutability")
+        active_admins = await lock_active_admins(db, u.org_id)
+        await db.refresh(u)   # another request may have changed the user since it was read
+        if u.status == "active" and u.role == UserRole.admin.value and not remaining_admins(
+                active_admins, u.id):
+            raise ScimError(409, "the last active admin cannot be deactivated from the identity provider",
+                            "mutability")
         await offboard(db, u, actor_id=None, via="scim")
     elif active and u.status != "active":
         u.status = "active"

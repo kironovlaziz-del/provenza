@@ -1146,6 +1146,7 @@
     "kill_switch.target_required": "Nimani to'xtatishni tanlang.",
     "kill_switch.no_target_expected": "Butun tashkilot bo'yicha to'xtatishning nishoni bo'lmaydi.",
     "kill_switch.bad_scope": "Noma'lum to'xtatish darajasi.",
+    "user.last_admin": "Tashkilotda kamida bitta faol administrator qolishi kerak.",
     "user.current_password_wrong": "Joriy parol noto'g'ri.",
     "auth.mfa_invalid": "Kod noto'g'ri yoki kirish juda uzoq davom etdi - qaytadan boshlang.",
     "auth.mfa_setup_required": "Tashkilotingiz ikki bosqichli kirishni talab qiladi. Uni profilingizda sozlang.",

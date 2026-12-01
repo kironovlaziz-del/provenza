@@ -24,6 +24,7 @@ from app.schemas.user import (
 from app.models.user import User, UserRole
 from app.models.organization import Organization
 from app.services import mfa
+from app.services.admin_guard import lock_active_admins, remaining_admins
 from app.services.audit_service import AuditService
 from app.api.deps import get_current_user, is_operator, require_role
 
@@ -201,11 +202,16 @@ async def update_user_role(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.admin)),
 ):
+    # lock the admins first, then read the target: it may have just been
+    # promoted or demoted by a request that held the locks
+    active_admins = await lock_active_admins(db, current_user.org_id)
     result = await db.execute(
-        select(User).where(
+        select(User)
+        .where(
             User.id == user_id,
             User.org_id == current_user.org_id,
         )
+        .execution_options(populate_existing=True)
     )
     user = result.scalar_one_or_none()
     if not user:
@@ -213,22 +219,15 @@ async def update_user_role(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
 
-    # An admin cannot demote themselves - that would leave the org without
-    # an admin if they are the last one.
-    if user.id == current_user.id and data.role != UserRole.admin:
-        # Simplistic check: if the only admin in the org is me, refuse.
-        result = await db.execute(
-            select(User).where(
-                User.org_id == current_user.org_id,
-                User.role == UserRole.admin.value,
-            )
-        )
-        admins = list(result.scalars().all())
-        if len(admins) == 1:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot demote the last admin of the organization.",
-            )
+    # The organization must keep an active admin: demoting an active admin is
+    # refused when no other active admin would remain.
+    if (
+        user.role == UserRole.admin.value
+        and user.status == "active"
+        and data.role != UserRole.admin
+        and not remaining_admins(active_admins, user.id)
+    ):
+        raise api_error(status.HTTP_409_CONFLICT, "user.last_admin")
 
     previous_role = user.role
     user.role = data.role.value
@@ -249,11 +248,14 @@ async def update_user_status(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.admin)),
 ):
+    active_admins = await lock_active_admins(db, current_user.org_id)
     result = await db.execute(
-        select(User).where(
+        select(User)
+        .where(
             User.id == user_id,
             User.org_id == current_user.org_id,
         )
+        .execution_options(populate_existing=True)
     )
     user = result.scalar_one_or_none()
     if not user:
@@ -266,6 +268,13 @@ async def update_user_status(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot deactivate your own account.",
         )
+    if (
+        user.role == UserRole.admin.value
+        and user.status == "active"
+        and data.status != "active"
+        and not remaining_admins(active_admins, user.id)
+    ):
+        raise api_error(status.HTTP_409_CONFLICT, "user.last_admin")
 
     previous_status = user.status
     if data.status == "disabled" and previous_status != "disabled":
