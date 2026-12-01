@@ -82,7 +82,7 @@ call checked, refused and proven offline.
 
 Bug reports and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) ·
 [Code of Conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) ·
-[Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
+[Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Governance](GOVERNANCE.md)
 
 Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Laziz Kironov.
 

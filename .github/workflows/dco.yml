@@ -1,0 +1,47 @@
+# DCO: every commit of a pull request carries a Signed-off-by line
+# (Developer Certificate of Origin, https://developercertificate.org/).
+# See "Sign-off (DCO)" in CONTRIBUTING.md.
+#
+# Merge commits are skipped ("Update branch" on GitHub makes them). Only
+# commit SHAs from the event reach the script - no title, branch name or
+# other text a contributor controls.
+
+name: DCO
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    name: DCO
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Every commit is signed off
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            if git show -s --format=%B "$c" | grep -qiE '^Signed-off-by: .+ <[^>]+>$'; then
+              continue
+            fi
+            echo "::error::commit $(git rev-parse --short "$c") has no Signed-off-by line"
+            missing=1
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Sign off each commit: git commit --amend -s (last commit) or git rebase --signoff main, then push with --force-with-lease. See CONTRIBUTING.md."
+            exit 1
+          fi
+          echo "All commits are signed off."

@@ -20,6 +20,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Commits are signed off (DCO)**: every commit of a pull request needs a `Signed-off-by` line certifying the [Developer Certificate of Origin](https://developercertificate.org/); a DCO check on pull requests enforces it ([CONTRIBUTING.md](CONTRIBUTING.md#sign-off-dco)). Merge commits are not checked.
 - The sensor's service gets `CAP_SYS_PTRACE`, only to read the governed processes' `/proc/<pid>/cwd` and `/proc/<pid>/root` (an agent's working directory, a container's own files), which the kernel shows another user's process only with it.
 - A signed policy release now carries each workload's file and program rules: after the upgrade the working copy differs from the last signed release until administrators sign a new one.
 - **A stop reaches the sensors within about a second**: a sensor holds its policy request open (`GET /egress-sensor/config?wait=15`) and Provenza answers as soon as the policy changes - a kill switch, a quarantine, an enforced allow list - instead of at the sensor's next poll (`refresh_seconds`). An older server is polled as before.

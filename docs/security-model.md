@@ -126,4 +126,22 @@ What this does **not** do:
 - **Keyless agents cannot act.** An agent without its own signing key is
   refused (`agent.key_required`); the server never generates one.
 
+## Security assessment
+
+The risks most likely to matter, or most damaging if they happen, in a
+Provenza installation, and what limits each one. Reviewed with the code
+review of December 2026; findings are fixed through
+[issues](https://github.com/kironovlaziz-del/provenza/issues) and
+[advisories](https://github.com/kironovlaziz-del/provenza/security/advisories).
+
+| Risk | What limits it | What the operator does |
+|---|---|---|
+| **A stolen admin password or session** - the most likely way in | Two-factor sign-in; a session ends after 30 minutes without activity and 8 hours after it began; a signed policy is loosened only by a new release signed with admins' passkeys; every change is in the published audit log | Require two-factor sign-in, give each admin two passkeys, set the release quorum to 2 or more |
+| **A compromised Provenza server** - the most damaging | The egress proxy and sensor follow only the passkey-signed release, so the server cannot loosen them; agents hold their own keys; audit checkpoints are published outside the server (Sigstore Rekor, S3 Object Lock), so a rewritten log is detected by anyone who checks | Keep publication on, verify offline with `tools/provenza_audit.py`, pin the release fingerprint on the proxies |
+| **An agent acting where Provenza cannot see** | Egress lockdown leaves an agent one way out, through the proxy; the sensor enforces network, file and program rules in the kernel on Linux | Turn on lockdown and the sensor for agents that matter; agents on hosts without the sensor (Windows, macOS) are governed only through the gateways and SDKs |
+| **A stolen agent key** | Each agent has its own key; a key can be revoked; repeated refusals quarantine the agent; a kill switch stops it | Keep keys in the OS keychain where possible; rotate on suspicion |
+| **Untrusted content steering an agent** (prompt injection) | Provenza does not read prompts, so it limits what a steered agent can do: tool allow-lists, argument rules, approvals for risky actions, hidden-text checks on tool definitions | Put risky tools behind approval and argument rules |
+| **Provenza unreachable** | The proxy keeps to the last signed release for a set time, then refuses everything until admins lift its local kill switch | Choose the offline time to match how long agents may run unsupervised |
+| **A compromised dependency or build** | Pinned dependencies, vulnerability checks and CodeQL in CI ([dependencies.md](dependencies.md)); releases are built in CI and signed with build provenance | Verify a release before installing it ([releases.md](releases.md)) |
+
 Report vulnerabilities privately, as described in [SECURITY.md](../SECURITY.md).
