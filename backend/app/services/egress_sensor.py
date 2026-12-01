@@ -38,7 +38,7 @@ from app.core.metrics import (
     sensor_violations_dropped_total,
     sensor_violations_inserted_total,
 )
-from app.schemas.egress_sensor import (HeartbeatIn, PolicyAllow, PolicyOut, PolicySettingsOut,
+from app.schemas.egress_sensor import (HeartbeatIn, PolicyAllow, PolicyOut,
                                     PolicySettingsUpdate, PolicyWorkload, SensorWorkloadOut,
                                     ViolationIn)
 
@@ -289,8 +289,6 @@ async def build_policy(db: AsyncSession, org_id: int) -> PolicyOut:
     that positions its per-workload DNS proxy port, so a stable order keeps
     a sensor's ports stable across polls.
     """
-    rev = await revision_for(db, org_id)
-
     result = await db.execute(
         select(EgressWorkload)
         .where(

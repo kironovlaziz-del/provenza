@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
 from cryptography.fernet import Fernet
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 

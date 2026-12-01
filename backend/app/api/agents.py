@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.pagination import PaginationParams
-from app.core.agent_signing import verify_payload
 from app.schemas.pagination import Page
 from app.schemas.enrollment import AttestIn, RotateIn
 from app.schemas.agent import (
@@ -24,7 +23,7 @@ from app.services.delegation_service import DelegationService
 from app.services.agent_audit import AgentAudit
 from app.services.governance_graph_service import GovernanceGraphService
 from app.services.audit_service import AuditService
-from app.models.agent import Agent, AgentPolicy
+from app.models.agent import AgentPolicy
 from app.models.agent_action import AgentIncident
 from app.models.user import User, UserRole
 from app.api.deps import get_current_user, require_role

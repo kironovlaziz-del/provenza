@@ -13,7 +13,7 @@ Codes follow the shape "<domain>.<snake_case_short_name>", for example:
 
 from typing import Any
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 
 
 def api_error(

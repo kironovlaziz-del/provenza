@@ -33,8 +33,8 @@ input or output of a call.
 """
 
 import time
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, or_, select

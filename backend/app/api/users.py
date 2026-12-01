@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from datetime import datetime, timezone
-from typing import List
 from app.core import rate_limit
 from app.core.config import settings
 from app.core.database import get_db
@@ -217,11 +216,6 @@ async def update_user_role(
     # An admin cannot demote themselves - that would leave the org without
     # an admin if they are the last one.
     if user.id == current_user.id and data.role != UserRole.admin:
-        admin_count = await db.scalar(
-            select(User.id)
-            .where(User.org_id == current_user.org_id, User.role == UserRole.admin.value)
-            .limit(2)
-        )
         # Simplistic check: if the only admin in the org is me, refuse.
         result = await db.execute(
             select(User).where(
