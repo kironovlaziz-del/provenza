@@ -24,6 +24,7 @@ from app.schemas.user import (
 from app.models.user import User, UserRole
 from app.models.organization import Organization
 from app.services import mfa
+from app.services.admin_guard import other_active_admin_exists
 from app.services.audit_service import AuditService
 from app.api.deps import get_current_user, is_operator, require_role
 
@@ -213,22 +214,15 @@ async def update_user_role(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
 
-    # An admin cannot demote themselves - that would leave the org without
-    # an admin if they are the last one.
-    if user.id == current_user.id and data.role != UserRole.admin:
-        # Simplistic check: if the only admin in the org is me, refuse.
-        result = await db.execute(
-            select(User).where(
-                User.org_id == current_user.org_id,
-                User.role == UserRole.admin.value,
-            )
-        )
-        admins = list(result.scalars().all())
-        if len(admins) == 1:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot demote the last admin of the organization.",
-            )
+    # The organization must keep an active admin: demoting an active admin is
+    # refused when no other active admin would remain.
+    if (
+        user.role == UserRole.admin.value
+        and user.status == "active"
+        and data.role != UserRole.admin
+        and not await other_active_admin_exists(db, current_user.org_id, user.id)
+    ):
+        raise api_error(status.HTTP_409_CONFLICT, "user.last_admin")
 
     previous_role = user.role
     user.role = data.role.value

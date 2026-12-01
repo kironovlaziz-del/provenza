@@ -46,6 +46,7 @@ from app.core.errors import api_error
 from app.core.security import get_password_hash, hash_api_key
 from app.models.scim import ScimSettings
 from app.models.user import User, UserRole
+from app.services.admin_guard import other_active_admin_exists
 from app.services.audit_service import AuditService
 from app.services.offboarding import offboard
 
@@ -169,9 +170,7 @@ async def _set_active(db: AsyncSession, u: User, active: bool) -> None:
     """Off: offboarding (commits). On: the user only - their agents stay suspended."""
     if not active and u.status == "active":
         if u.role == UserRole.admin.value:
-            others = (await db.execute(select(func.count()).select_from(User).where(
-                User.org_id == u.org_id, User.role == UserRole.admin.value, User.status == "active",
-                User.id != u.id))).scalar_one()
+            others = await other_active_admin_exists(db, u.org_id, u.id)
             if not others:
                 raise ScimError(409, "the last active admin cannot be deactivated from the identity provider",
                                 "mutability")
