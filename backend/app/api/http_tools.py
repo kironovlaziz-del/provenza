@@ -31,7 +31,7 @@ from app.pvp.schema_check import schema_problems
 from app.models.mcp import MCPTool
 from app.models.user import User, UserRole
 from app.pvp import guard as pvp_guard
-from app.pvp.http_tools import METHODS, HttpToolGateway, placeholders
+from app.pvp.http_tools import HttpToolGateway, placeholders
 from app.pvp.model import PVPActionRequest
 from app.services.agent_identity import authenticate_agent_request
 from app.services.audit_service import AuditService

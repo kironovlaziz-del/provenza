@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Literal
+from typing import Literal
 from app.core.database import get_db
 from app.core.pagination import PaginationParams
 from app.schemas.provider import ProviderCreate, ProviderOut, ProviderUpdate

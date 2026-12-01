@@ -39,12 +39,10 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 import jwt
-from fastapi import status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import decrypt_secret, encrypt_secret
-from app.core.errors import api_error
 from app.core.outbound import guarded_async_client
 from app.models.scim import OidcSettings
 from app.models.user import User

@@ -1,0 +1,12 @@
+# Python lint. CI runs `ruff check backend/app tools sdk/python/src` from the
+# repository root (see the "lint" job in .github/workflows/ci.yml).
+target-version = "py310"   # the SDK's floor (sdk/python/pyproject.toml: requires-python)
+
+[lint]
+# E9: syntax errors; F: pyflakes (unused imports and variables, redefinitions, ...)
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+# Importing every model registers its table on Base.metadata (Alembic autogenerate
+# would otherwise propose dropping the tables) and re-exports it for `from app.models import X`.
+"backend/app/models/__init__.py" = ["F401"]

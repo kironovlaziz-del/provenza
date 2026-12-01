@@ -28,7 +28,7 @@ Everything an agent sends is validated into the canonical form first; a
 malformed message is an A2AError (-32602), never a half-understood forward.
 """
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 V1, V03 = "1.0", "0.3"
 SUPPORTED = (V1, V03)

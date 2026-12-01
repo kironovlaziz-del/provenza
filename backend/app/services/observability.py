@@ -261,7 +261,7 @@ async def timeseries(db: AsyncSession, org_id: int, *, minutes: int, dim: str, m
     now = datetime.now(timezone.utc)
     since = now - timedelta(minutes=minutes)
     where, params = _filters(org_id, since, agent_ids, None)
-    src = f"ev, unnest(guards) AS g" if unnest else "ev"
+    src = "ev, unnest(guards) AS g" if unnest else "ev"
     rows = (await db.execute(text(f"""
         WITH ev AS (SELECT * FROM {VIEW} WHERE {where})
         SELECT {key_expr} AS key,

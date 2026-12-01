@@ -31,7 +31,7 @@ what the schema meant to stop.
 
 import json
 import math
-from typing import Any, List, Optional
+from typing import Any, List
 
 import re2
 

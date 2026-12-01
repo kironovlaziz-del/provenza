@@ -34,7 +34,7 @@ answer that could not be stored is withheld):
 
 import itertools
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
