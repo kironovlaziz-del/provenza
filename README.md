@@ -41,6 +41,16 @@ and shadow AI. No external SaaS: your data stays on your server.
   Sigstore Rekor, and a signed proof of who allowed each agent action. Anyone can
   check them offline, without trusting your server.
   [Audit log](docs/audit-proofs.md) · [Proof of Authority](docs/proof-of-authority.md)
+- **Shows where you stand.** The Compliance page checks the EU AI Act, GDPR,
+  ISO/IEC 42001, NIST AI RMF, the OWASP Agentic and LLM Top 10, MITRE ATLAS,
+  NIS2 and DORA against what Provenza actually knows. It marks what only a
+  person can attest and links each gap to its fix. A report for auditors is a
+  frozen snapshot with a SHA-256 fingerprint.
+
+<p align="center">
+  <img src="docs/images/compliance-demo.gif" width="480"
+       alt="Setting an AI system's role and risk inputs in Provenza, and the Compliance page scores changing with them">
+</p>
 
 Works with Claude Code, Cursor, Gemini CLI, VS Code and any OpenAI-compatible
 client. Everything else: **[what Provenza does](docs/features.md)**.

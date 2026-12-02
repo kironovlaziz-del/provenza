@@ -305,7 +305,7 @@ def c_monitoring(f) -> Result:
     m = f["modes"]["behavior"]
     audit = f["audit_30d"]
     if m in ("monitor", "enforce") and audit:
-        return "pass", f"Behaviour monitor {m}, {audit} audit events in 30 days", \
+        return "pass", f"Behaviour monitor: {m}, {audit} audit events in 30 days", \
             [ev("behaviour monitor", m, "/agent-behavior"), ev("audit events, 30 days", audit, "/audit")]
     if m in ("monitor", "enforce") or audit:
         return "partial", "Only part of the monitoring is active", \
