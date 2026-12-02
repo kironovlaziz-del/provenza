@@ -7,8 +7,9 @@ from sqlalchemy import (
     Text,
     DateTime,
     ForeignKey,
-    UniqueConstraint,
+    Index,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
@@ -40,10 +41,11 @@ class User(Base):
     __tablename__ = "users"
 
     # The same email address can belong to multiple organizations. Identity
-    # is the pair (org_id, email), which is what the login flow uses when
-    # the user provides their org slug.
+    # is the pair (org_id, lower(email)), which is what the login flow uses
+    # when the user provides their org slug. E-mails are stored lower-cased;
+    # the index also refuses a second spelling that differs only by case.
     __table_args__ = (
-        UniqueConstraint("org_id", "email", name="uq_users_org_email"),
+        Index("uq_users_org_lower_email", "org_id", text("lower(email)"), unique=True),
     )
 
     id = Column(Integer, primary_key=True, index=True)
