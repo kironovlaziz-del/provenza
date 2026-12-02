@@ -1,7 +1,7 @@
 import re
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from app.models.user import UserRole
 from app.core.security import password_problem
 
@@ -25,8 +25,16 @@ def _new_password(v: str) -> str:
     return v
 
 
+def _lower(v: str) -> str:
+    return v.strip().lower()
+
+
+# E-mails are compared and stored lower-cased (users.email, uq_users_org_lower_email).
+LowerEmail = Annotated[EmailStr, AfterValidator(_lower)]
+
+
 class UserBase(BaseModel):
-    email: EmailStr
+    email: LowerEmail
     name: str
     role: UserRole = UserRole.user
 
@@ -51,7 +59,7 @@ class UserCreate(UserBase):
 
 class UserInvite(BaseModel):
     """Admin inviting a teammate into the existing organization."""
-    email: EmailStr
+    email: LowerEmail
     name: str
     role: UserRole = UserRole.user
     password: str = Field(min_length=8)
@@ -103,7 +111,7 @@ class MeOut(UserOut):
 class UserLogin(BaseModel):
     # The slug disambiguates users that share an email across organizations.
     org_slug: str
-    email: EmailStr
+    email: LowerEmail
     password: str
 
 

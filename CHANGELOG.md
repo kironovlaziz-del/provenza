@@ -25,6 +25,10 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 - A signed policy release now carries each workload's file and program rules: after the upgrade the working copy differs from the last signed release until administrators sign a new one.
 - **A stop reaches the sensors within about a second**: a sensor holds its policy request open (`GET /egress-sensor/config?wait=15`) and Provenza answers as soon as the policy changes - a kill switch, a quarantine, an enforced allow list - instead of at the sensor's next poll (`refresh_seconds`). An older server is polled as before.
 
+### Fixed
+
+- **E-mail addresses no longer depend on upper/lower case**: sign-up, invite and password login treated `Case.Test@example.com` and `case.test@example.com` as different people, so an admin could create two accounts for one address, and a user invited as `Mixed.Case@example.com` could not sign in by typing it in lower case. Addresses are now stored lower-cased and compared without regard to case everywhere, and an organization cannot hold two accounts whose addresses differ only by case. The upgrade lower-cases existing addresses. If an organization already has two accounts that differ only by case, the database migration stops before changing anything and names them; rename or delete the one you do not need, then run it again.
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

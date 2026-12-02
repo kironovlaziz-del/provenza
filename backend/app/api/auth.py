@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 from datetime import timedelta
 from app.core.database import get_db
 from app.core.errors import api_error
@@ -62,8 +62,6 @@ async def demo_login(request: Request, db: AsyncSession = Depends(get_db)):
     here - and only as a demo account that can change nothing: an active
     auditor without a second factor. An administrator's e-mail put into
     DEMO_ACCOUNTS by mistake is never signed in this way."""
-    from sqlalchemy import func
-
     not_here = api_error(status.HTTP_404_NOT_FOUND, "demo.not_available")
     emails = _demo_emails()
     if not emails:
@@ -134,7 +132,7 @@ async def login(
 
     user_result = await db.execute(
         select(User).where(
-            User.email == user_data.email,
+            func.lower(User.email) == user_data.email,
             User.org_id == org.id,
         )
     )

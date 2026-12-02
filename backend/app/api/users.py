@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 from datetime import datetime, timezone
 from app.core import rate_limit
 from app.core.config import settings
@@ -166,7 +166,7 @@ async def invite_user(
     # Email only needs to be unique within this organization.
     result = await db.execute(
         select(User).where(
-            User.email == data.email,
+            func.lower(User.email) == data.email,
             User.org_id == current_user.org_id,
         )
     )

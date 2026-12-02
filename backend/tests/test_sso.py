@@ -173,6 +173,20 @@ async def test_a_full_sign_in(client, admin_token, idp, db_session):
 
 
 @pytest.mark.asyncio
+async def test_sign_in_reaches_the_account_invited_in_mixed_case(client, admin_token, idp, db_session):
+    """Inviting the same address in two spellings must not make two accounts
+    (SSO would fail with MultipleResultsFound), and the one account is reached."""
+    await _configure(client, admin_token, idp)
+    for email, want in (("Ann@Provenza.example", 200), ("ann@provenza.example", 400)):
+        r = await client.post("/api/v1/users/invite", headers=auth_headers(admin_token), json={
+            "email": email, "name": "Ann", "password": "TestPass123!", "role": "user"})
+        assert r.status_code == want, r.text
+    landing, token = await _sign_in(client, idp, await _slug(db_session))
+    me = await client.get("/api/v1/users/me", headers=auth_headers(token))
+    assert me.status_code == 200 and me.json()["email"] == "ann@provenza.example"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("claims,code", [
     ({"nonce": "forged"}, "sso.bad_token"),
     ({"aud": "another-app"}, "sso.bad_token"),
