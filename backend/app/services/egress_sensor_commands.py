@@ -40,7 +40,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db_race import insert_or_get
 from app.core.agent_signing import (
-    canonical_text,
     generate_keypair,
     key_fingerprint,
     sign_payload,
@@ -476,9 +475,3 @@ def verify_command_signature(
     sensor has its own copy of this in Go - the algorithm and the
     canonicalization must stay identical)."""
     return verify_payload(payload, signature_b64, public_key_b64)
-
-
-def canonical_bytes_for(payload: Dict[str, Any]) -> bytes:
-    """The bytes that are signed. Exposed so a test can prove the sensor
-    side reproduces them exactly."""
-    return canonical_text(payload).encode("utf-8")
