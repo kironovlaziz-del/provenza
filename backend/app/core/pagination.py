@@ -27,10 +27,3 @@ class PaginationParams:
     ):
         self.skip = skip
         self.limit = limit
-
-
-def make_page(items, total: int, pagination: PaginationParams):
-    """Convenience builder used by endpoint functions."""
-    from app.schemas.pagination import Page
-
-    return Page(items=items, total=total, skip=pagination.skip, limit=pagination.limit)

@@ -33,7 +33,7 @@ A receipt asked for before the next run seals on the spot.
 import logging
 from typing import List, Optional
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit_chain as ac
@@ -119,7 +119,3 @@ async def members(db: AsyncSession, seal_id: int) -> List[str]:
     return list((await db.execute(
         select(AgentAction.evidence_sha256).where(AgentAction.seal_id == seal_id).order_by(AgentAction.id)
     )).scalars())
-
-
-async def unsealed_count(db: AsyncSession, org_id: int) -> int:
-    return (await db.execute(select(func.count()).select_from(AgentAction).where(*_unsealed(org_id)))).scalar_one()
