@@ -84,12 +84,17 @@ async def _release(client, token):
     return r.json()
 
 
-async def _second_admin(client, db_session, org_and_users, email="admin2@test.example.com"):
+async def _second_admin_row(db, org_and_users, email="admin2@test.example.com"):
     from app.core.security import get_password_hash
     from app.models.user import User
 
-    db_session.add(User(org_id=org_and_users["org"].id, email=email, name="Admin 2",
-                        hashed_password=get_password_hash(org_and_users["password"]), role="admin", status="active"))
+    db.add(User(org_id=org_and_users["org"].id, email=email, name="Admin 2",
+                hashed_password=get_password_hash(org_and_users["password"]), role="admin", status="active"))
+    await db.flush()
+
+
+async def _second_admin(client, db_session, org_and_users, email="admin2@test.example.com"):
+    await _second_admin_row(db_session, org_and_users, email)
     await db_session.commit()
     return await _login(client, org_and_users["org"].slug, email, org_and_users["password"])
 
@@ -312,6 +317,99 @@ class TestWhoSigns:
         # from this release on the second administrator signs too
         draft = await _prepare(client, admin_token)
         assert (await _sign(client, second, draft["id"])).status_code == 200
+
+
+class TestConcurrentSignatures:
+    """Two administrators sign at the same moment. Each request has its own
+    session and transaction, so the data is committed (the shared rolled-back
+    session of the other tests cannot show a race)."""
+
+    @pytest.fixture
+    async def committed(self):
+        from httpx import ASGITransport
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+        from sqlalchemy.pool import NullPool
+
+        from app.core.database import Base, get_db
+        from app.main import app
+        from tests.conftest import TEST_DATABASE_URL, _AgentKeyClient, _create_org_with_admin_and_approver
+
+        engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+        maker = async_sessionmaker(bind=engine, expire_on_commit=False)
+
+        async def _own_session():
+            async with maker() as session:
+                yield session
+
+        app.dependency_overrides[get_db] = _own_session
+        try:
+            async with maker() as db:
+                org = await _create_org_with_admin_and_approver(db)
+                await _second_admin_row(db, org)
+                await db.commit()
+            async with _AgentKeyClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                yield client, org
+        finally:
+            app.dependency_overrides.clear()
+            # the other tests commit nothing, so this empties what this one did; the
+            # audit log is append-only, and only a transaction that allows a purge may
+            # empty it (scripts/delete_org.py). The ids go on: caches keyed by id stay right.
+            async with engine.begin() as conn:
+                await conn.exec_driver_sql("SELECT set_config('provenza.allow_purge', 'on', true)")
+                names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+                await conn.exec_driver_sql(f"TRUNCATE {names} CASCADE")
+            await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_two_signatures_at_once_put_the_release_in_force(self, committed, monkeypatch):
+        import asyncio
+
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        from app.models.policy_release import PolicyReleaseSignature
+
+        client, org = committed
+        first = await _login(client, org["org"].slug, org["admin"].email, org["password"])
+        second = await _login(client, org["org"].slug, "admin2@test.example.com", org["password"])
+        await signer.signer(client, first)
+        await signer.signer(client, second)
+        r = await client.put(f"{R}/settings", json={"quorum": 2, "validity_days": 30, "offline_seconds": 600},
+                             headers=auth_headers(first))
+        assert r.status_code == 200, r.text
+        draft = await _prepare(client, first)
+        bodies = {}
+        for token in (first, second):
+            s = await signer.signer(client, token)
+            ch = (await client.post(f"{R}/{draft['id']}/challenge", headers=auth_headers(token))).json()
+            bodies[token] = {"statement": ch["statement"], "assertion": s.device.get(ch["challenge"])}
+
+        # Hold each signature, once it is written, until the other one is written
+        # too (at most a second: a request that waits for a lock never gets there).
+        # Without a lock both then count only their own signature.
+        written = []
+        both = asyncio.Event()
+        flush = AsyncSession.flush
+
+        async def meeting_flush(self, *args, **kwargs):
+            mine = any(isinstance(o, PolicyReleaseSignature) for o in self.new)
+            await flush(self, *args, **kwargs)
+            if mine:
+                written.append(1)
+                if len(written) == 2:
+                    both.set()
+                try:
+                    await asyncio.wait_for(both.wait(), 1)
+                except asyncio.TimeoutError:
+                    pass
+
+        monkeypatch.setattr(AsyncSession, "flush", meeting_flush)
+        results = await asyncio.gather(*[
+            client.post(f"{R}/{draft['id']}/sign", json=bodies[t], headers=auth_headers(t)) for t in (first, second)])
+        assert [r.status_code for r in results] == [200, 200], [r.text for r in results]
+        st = (await client.get(f"{R}/state", headers=auth_headers(first))).json()
+        assert st["draft"] is None, "both administrators signed, the release must be in force"
+        assert st["in_force"]["number"] == draft["number"]
+        assert len(st["in_force"]["signers"]) == 2
 
 
 class TestApprovals:
