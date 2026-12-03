@@ -1,0 +1,3 @@
+[run]
+# Track SQLAlchemy's asyncio greenlet switches alongside regular threads.
+concurrency = greenlet,thread
