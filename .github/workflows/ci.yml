@@ -182,6 +182,14 @@ jobs:
           shellcheck scripts/check-shared-code.sh
           scripts/check-shared-code.sh
 
+      # The server's lists of the sensor's event kinds (TAMPER_KINDS and
+      # ACTIVITY_KINDS) must cover every kind in kindName; see
+      # scripts/check-sensor-kinds.sh.
+      - name: Sensor event kinds match the server's lists
+        run: |
+          shellcheck scripts/check-sensor-kinds.sh
+          scripts/check-sensor-kinds.sh
+
   dependency-audit:
     name: Dependency audit (known vulnerabilities)
     runs-on: ubuntu-latest
