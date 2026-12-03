@@ -32,10 +32,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.ai_system import AISystem
 from app.models.compliance import ComplianceAttestation
 from app.services.compliance_catalog import CATALOG_VERSION, FRAMEWORKS, REQUIREMENTS
+from app.services.risk_classifier import TIERS
 
 RANK = {"fail": 0, "manual": 1, "partial": 2, "pass": 3}
 # Kinds whose events Provenza itself records (agent actions, gateway calls).
 SOURCE_KINDS = ("agent", "llm_provider")
+# the risk tiers above minimal, derived so a new tier cannot drop out of the checks
+ABOVE_MINIMAL = tuple(t for t in TIERS if t != "minimal")
 
 Result = Tuple[str, str, List[dict]]  # status, detail, evidence [{label, value, link?}]
 
@@ -249,7 +252,7 @@ def _tier(s: AISystem) -> Optional[str]:
 def c_impact_assessed(f) -> Result:
     """Every active system above minimal risk has an approved, current
     impact assessment (ISO/IEC 42001 A.5)."""
-    need = [s for s in f["active_systems"] if _tier(s) in ("high", "limited", "unacceptable")]
+    need = [s for s in f["active_systems"] if _tier(s) in ABOVE_MINIMAL]
     if not need:
         return "pass", "No active AI system above minimal risk", [ev("systems above minimal risk", 0, "/inventory")]
     ok = sum(s_impact_assessed(f, s)[0] == "pass" for s in need)
@@ -588,7 +591,7 @@ def s_data_and_bias(f, s: AISystem) -> Result:
 def c_assurance_tested(f) -> Result:
     """Every active system above minimal risk has a test on record from the
     last year (ISO/IEC 42001 A.6.2.4, NIST MEASURE 1)."""
-    need = [s for s in f["active_systems"] if _tier(s) in ("high", "limited", "unacceptable")]
+    need = [s for s in f["active_systems"] if _tier(s) in ABOVE_MINIMAL]
     if not need:
         return "pass", "No active AI system above minimal risk", [ev("systems above minimal risk", 0, "/inventory")]
     st, detail, e = _share(sum(bool(_recent(f, s)) for s in need), len(need), "test", "/inventory")

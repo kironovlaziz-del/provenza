@@ -64,6 +64,12 @@ _LOUD = ("alerted", "blocked")
 # critical incident, and the agent is quarantined (containment.sensor_attempt)
 TAMPER_KINDS = ("cgroup_write", "bpffs_write", "bpf", "signal_sensor", "trace_sensor", "kernel_load",
                 "file_write", "secret_read", "control_socket", "mount")
+# every other kind the sensor sends is ordinary activity: recorded, and refused
+# in enforce mode, but not an attempt to get away. scripts/check-sensor-kinds.sh
+# fails CI unless each kind in sensor/internal/daemon/events.go (kindName) is in
+# exactly one of TAMPER_KINDS and ACTIVITY_KINDS.
+ACTIVITY_KINDS = ("connect", "send", "socket", "packet", "ingress", "dns", "family", "write",
+                  "exec")
 # the sensor's containment events (POST /containment) -> audit log actions
 CONTAINMENT_ACTIONS = {
     "frozen": "processes_frozen",
