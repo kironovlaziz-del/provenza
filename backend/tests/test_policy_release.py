@@ -360,13 +360,47 @@ class TestConcurrentSignatures:
                 await conn.exec_driver_sql(f"TRUNCATE {names} CASCADE")
             await engine.dispose()
 
-    @pytest.mark.asyncio
-    async def test_two_signatures_at_once_put_the_release_in_force(self, committed, monkeypatch):
+    @staticmethod
+    def _hold_signing_commits(monkeypatch, n):
+        """Hold each request that signed, after it counted the signatures and before
+        it commits, until n of them are there (at most a second: a request that waits
+        for the lock never gets there). `first` is set when the first one is held."""
         import asyncio
 
         from sqlalchemy.ext.asyncio import AsyncSession
 
         from app.models.policy_release import PolicyReleaseSignature
+
+        held, first, all_there = [], asyncio.Event(), asyncio.Event()
+        commit = AsyncSession.commit
+
+        async def holding_commit(self):
+            if any(isinstance(o, PolicyReleaseSignature) for o in self.identity_map.values()):
+                held.append(1)
+                first.set()
+                if len(held) == n:
+                    all_there.set()
+                try:
+                    await asyncio.wait_for(all_there.wait(), 1)
+                except asyncio.TimeoutError:
+                    pass
+            await commit(self)
+
+        monkeypatch.setattr(AsyncSession, "commit", holding_commit)
+        return first
+
+    @staticmethod
+    async def _bodies(client, release_id, tokens):
+        bodies = {}
+        for token in tokens:
+            s = await signer.signer(client, token)
+            ch = (await client.post(f"{R}/{release_id}/challenge", headers=auth_headers(token))).json()
+            bodies[token] = {"statement": ch["statement"], "assertion": s.device.get(ch["challenge"])}
+        return bodies
+
+    @pytest.mark.asyncio
+    async def test_two_signatures_at_once_put_the_release_in_force(self, committed, monkeypatch):
+        import asyncio
 
         client, org = committed
         first = await _login(client, org["org"].slug, org["admin"].email, org["password"])
@@ -377,32 +411,10 @@ class TestConcurrentSignatures:
                              headers=auth_headers(first))
         assert r.status_code == 200, r.text
         draft = await _prepare(client, first)
-        bodies = {}
-        for token in (first, second):
-            s = await signer.signer(client, token)
-            ch = (await client.post(f"{R}/{draft['id']}/challenge", headers=auth_headers(token))).json()
-            bodies[token] = {"statement": ch["statement"], "assertion": s.device.get(ch["challenge"])}
+        bodies = await self._bodies(client, draft["id"], (first, second))
 
-        # Hold each signature, once it is written, until the other one is written
-        # too (at most a second: a request that waits for a lock never gets there).
-        # Without a lock both then count only their own signature.
-        written = []
-        both = asyncio.Event()
-        flush = AsyncSession.flush
-
-        async def meeting_flush(self, *args, **kwargs):
-            mine = any(isinstance(o, PolicyReleaseSignature) for o in self.new)
-            await flush(self, *args, **kwargs)
-            if mine:
-                written.append(1)
-                if len(written) == 2:
-                    both.set()
-                try:
-                    await asyncio.wait_for(both.wait(), 1)
-                except asyncio.TimeoutError:
-                    pass
-
-        monkeypatch.setattr(AsyncSession, "flush", meeting_flush)
+        # without the lock both count only their own signature before either commits
+        self._hold_signing_commits(monkeypatch, 2)
         results = await asyncio.gather(*[
             client.post(f"{R}/{draft['id']}/sign", json=bodies[t], headers=auth_headers(t)) for t in (first, second)])
         assert [r.status_code for r in results] == [200, 200], [r.text for r in results]
@@ -410,6 +422,30 @@ class TestConcurrentSignatures:
         assert st["draft"] is None, "both administrators signed, the release must be in force"
         assert st["in_force"]["number"] == draft["number"]
         assert len(st["in_force"]["signers"]) == 2
+
+    @pytest.mark.asyncio
+    async def test_a_withdrawal_during_the_last_signature_does_not_undo_it(self, committed, monkeypatch):
+        import asyncio
+
+        client, org = committed
+        token = await _login(client, org["org"].slug, org["admin"].email, org["password"])
+        await signer.signer(client, token)
+        draft = await _prepare(client, token)
+        body = (await self._bodies(client, draft["id"], (token,)))[token]
+
+        # the signature has put the release in force but not committed yet when the withdrawal comes
+        signed = self._hold_signing_commits(monkeypatch, 2)
+
+        async def withdraw():
+            await signed.wait()
+            return await client.post(f"{R}/{draft['id']}/withdraw", headers=auth_headers(token))
+
+        sign, wd = await asyncio.gather(
+            client.post(f"{R}/{draft['id']}/sign", json=body, headers=auth_headers(token)), withdraw())
+        assert sign.status_code == 200, sign.text
+        assert wd.status_code == 409 and wd.json()["detail"] == "policy_release.not_draft", wd.text
+        st = (await client.get(f"{R}/state", headers=auth_headers(token))).json()
+        assert st["in_force"]["number"] == draft["number"]
 
 
 class TestApprovals:
