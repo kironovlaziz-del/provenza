@@ -195,8 +195,14 @@ async def prepare(db: AsyncSession, user: User) -> PolicyRelease:
     return release
 
 
-async def _release(db: AsyncSession, org_id: int, release_id: Any) -> PolicyRelease:
-    r = await db.get(PolicyRelease, release_id) if isinstance(release_id, int) else None
+async def _release(db: AsyncSession, org_id: int, release_id: Any, lock: bool = False) -> PolicyRelease:
+    """lock: hold the row until the transaction ends, and read it as it is now."""
+    if lock and isinstance(release_id, int):
+        r = (await db.execute(select(PolicyRelease).where(PolicyRelease.id == release_id,
+                                                          PolicyRelease.org_id == org_id)
+                              .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+    else:
+        r = await db.get(PolicyRelease, release_id) if isinstance(release_id, int) else None
     if r is None or r.org_id != org_id:
         raise api_error(status.HTTP_404_NOT_FOUND, "policy_release.not_found")
     return r
@@ -224,8 +230,9 @@ async def challenge(db: AsyncSession, user: User, release_id: Any) -> Dict[str, 
 
 async def sign(db: AsyncSession, user: User, release_id: Any, statement: Any, assertion: Any) -> PolicyRelease:
     """One administrator's passkey over the release. When the quorum of the
-    governing manifest has signed, the release comes into force."""
-    release = await _release(db, user.org_id, release_id)
+    governing manifest has signed, the release comes into force. The release row
+    is locked, so signatures made at the same moment are counted one after another."""
+    release = await _release(db, user.org_id, release_id, lock=True)
     if release.status != "draft":
         raise api_error(status.HTTP_409_CONFLICT, "policy_release.not_draft")
     gov = await db.get(PolicyRelease, release.governed_by_id) if release.governed_by_id else None
@@ -272,7 +279,8 @@ async def sign(db: AsyncSession, user: User, release_id: Any, statement: Any, as
 
 
 async def withdraw(db: AsyncSession, user: User, release_id: Any) -> None:
-    release = await _release(db, user.org_id, release_id)
+    # locked like sign(): a withdrawal never overwrites a signature that just put it in force
+    release = await _release(db, user.org_id, release_id, lock=True)
     if release.status != "draft":
         raise api_error(status.HTTP_409_CONFLICT, "policy_release.not_draft")
     release.status, release.ended_at = "withdrawn", _now()
