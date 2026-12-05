@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import webauthn
@@ -104,13 +104,23 @@ async def save_settings(db: AsyncSession, org_id: int, user_id: int, values: Dic
 
 # ---------------------------------------------------------------------- releases
 
+async def _lock_releases(db: AsyncSession, org_id: int) -> None:
+    """Serializes what changes an organization's releases - a new draft, a
+    signature, a withdrawal - until the transaction ends. Without it a draft
+    made while the last signature puts the previous draft in force would be
+    governed by the release before that one, and two releases would carry the
+    same version."""
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('provenza.policy_release'), :org)"),
+                     {"org": int(org_id)})
+
+
 async def governing(db: AsyncSession, org_id: int) -> Optional[PolicyRelease]:
     """The latest release that was in force and still verifies: it governs
     the next one. (One that does not verify - altered in the database - is
     skipped, so a quorum can still put a sound release in force.)"""
     rows = (await db.execute(select(PolicyRelease).where(
         PolicyRelease.org_id == org_id, PolicyRelease.status.in_(("in_force", "superseded")))
-        .order_by(PolicyRelease.number.desc()))).scalars()
+        .order_by(PolicyRelease.number.desc()).execution_options(populate_existing=True))).scalars()
     for r in rows:
         if await sp._verify_chain(db, r) is None:
             return r
@@ -162,6 +172,7 @@ async def prepare(db: AsyncSession, user: User) -> PolicyRelease:
     """A draft release from the working copy. An older draft is withdrawn
     with its signatures: what is signed is always one exact document."""
     org_id = user.org_id
+    await _lock_releases(db, org_id)
     bundle_c, manifest_c, cfg = await working_copy(db, org_id)
     if pb.admins_with_passkeys(manifest_c) == 0:
         raise api_error(status.HTTP_409_CONFLICT, "policy_release.no_signers")
@@ -232,6 +243,7 @@ async def sign(db: AsyncSession, user: User, release_id: Any, statement: Any, as
     """One administrator's passkey over the release. When the quorum of the
     governing manifest has signed, the release comes into force. The release row
     is locked, so signatures made at the same moment are counted one after another."""
+    await _lock_releases(db, user.org_id)
     release = await _release(db, user.org_id, release_id, lock=True)
     if release.status != "draft":
         raise api_error(status.HTTP_409_CONFLICT, "policy_release.not_draft")
@@ -280,6 +292,7 @@ async def sign(db: AsyncSession, user: User, release_id: Any, statement: Any, as
 
 async def withdraw(db: AsyncSession, user: User, release_id: Any) -> None:
     # locked like sign(): a withdrawal never overwrites a signature that just put it in force
+    await _lock_releases(db, user.org_id)
     release = await _release(db, user.org_id, release_id, lock=True)
     if release.status != "draft":
         raise api_error(status.HTTP_409_CONFLICT, "policy_release.not_draft")
