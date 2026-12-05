@@ -448,6 +448,82 @@ class TestConcurrentSignatures:
         assert st["in_force"]["number"] == draft["number"]
 
 
+    @staticmethod
+    def _hold_prepare_commits(monkeypatch, n):
+        """Like _hold_signing_commits, for requests that made a draft."""
+        import asyncio
+
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        held, all_there = [], asyncio.Event()
+        commit = AsyncSession.commit
+
+        async def holding_commit(self):
+            if any(isinstance(o, PolicyRelease) and o.status == "draft" for o in self.new):
+                held.append(1)
+                if len(held) == n:
+                    all_there.set()
+                try:
+                    await asyncio.wait_for(all_there.wait(), 1)
+                except asyncio.TimeoutError:
+                    pass
+            await commit(self)
+
+        monkeypatch.setattr(AsyncSession, "commit", holding_commit)
+
+    @pytest.mark.asyncio
+    async def test_a_draft_made_while_the_last_signature_lands_follows_that_release(self, committed, monkeypatch):
+        """The signature puts release #1 in force but has not committed when a new
+        draft is asked for: the new draft must be governed by #1 and carry the next
+        version, not start a second version 1 beside it."""
+        import asyncio
+
+        client, org = committed
+        token = await _login(client, org["org"].slug, org["admin"].email, org["password"])
+        await signer.signer(client, token)
+        first = await _prepare(client, token)
+        body = (await self._bodies(client, first["id"], (token,)))[token]
+
+        signed = self._hold_signing_commits(monkeypatch, 2)
+
+        async def prepare():
+            await signed.wait()
+            return await client.post(f"{R}/prepare", headers=auth_headers(token))
+
+        sign, prep = await asyncio.gather(
+            client.post(f"{R}/{first['id']}/sign", json=body, headers=auth_headers(token)), prepare())
+        assert sign.status_code == 200, sign.text
+        assert prep.status_code == 200, prep.text
+        st = (await client.get(f"{R}/state", headers=auth_headers(token))).json()
+        assert st["in_force"]["number"] == first["number"]
+        draft = st["draft"]
+        assert draft is not None and draft["number"] == first["number"] + 1
+        doc = (await client.get(f"{R}/{draft['id']}", headers=auth_headers(token))).json()
+        assert doc["governed_by"] is not None and doc["governed_by"]["number"] == first["number"]
+        assert doc["bundle"]["version"] == first["bundle"]["version"] + 1
+        assert doc["bundle"]["previous"] == first["bundle"]["sha256"]
+
+    @pytest.mark.asyncio
+    async def test_two_drafts_asked_for_at_once(self, committed, monkeypatch):
+        """Both requests succeed, one after the other: the later draft replaces the
+        earlier one, and there is never more than one draft."""
+        import asyncio
+
+        client, org = committed
+        first = await _login(client, org["org"].slug, org["admin"].email, org["password"])
+        second = await _login(client, org["org"].slug, "admin2@test.example.com", org["password"])
+        await signer.signer(client, first)
+        await signer.signer(client, second)
+
+        self._hold_prepare_commits(monkeypatch, 2)
+        results = await asyncio.gather(*[
+            client.post(f"{R}/prepare", headers=auth_headers(t)) for t in (first, second)])
+        assert [r.status_code for r in results] == [200, 200], [r.text for r in results]
+        history = (await client.get(R, headers=auth_headers(first))).json()
+        assert sorted(r["number"] for r in history) == [1, 2]
+        assert [r["status"] for r in history if r["status"] == "draft"] == ["draft"]
+
+
 class TestApprovals:
     @pytest.mark.asyncio
     async def test_an_approvers_passkey_must_be_in_the_manifest(self, client, admin_token, approver_token):
