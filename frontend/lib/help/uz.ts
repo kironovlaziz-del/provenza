@@ -402,7 +402,7 @@ export const ARTICLES_UZ: Article[] = [
       ]],
       ["p", "To'xtatish amal qilayotgan paytda har bir sahifa tepasidagi qizil qator buni ko'rsatadi."],
       ["h", "To'xtatishni bekor qilish"],
-      ["p", "Har bir to'xtatish alohida bekor qilinadi. Bekor qilish aynan **shu** to'xtatish to'xtatgan agentlarni qayta yoqadi — agar ularni boshqa to'xtatish ushlab turmasa yoki o'shandan beri o'zgarmagan bo'lsa. Tugatilgan delegatsiya zanjirlari davom ettirilmaydi. Endi nima uchun xavfsiz ekanini yozing — bu yozib qo'yiladi."],
+      ["p", "Har bir to'xtatish alohida bekor qilinadi. Bekor qilish aynan **shu** to'xtatish to'xtatgan agentlarni qayta yoqadi — agar ularni boshqa to'xtatish ushlab turmasa yoki o'shandan beri o'zgarmagan bo'lsa. Tugatilgan delegatsiya zanjirlari davom ettirilmaydi. Endi nima uchun xavfsiz ekanini yozing — bekor qilishni sababi bilan birga passkey bilan (ushbu kirish kaliti orqali) imzolaysiz, ikkalasi ham yozib qo'yiladi."],
       ["warn", "Butun AI trafigini to'xtatish tashkilotning har bir AI murojaatini, shu jumladan odamlar tayanadigan murojaatlarni ham to'xtatadi. Undan haqiqatan zarur bo'lganda foydalaning — va xavfsiz bo'lishi bilan bekor qiling."],
     ],
   },

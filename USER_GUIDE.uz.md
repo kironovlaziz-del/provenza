@@ -513,7 +513,9 @@ to'xtatilganicha qoladi: uning doirasida yaratilgan yoki unga o'tkazilgan
 agentlar to'xtatilgan holda boshlanadi, u ushlab turgan agentni qo'lda qayta
 yoqib bo'lmaydi.
 
-**Lift** bitta to'xtatishni bekor qiladi va aynan u to'xtatgan narsani
+**Lift** passkey bilan imzolanadi (passkey tasdiqlagan ushbu kirish kaliti
+orqali), agentni karantindan chiqarish kabi; to'xtatish uchun imzo kerak
+emas. U bitta to'xtatishni bekor qiladi va aynan u to'xtatgan narsani
 qaytaradi: oldinroq boshqa sabab bilan to'xtatilgan agentlar to'xtatilganicha
 qoladi, shu orada o'zgargan agentlarga (masalan, retired) tegilmaydi, boshqa
 to'xtatish hali ushlab turgan agent o'shanga o'tadi. Tugatilgan delegatsiya

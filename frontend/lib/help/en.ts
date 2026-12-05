@@ -401,7 +401,7 @@ export const ARTICLES_EN: Article[] = [
       ]],
       ["p", "While a stop is in force, a red line at the top of every page says so."],
       ["h", "Lifting a stop"],
-      ["p", "Each stop is lifted on its own. Lifting switches back on exactly the agents **this** stop suspended — unless another stop still holds them, or they were changed since. Ended delegation chains are not resumed. Write why it is safe now; it is recorded."],
+      ["p", "Each stop is lifted on its own. Lifting switches back on exactly the agents **this** stop suspended — unless another stop still holds them, or they were changed since. Ended delegation chains are not resumed. Write why it is safe now; you sign the lift and the reason with your passkey (this sign-in's key), and both are recorded."],
       ["warn", "A stop of all AI traffic stops every AI call of the organization, including the ones people rely on. Use it when it is truly needed — and lift it as soon as it is safe."],
     ],
   },

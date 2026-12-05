@@ -3033,7 +3033,7 @@
     "held": "Agents: {{agents}} · delegation chains ended: {{chains}}",
     "traffic_note": "The gateway refuses every call while this stop is in force. Agents created meanwhile start suspended.",
     "lift": "Lift",
-    "lift_explain": "Lifting switches back on the {{count}} agent(s) this stop suspended, unless another stop still holds them (that stop then gives them back) or they changed since. Ended delegation chains are not resumed.",
+    "lift_explain": "Lifting switches back on the {{count}} agent(s) this stop suspended, unless another stop still holds them (that stop then gives them back) or they changed since. Ended delegation chains are not resumed. You sign the lift, with the reason, with this session's key, which your passkey certified.",
     "lift_reason": "Why it is safe now (optional)",
     "lift_reason_ph": "e.g. key rotated, incident closed",
     "lift_confirm": "Lift this stop",
