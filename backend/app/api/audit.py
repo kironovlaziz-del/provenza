@@ -73,7 +73,7 @@ async def list_audit_logs(
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
     # the trail of every change in the organization: reviewers and the
-    # oversight roles read it, not every user (the proofs below stay open)
+    # oversight roles read it, not every user (so does a record's proof, which holds the record)
     current_user: User = Depends(require_role(UserRole.admin, UserRole.approver)),
 ):
     service = AuditService(db)
@@ -236,7 +236,11 @@ async def complete_rotation(rotation_id: int, db: AsyncSession = Depends(get_db)
 
 
 @router.get("/{log_id}/proof")
-async def proof(log_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def proof(log_id: int, db: AsyncSession = Depends(get_db),
+                current_user: User = Depends(require_role(UserRole.admin, UserRole.approver))):
+    """The record itself with its path to a signed checkpoint: for those who
+    may read the audit log. Checkpoints and consistency proofs, which hold
+    no record, stay open to every user."""
     try:
         return await audit_proofs.inclusion_proof(db, current_user.org_id, log_id)
     except ProofError as e:

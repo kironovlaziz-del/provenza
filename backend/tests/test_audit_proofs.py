@@ -224,6 +224,36 @@ async def test_proof_endpoint_and_offline_verification(client, db_session, org_a
         tool.check_proof(rehashed)
 
 
+async def test_proof_is_for_those_who_read_the_audit_log(client, db_session, org_and_users):
+    """A proof holds the record itself, so it is closed to a plain user like
+    the list is; the oversight roles read it. Checkpoints hold no record and
+    stay open."""
+    from app.core.security import get_password_hash
+    from app.models.user import User, UserRole
+    from tests.conftest import _login
+
+    org = org_and_users["org"]
+
+    async def token(role):
+        email = f"proof-{role.value}@test.example.com"
+        db_session.add(User(org_id=org.id, email=email, name=role.value, role=role.value, status="active",
+                            hashed_password=get_password_hash(org_and_users["password"])))
+        await db_session.flush()
+        return auth_headers(await _login(client, org.slug, email, org_and_users["password"]))
+
+    entry = (await _write(db_session, org.id, 3))[1]
+    user = await token(UserRole.user)
+    r = await client.get(f"{A}/{entry.id}/proof", headers=user)
+    assert r.status_code == 403, r.text
+    assert "record" not in r.json()
+    assert (await client.get(f"{A}/checkpoints", headers=user)).status_code == 200
+
+    for role in (UserRole.admin, UserRole.approver, UserRole.auditor, UserRole.compliance):
+        r = await client.get(f"{A}/{entry.id}/proof", headers=await token(role))
+        assert r.status_code == 200, (role, r.text)
+        assert r.json()["record"]["record_hash"] == entry.record_hash
+
+
 async def test_proof_of_another_organizations_record_is_404(client, db_session, org_and_users, admin_token):
     from tests.conftest import _create_org_with_admin_and_approver
 

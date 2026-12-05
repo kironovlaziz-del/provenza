@@ -122,7 +122,10 @@ scratch - and is deliberately not offered as a button.
 ## Proofs
 
 **Inclusion proof** - `GET /audit-logs/{id}/proof`, or **Proof → Download
-proof** on the Audit Log page:
+proof** on the Audit Log page. It holds the record itself, so it is for those
+who read the audit log: administrators, approvers, auditors and compliance
+officers. Checkpoints and consistency proofs hold no record and are open to
+every user of the organization.
 
 ```json
 {
@@ -339,6 +342,80 @@ checkpoint itself: download the object and run `checkpoint` on it.
 checkpoint published before the rewrite, and the published copy - with
 Rekor's time, or locked in your bucket - is out of the server's reach:
 whoever keeps the server cannot quietly undo it.
+
+## If the audit key is compromised
+
+The audit key is kept on the server, encrypted with `ENCRYPTION_KEY`. Whoever
+gets a copy of its private half (from the server itself, or from a copy of the
+database together with `ENCRYPTION_KEY`) can sign what only Provenza should:
+checkpoints of a history that never existed, a key handover to a key of their
+own, [Agent Manifests](agent-manifest.md) and TRACE Trust Records
+([spec](pvp/spec.md#53-trace-export)).
+
+A copy of the key does not give them:
+
+- a change to a record that a checkpoint kept outside the server already
+  covers: a later log must be provably an extension of that checkpoint, and
+  that depends on the hashes, not on the key;
+- their own fingerprint where the organization publishes its fingerprints,
+  which a key change needs ([Changing the audit key](#changing-the-audit-key));
+- a Rekor entry, a time-stamp or a locked S3 object dated before they had the
+  key.
+
+So two things matter: the earliest moment the key could have been copied
+(below, **T**), and what was kept outside the server before T.
+
+### What the organization does
+
+1. **Find T**: the start of the intrusion, or the date of the leaked backup.
+   When unsure, take the earlier date.
+2. **Change the key** as described in [Changing the audit
+   key](#changing-the-audit-key). The server still has the old key, so the old
+   key signs the handover and the change runs as usual: the quorum approves,
+   the announcement period passes. Where you publish the new
+   fingerprint, also publish the old fingerprint and T, and say that the old
+   key is not to be trusted from T on.
+3. **If `ENCRYPTION_KEY` or a copy of the database leaked**, everything kept
+   with it leaked too. Replace the secrets it protected (provider keys, the
+   S3 access key and the others), then change `ENCRYPTION_KEY` with
+   `scripts/rotate_encryption_key.py` (`deploy/README.md`).
+4. **Tell your verifiers**: the old fingerprint, T, the new fingerprint, and
+   where the new one is published.
+
+### What a verifier does
+
+- **Records before T.** Pin the latest checkpoint signed by the old key that
+  was kept outside the server before T: one in Rekor with an integrated time
+  before T, one locked in your S3 bucket before T, one with a TSA time-stamp
+  before T, or one you downloaded yourself before T. Everything it covers can
+  be trusted as before.
+- **Records after that checkpoint, until the key change.** A checkpoint
+  signed by the old key after T may be signed by someone else, so stop
+  passing the old fingerprint with `--fingerprint`. The records written in
+  this window are only as trustworthy as the server was at the time: no
+  checkpoint you can trust covers them as they were then.
+- **From the key change on.** Check today's log against the checkpoint you
+  pinned, with the new fingerprint as published:
+
+  ```bash
+  python tools/provenza_audit.py consistency consistency.json \
+      --pinned checkpoint-before-T.json --fingerprint SHA256:<new, as published>
+  ```
+
+  Accept it only if the tool says the newer checkpoint is signed by the new
+  key (`signed by SHA256:<new> (key changed from SHA256:<old>)`). If it is
+  still signed by the old key, the change has not happened yet, or the file
+  is not one to trust. A file in which the old key is handed over to two
+  different keys is refused.
+- **Agent Manifests.** Remove the old key from `trusted_keys`. From then on a
+  manifest signed by the old key no longer verifies, a real one included;
+  the organization downloads it again and Provenza issues a new one signed by
+  the new key.
+  Provenza does not publish revocations yet, so a manifest signed by the old
+  key keeps verifying for anyone who still trusts that key, until it expires
+  (at most 90 days).
+- **TRACE Trust Records.** They are signed by the audit key too. Export them
+  again after the change.
 
 ## Test vectors
 

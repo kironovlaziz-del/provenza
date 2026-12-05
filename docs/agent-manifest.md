@@ -40,8 +40,10 @@ the audit log (`agent_manifest_issued`, with the SHA-256 of the envelope).
 The organization's audit key signs it: a `COSE_Sign` with two signers,
 Ed25519 and ML-DSA-65 (post-quantum), over the RFC 8785 form of the manifest.
 On a server without ML-DSA-65 it is a `COSE_Sign1` with Ed25519 only. The keys
-are the ones listed under the audit log's keys (`GET /api/v1/audit/keys`); when
-the audit key is rotated, the next manifest is issued with the new key.
+are the ones listed under the audit log's keys (`GET /api/v1/audit-logs/keys`); when
+the audit key is rotated, the next manifest is issued with the new key. If the
+audit key may have been copied, see [If the audit key is
+compromised](audit-proofs.md#if-the-audit-key-is-compromised).
 
 ## Checking it
 
@@ -75,6 +77,10 @@ integrations repository (`integrations/provenza-agent-manifest`).
 
 - Not proof of what the agent runs: Provenza does not see its prompt, model or
   code. The verdict is `INCOMPLETE`, never `VALID`.
+- Not proof that the agent may still act now: Provenza does not revoke
+  manifests yet. A manifest keeps verifying until it expires, even after the
+  agent was stopped by a kill switch, quarantined or retired. Before relying
+  on one, check the agent's current status with the organization.
 - No hardware attestation and no transparency log: the key is a software key on
   the Provenza server (`audit_key_sealed: false`).
 - Approvals are not attached: Provenza records and signs them per held action

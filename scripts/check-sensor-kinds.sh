@@ -25,7 +25,7 @@ go = open(EVENTS, encoding="utf-8").read()
 m = re.search(r"^func kindName\(.*?^}", go, re.S | re.M)
 if not m:
     sys.exit(f"cannot find func kindName in {EVENTS}")
-sensor = set(re.findall(r'return "([a-z_]+)"', m.group(0))) - {"unknown"}
+sensor = set(re.findall(r'return "([^"]+)"', m.group(0))) - {"unknown"}
 if not sensor:
     sys.exit(f"no kinds found in kindName in {EVENTS}")
 
