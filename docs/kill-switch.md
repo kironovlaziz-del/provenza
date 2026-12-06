@@ -100,6 +100,9 @@ in force is never hidden.
 
 ## Records
 
+- [Agent Manifests](agent-manifest.md#revocation): every unexpired manifest of
+  the agents a stop suspends is revoked (`POLICY_VIOLATION`) with the stop's
+  audit record; once the stop is lifted, the next download issues a new one.
 - Audit log: entity `kill_switch`, actions `engaged` and `lifted` (with the
   agent and chain ids); `agent` / `killed` for the agent-page Kill, and
   `assignment_changed` carries `kill_switch_event_id` when a move into a

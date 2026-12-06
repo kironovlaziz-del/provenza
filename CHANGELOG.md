@@ -6,6 +6,14 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Agent Manifests are revoked** ([docs](docs/agent-manifest.md#revocation)): a manifest is withdrawn before it expires when its agent is stopped by a kill switch or quarantined (`POLICY_VIOLATION`), suspended by hand or because its owner left (`OTHER`) or retired (`AGENT_DECOMMISSION`), and when a new manifest replaces it (`ARTIFACT_CHANGE`, `SCHEDULED_ROTATION`) - every unexpired one of the agent, in the same transaction as the stop's audit record, so a stopped agent holds none that verifies. The record is the one the `agent-manifest` SDK reads, signed with the audit key, so `FileCRL`, `SQLiteCRL` and `verify_manifest` answer `REVOKED`. `GET /api/v1/agent-manifests/revocation-status?manifest_id=` answers without sign-in for one manifest; the organization's list is `GET /api/v1/agent-manifests/revocations.jsonl` (administrators, approvers, auditors, compliance officers). Each revocation is a numbered record of the audit log chained to the one before it, and `tools/provenza_audit.py revocations` proves offline that a list holds every revocation from the first to the newest it names. When the agent is active again, the next download issues a new manifest; a retired agent gets none.
+
+### Changed
+
+- An agent that is not active is no longer issued a new Agent Manifest: it gets its latest one, revoked, or `409 agent_manifest.agent_not_active` if it never had one. On the upgrade, a check that runs every minute revokes the manifests of agents already stopped, quarantined, suspended or retired, and of those already replaced by a newer one.
+
 ## [0.8.0] - 2026-12-06
 
 ### Added

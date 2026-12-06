@@ -411,9 +411,11 @@ So two things matter: the earliest moment the key could have been copied
   manifest signed by the old key no longer verifies, a real one included;
   the organization downloads it again and Provenza issues a new one signed by
   the new key.
-  Provenza does not publish revocations yet, so a manifest signed by the old
-  key keeps verifying for anyone who still trusts that key, until it expires
-  (at most 90 days).
+  The old manifest is [revoked](agent-manifest.md#revocation) when the new
+  one is issued, but a revocation list names only the manifests Provenza
+  issued: one made with a copy of the old key is in no list, and keeps
+  verifying for anyone who still trusts that key until it expires (at most
+  90 days). Removing the old key is what protects.
 - **TRACE Trust Records.** They are signed by the audit key too. Export them
   again after the change.
 

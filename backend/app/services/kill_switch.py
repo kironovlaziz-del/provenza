@@ -148,6 +148,7 @@ async def hold_new_agent(db: AsyncSession, agent: Agent) -> Optional[KillSwitchE
     if event is not None:
         agent.status = "suspended"
         _add_agent(event, agent, "active")
+        _revokes_manifests(db, [agent.id])
     return event
 
 
@@ -179,7 +180,16 @@ async def hold_moved_team(db: AsyncSession, org_id: int, team_id: int) -> List[i
             agent.status = "suspended"
             _add_agent(event, agent, "active")
             held.append(agent.id)
+    _revokes_manifests(db, held)
     return held
+
+
+def _revokes_manifests(db: AsyncSession, agent_ids: List[int]) -> None:
+    """Their Agent Manifests are revoked with the stop's audit record, as
+    POLICY_VIOLATION (app/services/manifest_revocation.py)."""
+    from app.services import manifest_revocation
+
+    manifest_revocation.stopped_by_kill_switch(db, agent_ids)
 
 
 async def _team_ids(db: AsyncSession, org_id: int, team_id: int) -> List[int]:
@@ -249,6 +259,7 @@ async def engage(db: AsyncSession, org_id: int, user_id: Optional[int], scope: s
         if a.status == "active":  # quarantined / suspended ones are already stopped: not ours to give back
             stopped["agents"].append({"id": a.id, "name": a.name, "status": a.status})
             a.status = "suspended"
+    _revokes_manifests(db, [a["id"] for a in stopped["agents"]])
 
     if terminate_chains and agents:
         chains = (await db.execute(

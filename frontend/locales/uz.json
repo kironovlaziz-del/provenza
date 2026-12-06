@@ -1307,6 +1307,8 @@
     "log_import.unreadable": "Faylni o'qib bo'lmadi. gzip fayl kesilgan bo'lishi mumkin.",
     "ingestion.logs_need_gateway_key": "Jurnal qatorlari uchun Gateway kaliti kerak.",
     "agent_manifest.unavailable": "Bu server Agent Manifest'larni imzolay olmaydi.",
+    "agent_manifest.agent_not_active": "Bu agent faol emas va unga hech qachon Agent Manifest berilmagan.",
+    "agent_manifest.bad_manifest_id": "Manifest identifikatori UUID emas.",
     "pvp.no_evidence": "Bu harakat kvitansiyalar paydo bo'lishidan oldin yozilgan.",
     "pvp.release_history_too_long": "Imzolangan siyosat tarixi juda uzun ({{max}} tadan ortiq reliz).",
     "pvp.chain_too_long": "Topshiriq zanjiri juda uzun ({{max}} tadan ortiq).",
@@ -1532,7 +1534,7 @@
     "status_change_failed": "Agent holatini o'zgartirib bo'lmadi.",
     "retired_note": "Bu agent iste'foda: u harakat qila olmaydi va endi jamoa yoki rolda hisoblanmaydi. Tarixi saqlanadi.",
     "manifest": "Agent Manifest",
-    "manifest_hint": "Ushbu agentning identifikatori, tasdiqlangan vositalari va audit jurnalining imzolangan yozuvi (AgenTrust Agent Manifest v0.2), uni Provenza'siz tekshirish mumkin.",
+    "manifest_hint": "Ushbu agentning identifikatori, tasdiqlangan vositalari va audit jurnalining imzolangan yozuvi (AgenTrust Agent Manifest v0.2), uni Provenza'siz tekshirish mumkin. Agent to'xtatilgan, karantinda, vaqtincha o'chirilgan yoki iste'foga chiqarilgan paytda bekor qilinadi.",
     "manifest_failed": "Agent Manifest'ni chiqarib bo'lmadi."
   },
   "agent_net": {

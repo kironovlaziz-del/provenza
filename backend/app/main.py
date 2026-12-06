@@ -19,6 +19,7 @@ from app.core.trace_context import TraceContextMiddleware
 from app.api import auth, signing, users, use_cases, incidents, policy_release
 from app.api import providers
 from app.api import audit
+from app.api import agent_manifests as agent_manifests_api
 from app.api import shadow_ai
 from app.api import ingestion_sources
 from app.api import export_keys
@@ -181,6 +182,7 @@ app.include_router(discovery.router, prefix=f"{settings.API_V1_STR}/discovery", 
 app.include_router(devices.devices_router, prefix=f"{settings.API_V1_STR}/devices", tags=["discovery"])
 app.include_router(devices.found_router, prefix=f"{settings.API_V1_STR}/agents-found", tags=["discovery"])
 app.include_router(agents.router, prefix=f"{settings.API_V1_STR}/agents", tags=["agent-governance"])
+app.include_router(agent_manifests_api.router, prefix=f"{settings.API_V1_STR}/agent-manifests", tags=["agent-governance"])
 app.include_router(task_mandates_api.router, prefix=f"{settings.API_V1_STR}/agents", tags=["agent-governance"])
 app.include_router(notification_channels.router, prefix=f"{settings.API_V1_STR}/notification-channels", tags=["notifications"])
 app.include_router(dashboard.router, prefix=f"{settings.API_V1_STR}/dashboard", tags=["dashboard"])

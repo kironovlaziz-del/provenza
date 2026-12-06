@@ -411,6 +411,9 @@ async def _manifest(request: Request, agent_id: int, db: AsyncSession, user: Use
         rec = await agent_manifest.current(db, agent, str(request.base_url), user.id)
     except agent_manifest.ManifestUnavailable:
         raise HTTPException(status_code=503, detail="agent_manifest.unavailable")
+    except agent_manifest.AgentNotActive as e:
+        from app.core.errors import api_error
+        raise api_error(409, "agent_manifest.agent_not_active", status=str(e))
     await db.commit()
     return rec
 
@@ -425,10 +428,11 @@ async def get_agent_manifest(
     """The agent's Agent Manifest (AgenTrust v0.2, composition-only): signed
     by the organization's audit key, checkable offline with the agent-manifest
     SDK. Issued again when what it binds changes (app/services/agent_manifest.py)."""
-    from app.services import agent_manifest
+    from app.services import agent_manifest, manifest_revocation
 
     rec = await _manifest(request, agent_id, db, current_user)
-    return agent_manifest.out(rec, await agent_manifest.signing_key_of(db, rec))
+    return agent_manifest.out(rec, await agent_manifest.signing_key_of(db, rec),
+                              await manifest_revocation.status(db, rec.manifest_id))
 
 
 @router.get("/{agent_id}/manifest.cose")

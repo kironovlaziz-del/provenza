@@ -66,7 +66,7 @@ from app.models.egress_proxy import EgressProxy, EgressRedemption, EgressRoute, 
 from app.models.egress_sensor import (EgressPolicyRevision, EgressPolicySettings, EgressSensor,
                                     EgressSensorWorkload, EgressViolation, EgressWorkload)
 
-from app.models.agent_manifest import AgentManifestRecord
+from app.models.agent_manifest import AgentManifestRecord, AgentManifestRevocation
 
 __all__ = [
     "Organization",
@@ -122,9 +122,11 @@ __all__ = [
     "PolicySigningSettings",
     "SealedCredential",
     "AgentManifestRecord",
+    "AgentManifestRevocation",
     "TaskMandate",
     "OtelExportSettings",
 ]
 
 # live agent events (after-commit session hook)
 import app.core.obs_hooks  # noqa: E402,F401
+import app.core.manifest_revocation_hooks  # noqa: E402,F401

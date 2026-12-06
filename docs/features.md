@@ -29,6 +29,8 @@ delegation map, click an edge to run the same check in your browser.
 **Agent Manifest.** Provenza also issues a signed [Agent Manifest](agent-manifest.md)
 for every agent (AgenTrust specification v0.2, hybrid Ed25519 + ML-DSA-65, both
 signers required), binding the agent's approved MCP tools and the audit-log root.
+A stopped, quarantined or retired agent's manifest is [revoked](agent-manifest.md#revocation)
+at once, in the record format the AgenTrust SDK checks.
 It is listed in [AgenTrust's integrations](https://github.com/agentrust-io/integrations/tree/main/integrations/provenza-agent-manifest),
 with a verifier you can run offline.
 
