@@ -64,3 +64,17 @@ def sweep_ownerless_agents_task() -> list:
     """Agents whose owner is no longer an active person: disarmed, with an
     incident - also those that do not call (app/services/offboarding.py)."""
     return asyncio.run(_sweep_ownerless())
+
+
+async def _sweep_manifest_revocations() -> int:
+    from app.services.manifest_revocation import sweep
+
+    async with CelerySessionLocal() as db:
+        return await sweep(db)
+
+
+@celery_app.task(name="pvp.sweep_manifest_revocations", ignore_result=True, expires=50)
+def sweep_manifest_revocations_task() -> int:
+    """Agent Manifests of agents that are not active, or replaced by a newer
+    one, revoked if they are not yet (app/services/manifest_revocation.py)."""
+    return asyncio.run(_sweep_manifest_revocations())

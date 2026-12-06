@@ -31,9 +31,13 @@ names everything else as `unbound_artifacts`:
 | `unbound_artifacts` | system prompt, model identity, RAG corpus, memory, supply chain and delegation chain (Provenza does not see them); the policy bundle (the specification names Cedar, Rego and AGT YAML only); the tool catalog when it cannot be bound completely |
 
 The manifest is valid for 90 days. A new one is issued when what it binds
-changes (tools, the approval requirement, the signing key) or near expiry; it
-names the one it replaces (`previous_manifest_id`). Each issue is recorded in
-the audit log (`agent_manifest_issued`, with the SHA-256 of the envelope).
+changes (tools, the approval requirement, the signing key), near expiry, or
+when the agent is active again after it was revoked; it names the one it
+replaces (`previous_manifest_id`), and that one is
+[revoked](#revocation). Each issue is recorded in the audit log
+(`agent_manifest_issued`, with the SHA-256 of the envelope). An agent that is
+not active gets its latest manifest, revoked, and no new one; one that never
+had a manifest gets `409 agent_manifest.agent_not_active`.
 
 ## Signature
 
@@ -73,14 +77,92 @@ Take the keys from a source you trust (the audit keys of the organization),
 not from the file you are checking. A ready script is in AgenTrust's
 integrations repository (`integrations/provenza-agent-manifest`).
 
+## Revocation
+
+A manifest is withdrawn before it expires ([AgenTrust spec v0.2
+section 3.7](https://github.com/agentrust-io/agent-manifest/blob/main/spec/agent-manifest-spec-v0.2.md))
+when it should no longer be trusted:
+
+| What happened | `reason` |
+|---|---|
+| the agent was stopped by a [kill switch](kill-switch.md) or [quarantined](containment.md) | `POLICY_VIOLATION` |
+| it was suspended by hand, or because its owner left ([offboarding](identity-provider.md#an-agent-never-acts-for-nobody)) | `OTHER` |
+| it was retired | `AGENT_DECOMMISSION` |
+| a new manifest replaced it because what it binds changed | `ARTIFACT_CHANGE` |
+| a new manifest replaced it because the audit key changed or it neared expiry | `SCHEDULED_ROTATION` |
+
+Every unexpired manifest of the agent is revoked in the same transaction as
+the audit record of the stop (or quarantine, suspension, retirement), so a
+stopped agent holds none that verifies. A check every minute revokes
+anything missed: a change committed without an audit record, and the
+manifests of agents stopped before the upgrade. There is no un-revoke: the
+list is append-only, like the audit log.
+
+The record is the one the `agent-manifest` SDK reads (`SignedRevocationRecord`),
+so its `FileCRL`, `SQLiteCRL` and `verify_manifest` take it as it is:
+
+```json
+{"manifest_id": "0193a6f2-...", "revoked_at": "2026-12-06T02:41:03+00:00", "reason": "POLICY_VIOLATION",
+ "revoked_by": "spiffe://provenza.example.com/org/provenza-test/provenza",
+ "revocation_signature": "<Ed25519, base64url>", "signer_key_id": "<SHA-256 of the raw public key, hex>"}
+```
+
+The signature is the audit key's Ed25519 half over the RFC 8785 form of the
+first four fields. After the audit key is changed, the list is served signed
+by the new key (the specification allows the issuer's successor key), so a
+verifier trusts one key: the current one. Section 3.7 also describes a
+record with `revocation_id`, `scope` and `transparency_log_entry`; the SDK's
+verification does not read that one, so Provenza issues the SDK's, with
+section 3.7's reason codes.
+
+```text
+GET /api/v1/agent-manifests/revocation-status?manifest_id=<id>   no sign-in: the record, or 404 if not revoked
+GET /api/v1/agent-manifests/revocations.jsonl                     every revocation of the organization, one per line
+GET /api/v1/agent-manifests/revocations                           the same, each with its audit proof
+```
+
+Whoever holds a manifest knows its id and can ask without an account; the
+status answers for that one manifest only. The lists are for
+administrators, approvers, auditors and compliance officers.
+`GET /api/v1/agents/{id}/manifest` carries the record too (`revocation`).
+
+With the SDK:
+
+```python
+from agent_manifest._revocation import FileCRL
+
+crl = FileCRL("agent-manifest-revocations.jsonl", trusted_signer_key=ED25519_PUBLIC_KEY_RAW)
+print(verify_manifest(envelope, VerificationContext(trusted_keys=keys), crl).result)  # REVOKED
+```
+
+### Proving the list complete
+
+A signature shows a record is authentic, not that none was removed: AgenTrust
+notes the same about its own revocation stores. Each revocation is also a
+record of the [audit log](audit-proofs.md) (`agent_manifest_revoked`) that
+carries the signed fields, its number (1, 2, ...) and the SHA-256 of the one
+before it, and the log's checkpoints are signed (and [published](audit-proofs.md#publication)
+where the organization switched that on). Offline:
+
+```bash
+python3 tools/provenza_audit.py revocations revocations.json --fingerprint SHA256:<audit key> \
+    --crl agent-manifest-revocations.jsonl
+```
+
+checks that the list runs from the first revocation to the newest it names
+with none missing, removed, renumbered or altered, that each is in the signed
+log, and that each record verifies as the SDK checks it; `--crl` writes the
+verified records for `FileCRL`. What it cannot show: a revocation made after
+the list was issued. A newer list must still begin with every revocation an
+older one held.
+
 ## What it is not
 
 - Not proof of what the agent runs: Provenza does not see its prompt, model or
   code. The verdict is `INCOMPLETE`, never `VALID`.
-- Not proof that the agent may still act now: Provenza does not revoke
-  manifests yet. A manifest keeps verifying until it expires, even after the
-  agent was stopped by a kill switch, quarantined or retired. Before relying
-  on one, check the agent's current status with the organization.
+- Not proof that the agent may still act this second: a verifier knows of a
+  revocation only once it asks ([revocation status](#revocation)) or loads
+  a newer list. Check before relying on a manifest.
 - No hardware attestation and no transparency log: the key is a software key on
   the Provenza server (`audit_key_sealed: false`).
 - Approvals are not attached: Provenza records and signs them per held action

@@ -1307,6 +1307,8 @@
     "log_import.unreadable": "The file could not be read. A gzip file may be cut off.",
     "ingestion.logs_need_gateway_key": "Log lines need a Gateway ingestion key.",
     "agent_manifest.unavailable": "This server cannot sign Agent Manifests.",
+    "agent_manifest.agent_not_active": "This agent is not active and was never issued an Agent Manifest.",
+    "agent_manifest.bad_manifest_id": "The manifest id is not a UUID.",
     "pvp.no_evidence": "This action was recorded before receipts existed.",
     "pvp.release_history_too_long": "The signed policy history is too long to include (more than {{max}} releases).",
     "pvp.chain_too_long": "The delegation chain is too long to include (more than {{max}}).",
@@ -1532,7 +1534,7 @@
     "status_change_failed": "Could not change the agent's status.",
     "retired_note": "This agent is retired: it cannot act and no longer counts toward a team or role. Its history is kept.",
     "manifest": "Agent Manifest",
-    "manifest_hint": "A signed record of this agent's identity, approved tools and audit log (AgenTrust Agent Manifest v0.2), checkable without Provenza.",
+    "manifest_hint": "A signed record of this agent's identity, approved tools and audit log (AgenTrust Agent Manifest v0.2), checkable without Provenza. Revoked while the agent is stopped, quarantined, suspended or retired.",
     "manifest_failed": "The Agent Manifest could not be issued."
   },
   "agent_net": {

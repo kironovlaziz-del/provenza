@@ -39,8 +39,11 @@ Stated honestly - Provenza binds only what it governs and knows:
                     spiffe://<server>/org/<slug>/provenza.
 
 A manifest is issued again when what it binds changes, when the signing key
-changes, or when it nears expiry (default validity 90 days); it then names the
-one before it (previous_manifest_id). Otherwise the current one is returned.
+changes, when it nears expiry (default validity 90 days), or after it was
+revoked and the agent is active again; it then names the one before it
+(previous_manifest_id), which is revoked if it had not expired. Otherwise the
+current one is returned. An agent that is not active gets no new manifest
+(app/services/manifest_revocation.py).
 """
 
 import base64
@@ -76,6 +79,11 @@ _SEGMENT = re.compile(r"[^A-Za-z0-9._-]+")
 
 class ManifestUnavailable(Exception):
     """The server cannot sign manifests (the SDK is missing)."""
+
+
+class AgentNotActive(Exception):
+    """The agent is stopped, quarantined, suspended or retired and was never
+    issued a manifest: none is issued while it is not active."""
 
 
 def _sdk():
@@ -298,18 +306,31 @@ def trusted_keys_of(key) -> Dict[str, str]:
 
 async def current(db: AsyncSession, agent: Agent, base_url: str, user_id: Optional[int]) -> AgentManifestRecord:
     """The agent's manifest: the latest one while it still binds what is
-    true now, else a newly issued one (recorded in the audit log)."""
+    true now and was not revoked, else a newly issued one (recorded in the
+    audit log; the one it replaces is revoked with it). An agent that is not
+    active gets its latest manifest, revoked (services/manifest_revocation.py),
+    and no new one."""
+    from app.services import manifest_revocation
+
     _, _cose, _, _, _ = _sdk()
-    key = await audit_proofs.current_key(db, agent.org_id)
-    c = await content(db, agent, base_url)
-    h = _content_hash(c, key.fingerprint)
     last = (await db.execute(
         select(AgentManifestRecord).where(AgentManifestRecord.agent_id == agent.id)
         .order_by(AgentManifestRecord.id.desc()).limit(1)
     )).scalar_one_or_none()
-    now = datetime.now(timezone.utc)
-    if last is not None and last.content_hash == h and last.expires_at - now > RENEW_BEFORE:
+    if agent.status != "active":
+        if last is None:
+            raise AgentNotActive(agent.status)
         return last
+    key = await audit_proofs.current_key(db, agent.org_id)
+    c = await content(db, agent, base_url)
+    h = _content_hash(c, key.fingerprint)
+    now = datetime.now(timezone.utc)
+    revoked = last is not None and await manifest_revocation.of_manifest(db, last.manifest_id) is not None
+    if last is not None and not revoked and last.content_hash == h and last.expires_at - now > RENEW_BEFORE:
+        return last
+    if last is not None and not revoked and last.expires_at > now:
+        manifest_revocation.superseded(db, last, "SCHEDULED_ROTATION" if (
+            last.key_fingerprint != key.fingerprint or last.content_hash == h) else "ARTIFACT_CHANGE")
 
     issued = now.replace(microsecond=0)
     doc = build(c, manifest_id=uuid7(), previous=last.manifest_id if last else None, issued_at=issued)
@@ -332,7 +353,7 @@ async def current(db: AsyncSession, agent: Agent, base_url: str, user_id: Option
     return rec
 
 
-def out(rec: AgentManifestRecord, key) -> Dict[str, Any]:
+def out(rec: AgentManifestRecord, key, revocation: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return {
         "manifest_id": rec.manifest_id,
         "previous_manifest_id": rec.previous_manifest_id,
@@ -345,6 +366,8 @@ def out(rec: AgentManifestRecord, key) -> Dict[str, Any]:
         # the keys that signed it, for convenience: a verifier should take them
         # from Settings -> Audit keys (or the organization) rather than from here
         "trusted_keys": trusted_keys_of(key) if key is not None else {},
+        # the signed revocation record (SDK format) when it was revoked, else None
+        "revocation": revocation,
     }
 
 

@@ -135,6 +135,7 @@ async def test_the_application_reads_and_adds_audit_records_and_nothing_else(rol
                      "TRUNCATE ai_audit_logs",
                      "UPDATE audit_checkpoints SET root_hash = 'x'",
                      "DELETE FROM agent_key_revocations",
+                     "UPDATE agent_manifest_revocations SET reason = 'OTHER'",
                      "ALTER TABLE ai_audit_logs DISABLE TRIGGER ALL",
     "ALTER TABLE ai_audit_logs DISABLE TRIGGER USER",
                      "DROP TRIGGER ai_audit_logs_append_only ON ai_audit_logs",
@@ -198,7 +199,7 @@ async def test_the_owner_cannot_switch_the_audit_tables_guard_off(roles_db, stmt
     s = await _super(roles_db)
     try:
         assert await s.fetchval("SELECT provenza_guard.problem()") is None
-        assert await s.fetchval("SELECT count(*) FROM provenza_guard.protected") == 6
+        assert await s.fetchval("SELECT count(*) FROM provenza_guard.protected") == 7
     finally:
         await s.close()
 
@@ -253,4 +254,4 @@ async def test_applying_again_changes_nothing(roles_db):
     after = await snapshot()
     assert before == after
     assert after[2] == settings.POSTGRES_USER          # the superuser keeps the append-only function
-    assert len(after[1]) == 6
+    assert len(after[1]) == 7

@@ -90,6 +90,13 @@ not share code with one, so what it says does not depend on trusting either.
         for it. What only the server says (the incident itself, unless its
         quarantine record is in the log; checks the agent did not sign) is
         named as such; --require-full makes any such gap a failure
+  revocations LIST.json [--fingerprint SHA256:...]... [--list N] [--crl OUT.jsonl] [--require-full]
+        GET /agent-manifests/revocations: the organization's Agent Manifest
+        revocations, numbered from the first with none missing, each
+        chained to the one before it and a record of the signed audit log,
+        each signed as the agent-manifest SDK checks it. --crl writes them
+        as the JSON lines FileCRL / SQLiteCRL load. A revocation made after
+        the list was issued is not in it
   trace EXPORT.json [--fingerprint SHA256:...]...
         a TRACE v0.2 Trust Record export (GET /pvp/receipts/{id}/trace or
         /pvp/chains/{id}/trace): the JWT is signed EdDSA by the key in
@@ -1342,6 +1349,65 @@ def _jcs_digest(v):
     return "sha256:" + hashlib.sha256(jcs(v)).hexdigest()
 
 
+REVOCATIONS_FORMAT = "provenza.manifest-revocations/1"
+REVOCATION_ENTITY = "agent_manifest_revocation"
+REVOCATION_FIELDS = ("manifest_id", "revoked_at", "reason", "revoked_by")
+
+
+def check_revocations(doc, trust):
+    """The organization's Agent Manifest revocations (GET
+    /agent-manifests/revocations): numbered 1..n with none missing, each
+    linked to the one before it by hash, each an audit record in the signed
+    log carrying exactly these fields, and each record signed (Ed25519, as
+    the agent-manifest SDK checks it) by the key the list names. Returns
+    (entries, checkpoint fingerprints, the records' key fingerprint)."""
+    if doc.get("format") != REVOCATIONS_FORMAT:
+        raise Fail("not a Provenza manifest revocation list (format)")
+    key = doc.get("key") or {}
+    pub = key.get("public_key")
+    if not isinstance(pub, str):
+        raise Fail("the list names no key")
+    kfp = fingerprint(pub, key.get("pq_public_key"))
+    if kfp != key.get("fingerprint"):
+        raise Fail("the list's key does not have the fingerprint it states")
+    kid = hashlib.sha256(base64.b64decode(pub)).hexdigest()
+    entries = doc.get("revocations") or []
+    prev, fps = None, set()
+    for i, e in enumerate(entries, 1):
+        rec = e.get("record") or {}
+        if e.get("seq") != i:
+            raise Fail(f"revocation {i}: the list goes on with number {e.get('seq')} - one is missing or repeated")
+        fields = {k: rec.get(k) for k in REVOCATION_FIELDS}
+        if not all(isinstance(v, str) for v in fields.values()):
+            raise Fail(f"revocation {i}: a signed field is missing")
+        h = hashlib.sha256(jcs(fields)).hexdigest()
+        if h != e.get("record_sha256"):
+            raise Fail(f"revocation {i}: its fields do not hash to record_sha256 - it was altered")
+        if e.get("prev_record_sha256") != prev:
+            raise Fail(f"revocation {i} does not follow revocation {i - 1} - one between them was removed")
+        if not e.get("audit_proof"):
+            raise Fail(f"revocation {i} is not shown in the audit log")
+        payload, cp, fp = check_proof(e["audit_proof"], trust)
+        fps.add(fp)
+        meta = payload.get("metadata") or {}
+        if (payload.get("org_id") != doc.get("org_id") or payload.get("entity_type") != REVOCATION_ENTITY
+                or payload.get("action") != "agent_manifest_revoked"):
+            raise Fail(f"revocation {i}: its audit record is not this organization's revocation")
+        if (meta.get("seq"), meta.get("record_sha256"), meta.get("prev_record_sha256")) != (i, h, prev) or any(
+                meta.get(k) != fields[k] for k in REVOCATION_FIELDS):
+            raise Fail(f"revocation {i}: differs from the one the audit log recorded")
+        if rec.get("signer_key_id") != kid:
+            raise Fail(f"revocation {i}: signer_key_id does not name the list's key")
+        sig = rec.get("revocation_signature")
+        if not isinstance(sig, str) or not _verify_ed25519(pub, base64.b64encode(_b64url_decode(sig)).decode(),
+                                                           jcs(fields)):
+            raise Fail(f"revocation {i}: the signature does not verify with the list's key")
+        prev = h
+    if entries and kfp not in fps and kfp not in trust.sources:
+        raise Fail(f"the records are signed by {kfp}, which signed none of the checkpoints and you did not name")
+    return entries, fps, kfp
+
+
 def check_trace(doc, trust):
     if doc.get("format") != "provenza.trace-export/1":
         raise Fail("not a Provenza TRACE export (format)")
@@ -1489,6 +1555,36 @@ def cmd_completeness(args) -> int:
         return 1
     print("note: actions Provenza never saw (a tool called directly, without the egress lockdown or the "
           "sensor) cannot be in any report")
+    _note(trust)
+    return 0
+
+
+def cmd_revocations(args) -> int:
+    doc = _load(args.file)
+    trust = Trust(args.fingerprint)
+    entries, fps, kfp = check_revocations(doc, trust)
+    issued = doc.get("issued_at")
+    if not entries:
+        print(f"the list of organization {doc.get('org_id')} holds no revocation - an empty list cannot be "
+              f"proven complete; compare it with one you saved earlier")
+        return 0 if not args.require_full else 1
+    last = entries[-1]["record"]
+    print(f"VERIFIED  {len(entries)} Agent Manifest revocation(s) of organization {doc.get('org_id')}, numbers "
+          f"1 to {len(entries)} with none missing or altered, each a record of the signed audit log "
+          f"(checkpoints signed by {', '.join(sorted(fps))})")
+    print(f"          the records are signed by {kfp} (signer_key_id {doc['key']['signer_key_id'][:16]}...), "
+          f"as the agent-manifest SDK checks them")
+    for e in entries[-args.list:] if args.list else entries:
+        r = e["record"]
+        print(f"          #{e['seq']}  {r['revoked_at']}  {r['reason']:<19} {r['manifest_id']}  agent {e.get('agent_id')}")
+    if args.crl:
+        with open(args.crl, "w", encoding="utf-8") as f:
+            for e in entries:
+                f.write(json.dumps(e["record"], separators=(",", ":")) + "\n")
+        print(f"          wrote {args.crl}: FileCRL / SQLiteCRL with trusted_signer_key = the key above")
+    print(f"note: the newest revocation listed is #{len(entries)} ({last['revoked_at']}); one made after the list "
+          f"was issued{' at ' + _when(issued) if isinstance(issued, int) else ''} is not in it. A newer list must "
+          f"still hold these {len(entries)} first")
     _note(trust)
     return 0
 
@@ -2052,6 +2148,12 @@ def main(argv=None) -> int:
     ic.add_argument("--list", type=int, default=100, help="how many timeline lines to print (0: all)")
     ic.add_argument("--require-full", action="store_true",
                     help="fail (exit 1) when anything rests on the server's word, not only when a link is broken")
+    rv = sub.add_parser("revocations")
+    rv.add_argument("file")
+    rv.add_argument("--fingerprint", action="append", default=[])
+    rv.add_argument("--list", type=int, default=20, help="how many of the newest revocations to list (0: all)")
+    rv.add_argument("--crl", help="write the verified records here, one JSON line each, for FileCRL / SQLiteCRL")
+    rv.add_argument("--require-full", action="store_true", help="fail (exit 1) on an empty list")
     t = sub.add_parser("trace")
     t.add_argument("file")
     t.add_argument("--fingerprint", action="append", default=[])
@@ -2060,7 +2162,7 @@ def main(argv=None) -> int:
         return {"verify": cmd_verify, "checkpoint": cmd_checkpoint, "consistency": cmd_consistency,
                 "receipt": cmd_receipt, "trace": cmd_trace, "release": cmd_release,
                 "authority": cmd_authority, "completeness": cmd_completeness,
-                "incident": cmd_incident}[args.cmd](args)
+                "incident": cmd_incident, "revocations": cmd_revocations}[args.cmd](args)
     except TrustFail as e:
         for line in e.lines:  # the trust chain first: it, not the signature, is the usual culprit
             print(line)

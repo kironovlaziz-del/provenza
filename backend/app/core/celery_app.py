@@ -104,6 +104,13 @@ celery_app.conf.beat_schedule = {
         "task": "pvp.sweep_ownerless_agents",
         "schedule": crontab(minute=41),
     },
+    # Agent Manifests that should be revoked and are not: a status change
+    # committed without an audit record, or manifests from before revocation
+    # (app/services/manifest_revocation.py). Usually finds nothing.
+    "pvp-sweep-manifest-revocations": {
+        "task": "pvp.sweep_manifest_revocations",
+        "schedule": crontab(),
+    },
     # Old egress checks; each agent's latest verdict stays.
     "pvp-prune-egress-checks": {
         "task": "pvp.prune_egress_checks",
