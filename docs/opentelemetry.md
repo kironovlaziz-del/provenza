@@ -93,7 +93,8 @@ verdict or the details of an incident.
 | `body` | one line, e.g. `PVP check: denied tool_call stripe.charge` |
 | `traceId`, `spanId` | the agent's trace and span, when it sent them (below) |
 
-Attributes. `pvp.*` are PVP's own. `gen_ai.*` follow the [OpenTelemetry
+Attributes: exactly these, and only for the events named (a test holds the
+export to this table). `pvp.*` are PVP's own. `gen_ai.*` follow the [OpenTelemetry
 GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai),
 so dashboards that know them read the records as they are. Those
 conventions are still in development, and their names may change.
@@ -102,7 +103,7 @@ conventions are still in development, and their names may change.
 |---|---|---|
 | `pvp.event.type`, `pvp.event.id` | all | the kind of event and its id in Provenza |
 | `gen_ai.agent.id`, `gen_ai.agent.name` | all | the agent (for a delegation, the one that delegated) |
-| `pvp.chain.id` | all | the delegation chain, if any |
+| `pvp.chain.id` | checked, recorded, LLM, delegation, incident | the delegation chain, if any |
 | `pvp.decision` | checked, recorded | `allowed`, `denied`, `pending_approval` |
 | `pvp.reason.code` | checked, recorded | the stable reason code of the verdict ([reason codes](pvp/reason-codes.md)), e.g. `argument.max_exceeded` |
 | `pvp.action.type`, `pvp.tool.name` | checked, recorded | `tool_call`, `api_request`, `egress`, … and the tool |
@@ -110,7 +111,8 @@ conventions are still in development, and their names may change.
 | `pvp.policy.id` | checked, recorded | the policy that decided |
 | `pvp.guards` | checked, recorded, LLM | the OWASP Agentic codes (ASI01–ASI10) the verdict names |
 | `pvp.incident.type` | checked, incident | e.g. `policy_violation`, `capability_escalation` |
-| `pvp.duration_ms`, `pvp.checked` | recorded | how long the call took; whether it was checked first |
+| `pvp.duration_ms` | recorded, LLM | how long the call took |
+| `pvp.checked` | recorded | whether it was checked first |
 | `pvp.check.id` | recorded | the check it was recorded against: the `pvp.event.id` of that `pvp.action.checked` record |
 | `pvp.executed_by` | recorded | who made the call for the agent: `mcp_gateway`, `http_gateway`, `a2a_gateway`, `egress_proxy`; absent when the agent made it itself |
 | `pvp.evidence.sha256` | recorded | the SHA-256 of the action's signed PVP evidence ([below](#from-a-trace-to-the-evidence)) |
@@ -120,8 +122,9 @@ conventions are still in development, and their names may change.
 | `pvp.delegation.to_agent.id`, `.to_agent.name`, `.depth`, `.capabilities`, `.verified` | delegation | the hop |
 | `pvp.incident.severity` | incident | `low` … `critical` |
 | `pvp.sensor.id`, `pvp.sensor.name`, `host.name`, `pvp.workload.id` | sensor | the sensor, its host and the governed workload; `gen_ai.agent.*` is the workload's agent |
+| `pvp.sensor.cgroup` | sensor | the workload's cgroup |
 | `pvp.sensor.action`, `pvp.sensor.kind` | sensor event | `observed`, `alerted`, `blocked`; `connect`, `send`, `dns`, `write`, `exec`, or an attempt to get around the sensor (`cgroup_write`, `secret_read`, `signal_sensor`, …) |
-| `pvp.sensor.target`, `process.executable.name`, `pvp.sensor.cgroup`, `pvp.sensor.count`, `pvp.sensor.isolated` | sensor event | the destination, path or program; the process name; its cgroup; how many times; whether the workload was isolated |
+| `pvp.sensor.target`, `process.executable.name`, `pvp.sensor.count`, `pvp.sensor.isolated` | sensor event | the destination, path or program; the process name; how many times; whether the workload was isolated |
 | `server.address`, `server.port`, `network.peer.address`, `network.transport` | sensor event | for a connection |
 | `file.path` | sensor event | for a write outside the agent's rules |
 | `process.executable.path` | sensor event | for a program run outside the agent's rules |
