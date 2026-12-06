@@ -413,6 +413,70 @@ Network rules that leave agents only the egress proxy, and a check that they
 hold: [egress-lockdown.md](egress-lockdown.md). The bundled Caddy already
 routes the check's beacon (`/egress-beacon/`) to the backend.
 
+## Removing Provenza
+
+Everything `install.sh` set up, removed in order. The data steps cannot be
+undone: make the last backup first and copy it off the server.
+
+1. **The last backup.** `sudo provenza backup`, then copy `deploy/backups/`
+   and `deploy/.env` (its `ENCRYPTION_KEY` reads the backup) somewhere else.
+2. **The edge services**, if `provenza edge setup` installed them on this
+   host. Agents that reach the outside through the egress proxy lose their
+   way out.
+
+   ```bash
+   sudo systemctl disable --now provenza-proxy provenza-agent
+   sudo rm -f /etc/systemd/system/provenza-proxy.service /etc/systemd/system/provenza-agent.service \
+     /usr/local/bin/provenza-proxy /usr/local/bin/provenza-agent /etc/provenza-edge.conf
+   sudo rm -rf /etc/provenza-proxy /etc/provenza-agent /var/lib/provenza-proxy
+   ```
+
+3. **The egress sensor**, if it is installed: it detaches from the kernel
+   and removes its unit, keys and state.
+
+   ```bash
+   sudo /opt/provenza/sensor/install.sh --uninstall
+   sudo rm -f /usr/local/bin/provenza-sensor
+   ```
+
+4. **The services and their units.**
+
+   ```bash
+   sudo systemctl disable --now provenza.target provenza-backup.timer provenza-forward.service
+   sudo rm -f /etc/containers/systemd/provenza-* /etc/systemd/system/provenza.target \
+     /etc/systemd/system/provenza-backup.service /etc/systemd/system/provenza-backup.timer \
+     /etc/systemd/system/provenza-forward.service
+   sudo systemctl daemon-reload
+   ```
+
+5. **The data** (the database, uploaded files, certificates, metrics) and the
+   networks.
+
+   ```bash
+   sudo podman volume rm provenza_pg-data provenza_redis-data provenza_app-data provenza_beat-state \
+     provenza_caddy-data provenza_caddy-config provenza_prom-data provenza_grafana-data provenza_alertmanager-data
+   sudo podman network rm provenza_data provenza_web provenza_sites provenza_observability
+   ```
+
+6. **The images.** Provenza's own are `localhost/provenza/backend` and
+   `localhost/provenza/web`: `sudo podman rmi $(sudo podman images -q --filter reference='localhost/provenza/*')`.
+   PostgreSQL, Redis, Caddy, Prometheus, Grafana and Alertmanager were
+   pulled for it too; `sudo podman images` lists them, remove those no other
+   application uses.
+7. **The files.**
+
+   ```bash
+   sudo rm -f /usr/local/bin/provenza
+   sudo rm -rf /etc/provenza /opt/provenza
+   ```
+
+What stays, unless you remove it yourself: Podman and the packages the
+installer added (`podman netavark aardvark-dns openssl git`), the copies of
+earlier units the installer kept in `/root/provenza-units-*.tar`, a
+`/etc/containers/containers.conf.d/apparmor.conf` if you created one
+(Troubleshooting), and the rule `provenza-forward.service` added to the
+firewall's FORWARD chain, which is gone at the next reboot.
+
 ## Troubleshooting
 
 | Symptom | What to do |

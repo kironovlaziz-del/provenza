@@ -15,6 +15,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- [Self-hosting](docs/self-hosting.md#removing-provenza) explains how to remove Provenza from a server, step by step.
 - The OpenTelemetry export is held by a test to the attribute table in [docs/opentelemetry.md](docs/opentelemetry.md#what-a-record-holds): exactly the attributes listed, for the events named, and no others. The table now also lists two attributes that were sent without being listed - `pvp.duration_ms` on LLM calls and `pvp.sensor.cgroup` on containment events - and names `pvp.chain.id` only for the events that can have a chain.
 - Two new documents: an [assurance case](docs/assurance-case.md) (threat model, trust boundaries, secure design principles, how common weaknesses are countered) and [limits](docs/limits.md), what Provenza does not cover, in one place.
 - CI lints the dashboard with ESLint (Next.js' rule sets, `npm run lint`; no warnings allowed) and fails when the backend's test coverage drops below 85%. The few `any` types the dashboard had are typed now.

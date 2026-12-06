@@ -111,6 +111,10 @@ commits are not checked.
   `eslint.config.mjs`). A line that must break a rule carries
   `// eslint-disable-next-line <rule> -- <why>`, with the reason.
 
+**Go (egress proxy, egress sensor, endpoint agent, Go SDK):**
+
+- `gofmt` formatting and a clean `go vet ./...`, both checked in CI.
+
 ### Tests
 
 Backend tests live in `backend/tests/`:

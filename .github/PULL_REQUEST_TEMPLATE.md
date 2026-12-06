@@ -16,8 +16,9 @@ Fixes #<!-- issue number -->
 
 <!-- Describe the tests you ran (unit, manual, curl, etc.). Include commands if useful. -->
 
+- [ ] New behaviour has a test; a bug fix has a regression test that fails without it
 - [ ] `pytest` passes
-- [ ] `npx tsc --noEmit` passes
+- [ ] `npx tsc --noEmit` and `npm run lint` pass
 - [ ] `npm run build` succeeds
 - [ ] Manual verification (describe below)
 
