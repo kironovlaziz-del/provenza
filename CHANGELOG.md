@@ -15,6 +15,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Two new documents: an [assurance case](docs/assurance-case.md) (threat model, trust boundaries, secure design principles, how common weaknesses are countered) and [limits](docs/limits.md), what Provenza does not cover, in one place.
 - CI lints the dashboard with ESLint (Next.js' rule sets, `npm run lint`; no warnings allowed) and fails when the backend's test coverage drops below 85%. The few `any` types the dashboard had are typed now.
 - An agent that is not active is no longer issued a new Agent Manifest: it gets its latest one, revoked, or `409 agent_manifest.agent_not_active` if it never had one. On the upgrade, a check that runs every minute revokes the manifests of agents already stopped, quarantined, suspended or retired, and of those already replaced by a newer one.
 
