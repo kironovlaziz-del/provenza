@@ -50,3 +50,17 @@ async def _prune_egress_checks() -> int:
 def prune_egress_checks_task() -> int:
     """Egress checks older than 30 days, keeping each agent's latest verdict."""
     return asyncio.run(_prune_egress_checks())
+
+
+async def _sweep_ownerless() -> list:
+    from app.services.offboarding import sweep_ownerless
+
+    async with CelerySessionLocal() as db:
+        return await sweep_ownerless(db)
+
+
+@celery_app.task(name="pvp.sweep_ownerless_agents", ignore_result=True, expires=3000)
+def sweep_ownerless_agents_task() -> list:
+    """Agents whose owner is no longer an active person: disarmed, with an
+    incident - also those that do not call (app/services/offboarding.py)."""
+    return asyncio.run(_sweep_ownerless())

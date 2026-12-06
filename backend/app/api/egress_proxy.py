@@ -763,15 +763,13 @@ async def proxy_http_tool_plan(data: HttpToolCallIn, request: Request, db: Async
     from app.pvp import proxy_actions
     from app.pvp.http_tools import HttpToolGateway
     from app.pvp.model import PVPActionRequest
-    from app.services.agent_identity import _accountable_user
+    from app.services.offboarding import require_owner
 
     await enforcement.proxy_gate(db, proxy, request)
     agent = await proxy_actions.agent_for(db, proxy, x_agent_key)
     if data.agent_id != agent.id:
         raise api_error(status.HTTP_403_FORBIDDEN, "http_tool.not_this_agent")
-    user = await _accountable_user(db, agent)
-    if user is None:
-        raise api_error(status.HTTP_403_FORBIDDEN, "agent_identity.no_accountable_user")
+    user = await require_owner(db, agent)
     request.state.agent = agent
     await pvp_guard.admit(request, db, user, protocol="rest", route="http_tool.call",
                           identifiers={"tool_name": data.tool_name}, values={"input": data.input})
@@ -868,13 +866,11 @@ async def proxy_mcp_plan(data: McpPlanIn, request: Request, db: AsyncSession = D
     from app.pvp import guard as pvp_guard
     from app.pvp import proxy_actions
     from app.pvp.mcp_gateway import MCPGateway, MCPGatewayError
-    from app.services.agent_identity import _accountable_user
+    from app.services.offboarding import require_owner
 
     agent = await proxy_actions.agent_for(db, proxy, x_agent_key)
     await enforcement.verify_agent_request(db, proxy, agent, request, "mcp")
-    user = await _accountable_user(db, agent)
-    if user is None:
-        raise api_error(status.HTTP_403_FORBIDDEN, "agent_identity.no_accountable_user")
+    user = await require_owner(db, agent)
     request.state.agent = agent
     await pvp_guard.admit(request, db, user, protocol="mcp", route="tools/call",
                           identifiers={"tool_name": data.name}, values={"arguments": data.arguments})
@@ -951,14 +947,12 @@ async def proxy_a2a_plan(data: A2APlanIn, request: Request, db: AsyncSession = D
     from app.pvp import a2a_wire as w
     from app.pvp import proxy_actions
     from app.pvp.a2a_gateway import A2AGateway
-    from app.services.agent_identity import _accountable_user
+    from app.services.offboarding import require_owner
     from app.services.supply_chain import manifest_digest
 
     agent = await proxy_actions.agent_for(db, proxy, x_agent_key)
     await enforcement.verify_agent_request(db, proxy, agent, request, "a2a")
-    user = await _accountable_user(db, agent)
-    if user is None:
-        raise api_error(status.HTTP_403_FORBIDDEN, "agent_identity.no_accountable_user")
+    user = await require_owner(db, agent)
     request.state.agent = agent
     parsed = await read_request(request, db, user, data.slug, data.body, data.a2a_version)
     if isinstance(parsed, JSONResponse):

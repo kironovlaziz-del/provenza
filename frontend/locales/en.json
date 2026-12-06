@@ -2287,7 +2287,7 @@
   },
   "identity": {
     "title": "Agent Identity",
-    "hint": "Each agent authenticates with its own key (header X-Agent-Key). A key works only on agent endpoints, only for its own agent, and never opens admin pages. Actions run on behalf of the agent's owner, or an admin if it has none.",
+    "hint": "Each agent authenticates with its own key (header X-Agent-Key). A key works only on agent endpoints, only for its own agent, and never opens admin pages. Actions run on behalf of the agent's owner, an active administrator. An agent without one is stopped and its key revoked until an admin names a new owner.",
     "load_failed": "Could not load agent identity.",
     "failed": "Could not save.",
     "saved": "Saved",
@@ -2308,7 +2308,6 @@
     "col_key": "Key",
     "col_last_used": "Last used",
     "no_signing_key": "no signing key",
-    "falls_back_admin": "none - acts as an admin",
     "revoked": "revoked",
     "active": "active",
     "rotated": "rotated",
@@ -2346,7 +2345,11 @@
     "confirm_require_egress": "Require confined egress? {{n}} active agents have no recent \"confined\" egress check: their actions will be refused until they run one from a locked-down host.",
     "require_task": "Require a task from a person",
     "require_task_hint": "Every call must name a task a person gave the agent, signed with their passkey (agent page -> Task from a person). Calls that name none are refused.",
-    "confirm_require_task": "Require a task from a person? Agents' calls that name no task are refused until someone gives each agent one on its page."
+    "confirm_require_task": "Require a task from a person? Agents' calls that name no task are refused until someone gives each agent one on its page.",
+    "no_active_owner": "no active owner - stopped until an admin names one",
+    "change_owner": "Change owner",
+    "confirm_owner": "Make this administrator accountable for the agent? It is not switched back on: issue a new key and reactivate it yourself.",
+    "owner_changed": "Owner changed"
   },
   "gateway": {
     "title": "AI Gateway",

@@ -23,6 +23,28 @@ When the person comes back (switched on again), their agents do **not** come
 back on their own. An admin reviews each agent, issues it a new key and
 reactivates it.
 
+## An agent never acts for nobody
+
+An agent's calls run on behalf of its owner, the person accountable for it.
+Provenza never gives an agent another person's authority in the owner's
+place, an administrator's included. An agent whose owner is not an active
+person of its organization any more, however that came about (switched off
+before offboarding existed, changed by hand, no owner at all), is disarmed
+as above:
+
+- the first time it calls: the call is refused (`403 agent.owner_inactive`);
+- if it does not call: by an hourly check;
+
+either way with its key revoked, the agent suspended, an incident
+(`agent_owner_inactive`) and an audit record (`suspended_without_owner`). It
+cannot be switched back on, released from quarantine or given back by
+lifting a stop until it has an owner again.
+
+To bring it back: **Agent identity → Change owner** names an active
+administrator as its owner (`PUT /api/v1/agents/{id}/owner`, audited as
+`owner_changed`). That does not switch it on: issue it a new key and
+reactivate it, as after offboarding.
+
 On "wipe the agent's local cache": revoking the key is what protects you,
 and it is immediate. A command to erase data on a machine is only as good as
 that machine's willingness to obey it. A compromised host would not obey,

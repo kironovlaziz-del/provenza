@@ -455,6 +455,26 @@ async def get_agent(
     return await AgentRegistry(db).get_agent(agent_id, current_user.org_id)
 
 
+class OwnerIn(BaseModel):
+    owner_user_id: int
+
+
+@router.put("/{agent_id}/owner", response_model=AgentOut)
+async def change_agent_owner(
+    agent_id: int,
+    data: OwnerIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.admin)),
+):
+    """The person accountable for the agent: an active administrator of the
+    organization. An agent without one is disarmed (services/offboarding.py);
+    giving it an owner does not switch it back on - a new key and
+    reactivation stay separate decisions."""
+    from app.services.offboarding import change_owner
+
+    return await change_owner(db, current_user, agent_id, data.owner_user_id)
+
+
 @router.put("/{agent_id}", response_model=AgentOut)
 async def update_agent(
     agent_id: int,

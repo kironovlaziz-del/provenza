@@ -97,6 +97,13 @@ celery_app.conf.beat_schedule = {
         "task": "pvp.prune_nonces",
         "schedule": crontab(minute=23),
     },
+    # An agent never acts for nobody: agents whose owner is no longer an
+    # active person are disarmed, those that do not call too
+    # (app/services/offboarding.py).
+    "pvp-sweep-ownerless-agents": {
+        "task": "pvp.sweep_ownerless_agents",
+        "schedule": crontab(minute=41),
+    },
     # Old egress checks; each agent's latest verdict stays.
     "pvp-prune-egress-checks": {
         "task": "pvp.prune_egress_checks",

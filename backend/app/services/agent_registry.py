@@ -245,6 +245,9 @@ class AgentRegistry:
             from app.services import kill_switch
 
             await kill_switch.check_reactivation(self.db, agent)  # lift the stop instead
+            from app.services.offboarding import check_owner
+
+            await check_owner(self.db, agent)  # give it an owner first
         for field, value in changes.items():
             setattr(agent, field, value)
         await self.db.commit()

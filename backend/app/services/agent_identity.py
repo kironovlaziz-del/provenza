@@ -16,7 +16,9 @@ agent sends it as the X-Agent-Key header instead of a user's Bearer token:
     /agents/{id}/delegate) must be the key's agent - otherwise 403 and an
     agent_impersonation_attempt incident;
   * the request runs on behalf of the agent's accountable human: its owner
-    (owner_user_id) if active, else the organization's first active admin.
+    (owner_user_id), an active person of its organization. An agent without
+    one is disarmed and refused (services/offboarding.require_owner) - it
+    never acts with an administrator's authority in the owner's place.
     request.state.agent carries the agent for anything that needs it;
   * keys rotate with a grace period (both keys work until it ends) and can
     be revoked (the agent cannot authenticate until a new key is issued);
@@ -206,17 +208,6 @@ async def pq_signature_required(db: AsyncSession, agent: Agent) -> bool:
     return bool((await org_settings(db, agent.org_id)).get("require_pq_signatures"))
 
 
-async def _accountable_user(db: AsyncSession, agent: Agent) -> Optional[User]:
-    if agent.owner_user_id:
-        owner = await db.get(User, agent.owner_user_id)
-        if owner is not None and owner.status == "active" and owner.org_id == agent.org_id:
-            return owner
-    return (await db.execute(
-        select(User).where(User.org_id == agent.org_id, User.role == "admin", User.status == "active")
-        .order_by(User.id).limit(1)
-    )).scalar_one_or_none()
-
-
 def _unauthorized(detail: str = "agent_identity.invalid_key") -> HTTPException:
     return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
 
@@ -275,10 +266,10 @@ async def authenticate_agent_request(request: Request, db: AsyncSession, raw_key
         if code:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=code)
 
-    user = await _accountable_user(db, agent)
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail="agent_identity.no_accountable_user: the agent has no active owner or admin")
+    # its owner, an active person - never an administrator in their place (services/offboarding.py)
+    from app.services.offboarding import require_owner
+
+    user = await require_owner(db, agent)
 
     last = _aware(agent.api_key_last_used_at)
     if last is None or now - last > LAST_USED_RESOLUTION:
@@ -402,6 +393,7 @@ class AgentIdentityService:
             prev_until = _aware(a.previous_key_expires_at)
             rows.append({
                 "agent_id": a.id, "name": a.name, "status": a.status,
+                "owner_user_id": a.owner_user_id,
                 "owner": (owner.email if owner is not None and hasattr(owner, "email") else None),
                 "owner_active": owner is not None and owner.status == "active",
                 "has_public_key": bool(a.public_key),

@@ -289,6 +289,7 @@ async def lift(db: AsyncSession, org_id: int, user_id: Optional[int], event_id: 
     event.lift_reason = _reason(reason)
     others = [e for e in await active_events(db, org_id, for_update=True) if e.id != event.id]
 
+    from app.services.offboarding import owner_of
     from app.services.teams import role_requires_hybrid
 
     restored: List[Dict[str, Any]] = []
@@ -309,6 +310,10 @@ async def lift(db: AsyncSession, org_id: int, user_id: Optional[int], event_id: 
             kept.append({"id": agent.id, "name": agent.name, "event_id": holder.id})
             continue
         previous = rec.get("status") or "active"
+        if previous == "active" and await owner_of(db, agent) is None:
+            # its owner left meanwhile: it comes back only with a new one (services/offboarding.py)
+            skipped.append({"id": agent.id, "name": agent.name, "status": "suspended", "why": "agent.owner_inactive"})
+            continue
         if previous == "active" and not agent.pq_public_key and await role_requires_hybrid(db, agent):
             # its role now wants a hybrid key: it comes back only with one
             skipped.append({"id": agent.id, "name": agent.name, "status": "suspended",
