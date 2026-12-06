@@ -14,7 +14,8 @@ Revocation of Agent Manifests (app/services/manifest_revocation.py).
         FileCRL / SQLiteCRL (admin, approver, auditor, compliance)
   GET /api/v1/agent-manifests/revocations
         the same with each one's path to a signed audit checkpoint, for
-        tools/provenza_audit.py revocations (the same roles)
+        tools/provenza_audit.py revocations (the same roles, or an
+        audit_monitor export key for tools/provenza_audit.py watch)
 """
 
 import json
@@ -25,6 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
+from app.api.export_keys import key_or_member
 from app.core.database import get_db
 from app.core.errors import api_error
 from app.models.user import User, UserRole
@@ -64,11 +66,14 @@ async def revocations_jsonl(db: AsyncSession = Depends(get_db), user: User = Dep
 
 
 @router.get("/revocations")
-async def revocations(db: AsyncSession = Depends(get_db), user: User = Depends(require_role(*_READERS))):
+async def revocations(db: AsyncSession = Depends(get_db),
+                      org_id: int = Depends(key_or_member("audit_monitor", _READERS))):
+    """Also for an audit_monitor export key: tools/provenza_audit.py watch
+    checks that no revocation ever leaves the list."""
     from app.services.audit_proofs import ProofError
 
     try:
-        out = await manifest_revocation.inventory(db, user.org_id)
+        out = await manifest_revocation.inventory(db, org_id)
     except ProofError as e:
         raise api_error(409, e.code)
     await db.commit()
