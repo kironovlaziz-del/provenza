@@ -15,6 +15,7 @@
   <a href="https://www.bestpractices.dev/projects/16963"><img src="https://www.bestpractices.dev/projects/16963/baseline" alt="OpenSSF Baseline"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/kironovlaziz-del/provenza"><img src="https://api.scorecard.dev/projects/github.com/kironovlaziz-del/provenza/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://pypi.org/project/provenza/"><img src="https://img.shields.io/pypi/v/provenza?label=PyPI&color=blue" alt="PyPI"></a>
+  <a href="https://doi.org/10.5281/zenodo.24883899"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24883899.svg" alt="DOI"></a>
 </p>
 
 <p align="center">

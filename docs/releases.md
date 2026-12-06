@@ -88,4 +88,6 @@ gh attestation verify oci://ghcr.io/kironovlaziz-del/provenza-backend:v0.4.1 -R 
    gives it a DOI, with the metadata of [CITATION.cff](../CITATION.cff). A
    draft is not archived. The first time, before publishing: sign in to
    Zenodo with the GitHub account, open **GitHub** in the profile menu,
-   **Sync now**, and switch the repository on.
+   **Sync now**, and switch the repository on. Each release gets a DOI of its
+   own; the concept DOI [10.5281/zenodo.24883899](https://doi.org/10.5281/zenodo.24883899), in
+   `CITATION.cff`, always resolves to the latest one.

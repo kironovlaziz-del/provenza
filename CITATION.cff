@@ -11,6 +11,7 @@ authors:
   - given-names: Laziz
     family-names: Kironov
 repository-code: "https://github.com/kironovlaziz-del/provenza"
+doi: 10.5281/zenodo.24883899
 license: Apache-2.0
 keywords:
   - AI governance
