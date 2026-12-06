@@ -27,6 +27,7 @@ Grafana and Alertmanager on the loopback interface.
 | `systemd/` | `provenza.target` (the whole stack), the daily backup timer, and `provenza-forward.service`, which keeps 80/443 reachable when Docker sets the FORWARD policy to DROP (`scripts/forward.sh`) |
 | `scripts/units.sh` | Renders the templates with the values from `.env` into `/etc/containers/systemd` |
 | `scripts/lib.sh` | Helpers shared by the scripts |
+| `scripts/db-roles.sh`, `db-roles.sql` | The database roles (the migrations own the tables, the services use a role that may only read and add audit records) and the superuser's guard of the audit tables; run by `provenza-migrate` before and after the migrations (docs/self-hosting.md#database-roles) |
 | `scripts/run.sh` | One-off backend commands (`create-admin`, key rotation, `alembic`) |
 | `scripts/backup.sh`, `restore.sh` | Backups |
 | `scripts/migrate-from-docker.sh` | Moves an existing Docker compose installation to Podman |

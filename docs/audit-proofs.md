@@ -8,7 +8,7 @@ how anyone can check it without trusting the Provenza server.
 
 | Layer | Protects against | Does not protect against |
 |-------|------------------|--------------------------|
-| **Append-only trigger** in PostgreSQL | application bugs, SQL injection through the app, an operator "fixing" a record by hand: `UPDATE` is refused always, `DELETE`/`TRUNCATE` unless the transaction sets `provenza.allow_purge` (only `scripts/delete_org.py` does) | the table owner or a superuser, who can switch the trigger off |
+| **Append-only trigger** in PostgreSQL | application bugs, SQL injection through the app, an operator "fixing" a record by hand: `UPDATE` is refused always, `DELETE`/`TRUNCATE` unless the transaction sets `provenza.allow_purge` (only `scripts/delete_org.py` does) | a superuser, who can switch the trigger off. On an installation made with `install.sh` the services run as a role that does not own the tables, and the table owner (the migrations' role) cannot switch the triggers off either ([database roles](self-hosting.md#database-roles)); with the Docker Compose files everything runs as the superuser |
 | **Hash chain** per organization | silent changes: altering, removing or reordering one record breaks every link after it, and **Verify whole log** reports where | someone who rewrites the record *and* recomputes every hash after it |
 | **Signed checkpoints** (Merkle root, Ed25519 + ML-DSA-65) | that, too - once a checkpoint is kept outside the server. Any later checkpoint must be provably an extension of it (consistency proof); a rewritten history cannot produce one | records written after the last checkpoint you kept; a compromised server signing a *different* history for someone who never saw the old checkpoint |
 
