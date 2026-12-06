@@ -6,9 +6,6 @@ ships when it is done and tested. Ideas and questions are welcome in
 
 ## Before 1.0
 
-- **Recognisable agent keys.** New agent keys start with `pvz_agent_`, so
-  secret scanners (GitHub secret scanning, gitleaks) can find a leaked one.
-  Existing keys keep working.
 - **An independent audit-log monitor.** A `watch` mode for
   `tools/provenza_audit.py` that runs on another machine on a schedule, checks
   each new checkpoint against the last one it pinned and against Sigstore

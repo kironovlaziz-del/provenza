@@ -10,7 +10,7 @@ from app.core.errors import api_error
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import generate_api_key, hash_api_key
+from app.core.security import generate_agent_key, hash_api_key
 from app.core.agent_signing import key_fingerprint
 from app.models.agent import Agent, AgentSigningKey
 from app.schemas.agent import AgentCreate, AgentUpdate
@@ -35,7 +35,7 @@ class AgentRegistry:
         # the agent makes its own keys; the server never holds an agent's private key
         if not data.public_key:
             raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "agent.public_key_required")
-        raw_key = generate_api_key()
+        raw_key = generate_agent_key()
         await self._check_key_is_new(data.public_key, agent_id=None, pq_public_key=data.pq_public_key)
         public_key_b64, pq_public_key_b64, origin = data.public_key, data.pq_public_key, "agent"
         await self._check_org_policy(org_id, pq_public_key_b64)
