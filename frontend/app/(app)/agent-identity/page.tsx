@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/Pill";
 import { useAuth } from "@/lib/auth";
 import {
+  changeOwner,
   getIdentityOverview,
   identityError,
   listEgressChecks,
@@ -19,6 +20,8 @@ import {
 import Link from "next/link";
 import { listEnrollments, revokeEnrollment, type EnrollmentT } from "@/lib/enrollment_api";
 import { confirmDialog } from "@/components/Dialog";
+import { listUsers } from "@/lib/api";
+import type { User } from "@/lib/types";
 
 const LIST: React.CSSProperties = { maxHeight: 520, overflowY: "auto", overflowX: "auto" };
 
@@ -86,6 +89,7 @@ export default function AgentIdentityPage() {
   const [issued, setIssued] = useState<{ name: string; key: string; until: string | null } | null>(null);
   const [copied, setCopied] = useState(false);
   const [egress, setEgress] = useState<Record<number, EgressCheckT>>({});
+  const [admins, setAdmins] = useState<User[]>([]);
 
   const load = useCallback(() => {
     getIdentityOverview()
@@ -100,6 +104,11 @@ export default function AgentIdentityPage() {
   useEffect(() => {
     listEgressChecks().then((list) => setEgress(Object.fromEntries(list.map((c) => [c.agent_id, c])))).catch(() => undefined);
   }, []);
+  // who may be an agent's accountable owner: an active administrator
+  useEffect(() => {
+    if (!isAdmin) return;
+    listUsers().then((list) => setAdmins(list.filter((u) => u.role === "admin" && u.status === "active"))).catch(() => undefined);
+  }, [isAdmin]);
 
   async function run(action: () => Promise<unknown>, ok?: string) {
     setBusy(true);
@@ -192,7 +201,7 @@ export default function AgentIdentityPage() {
         <p className="hint-text" style={{ marginTop: 0 }}>
           {t(
             "identity.hint",
-            "Each agent authenticates with its own key (header X-Agent-Key). A key works only on agent endpoints, only for its own agent, and never opens admin pages. Actions run on behalf of the agent's owner, or an admin if it has none.",
+            "Each agent authenticates with its own key (header X-Agent-Key). A key works only on agent endpoints, only for its own agent, and never opens admin pages. Actions run on behalf of the agent's owner, an active administrator. An agent without one is stopped and its key revoked until an admin names a new owner.",
           )}
         </p>
         {error && <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}><div className="panel-body" style={{ color: "#ef4444" }}>{error}</div></div>}
@@ -271,7 +280,23 @@ export default function AgentIdentityPage() {
                       {!a.has_public_key && <div className="hint-text" style={{ fontSize: 11 }}>{t("identity.no_signing_key", "no signing key")}</div>}
                     </td>
                     <td style={{ fontSize: 12 }}>
-                      {a.owner_active ? a.owner : <span style={{ color: "#f59e0b" }}>{t("identity.falls_back_admin", "none - acts as an admin")}</span>}
+                      {a.owner_active ? a.owner : <span style={{ color: "#ef4444" }}>{t("identity.no_active_owner", "no active owner - stopped until an admin names one")}</span>}
+                      {isAdmin && a.status !== "retired" && admins.length > 0 && (
+                        <div style={{ marginTop: 4 }}>
+                          <select aria-label={t("identity.change_owner", "Change owner")} disabled={busy}
+                            value={a.owner_active && a.owner_user_id != null ? String(a.owner_user_id) : ""}
+                            onChange={async (e) => {
+                              const id = Number(e.target.value);
+                              if (!id || id === a.owner_user_id) return;
+                              if (await confirmDialog(t("identity.confirm_owner", "Make this administrator accountable for the agent? It is not switched back on: issue a new key and reactivate it yourself.")))
+                                run(() => changeOwner(a.agent_id, id), t("identity.owner_changed", "Owner changed"));
+                            }}
+                            style={{ fontSize: 12, padding: "2px 4px", width: "auto" }}>
+                            <option value="" disabled>{t("identity.change_owner", "Change owner")}</option>
+                            {admins.map((u) => <option key={u.id} value={String(u.id)}>{u.email}</option>)}
+                          </select>
+                        </div>
+                      )}
                     </td>
                     <td style={{ fontSize: 12 }}>
                       {a.key_revoked_at ? (

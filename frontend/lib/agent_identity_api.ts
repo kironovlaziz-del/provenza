@@ -23,6 +23,7 @@ export interface AgentKeyRow {
   agent_id: number;
   name: string;
   status: string;
+  owner_user_id: number | null;
   owner: string | null;
   owner_active: boolean;
   has_public_key: boolean;
@@ -60,6 +61,13 @@ export async function rotateKey(agentId: number) {
   const { data } = await api.post<{ agent_id: number; api_key: string; previous_key_valid_until: string | null }>(
     `/agent-identity/agents/${agentId}/rotate`,
   );
+  return data;
+}
+
+/** The person accountable for the agent: an active administrator. An agent
+ *  without one is stopped and its key revoked; this does not switch it back on. */
+export async function changeOwner(agentId: number, ownerUserId: number) {
+  const { data } = await api.put(`/agents/${agentId}/owner`, { owner_user_id: ownerUserId });
   return data;
 }
 

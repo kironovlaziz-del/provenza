@@ -42,10 +42,11 @@ EXECUTOR = "egress_proxy"
 
 async def agent_for(db: AsyncSession, proxy: EgressProxy, agent_key: Optional[str]) -> Agent:
     """The agent whose key reached the proxy: of the proxy's organization,
-    active, and attested where its role requires it - as for an agent
-    calling Provenza itself."""
+    active, with an active owner, and attested where its role requires it -
+    as for an agent calling Provenza itself."""
     from app.services.agent_identity import agent_by_key
     from app.services.attestation import refusal
+    from app.services.offboarding import require_owner
 
     agent = await agent_by_key(db, agent_key) if agent_key else None
     if agent is None or agent.org_id != proxy.org_id:
@@ -55,6 +56,7 @@ async def agent_for(db: AsyncSession, proxy: EgressProxy, agent_key: Optional[st
     code = await refusal(db, agent)
     if code:
         raise api_error(status.HTTP_403_FORBIDDEN, code)
+    await require_owner(db, agent)
     return agent
 
 

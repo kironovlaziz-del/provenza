@@ -188,6 +188,9 @@ async def _quarantined(db: AsyncSession, org_id: int, agent_id: int, lock: bool 
     from app.services import kill_switch
 
     await kill_switch.check_reactivation(db, agent)
+    from app.services.offboarding import check_owner
+
+    await check_owner(db, agent)  # give it an owner first
     return agent
 
 

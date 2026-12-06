@@ -2287,7 +2287,7 @@
   },
   "identity": {
     "title": "Agent identifikatsiyasi",
-    "hint": "Har bir agent o'z kaliti bilan autentifikatsiyadan o'tadi (X-Agent-Key sarlavhasi). Kalit faqat agent endpointlarida, faqat o'z agenti uchun ishlaydi va administrator sahifalarini hech qachon ochmaydi. Harakatlar agent egasi nomidan, egasi bo'lmasa administrator nomidan bajariladi.",
+    "hint": "Har bir agent o'z kaliti bilan autentifikatsiyadan o'tadi (X-Agent-Key sarlavhasi). Kalit faqat agent endpointlarida, faqat o'z agenti uchun ishlaydi va administrator sahifalarini hech qachon ochmaydi. Harakatlar agent egasi - faol administrator nomidan bajariladi. Egasi yo'q agent to'xtatiladi va kaliti bekor qilinadi, toki administrator yangi ega tayinlamaguncha.",
     "load_failed": "Agent identifikatsiyasini yuklab bo'lmadi.",
     "failed": "Saqlab bo'lmadi.",
     "saved": "Saqlandi",
@@ -2308,7 +2308,6 @@
     "col_key": "Kalit",
     "col_last_used": "Oxirgi foydalanish",
     "no_signing_key": "imzo kaliti yo'q",
-    "falls_back_admin": "yo'q - administrator nomidan",
     "revoked": "bekor qilingan",
     "active": "faol",
     "rotated": "almashtirilgan",
@@ -2346,7 +2345,11 @@
     "confirm_require_egress": "Cheklangan egress talab qilinsinmi? {{n}} ta faol agentda yaqinda o'tgan \"cheklangan\" egress tekshiruvi yo'q: ular cheklangan xostdan tekshiruv o'tkazmaguncha harakatlari rad etiladi.",
     "require_task": "Insondan vazifani talab qilish",
     "require_task_hint": "Har bir chaqiruv inson agentga bergan, uning passkey kaliti bilan imzolangan vazifani ko'rsatishi kerak (agent sahifasi -> Insondan vazifa). Vazifa ko'rsatmagan chaqiruvlar rad etiladi.",
-    "confirm_require_task": "Insondan vazifa talab qilinsinmi? Vazifa ko'rsatmagan agent chaqiruvlari kimdir har bir agentga uning sahifasida vazifa bermaguncha rad etiladi."
+    "confirm_require_task": "Insondan vazifa talab qilinsinmi? Vazifa ko'rsatmagan agent chaqiruvlari kimdir har bir agentga uning sahifasida vazifa bermaguncha rad etiladi.",
+    "no_active_owner": "faol egasi yo'q - administrator ega tayinlamaguncha to'xtatilgan",
+    "change_owner": "Egani almashtirish",
+    "confirm_owner": "Bu administrator agent uchun mas'ul bo'lsinmi? Agent qayta yoqilmaydi: yangi kalit bering va uni o'zingiz qayta yoqing.",
+    "owner_changed": "Ega almashtirildi"
   },
   "gateway": {
     "title": "AI shlyuz",
