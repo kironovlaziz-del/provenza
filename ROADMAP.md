@@ -8,7 +8,6 @@ ships when it is done and tested. Ideas and questions are welcome in
 
 - **Delegation chains bound to their first hop.** A delegation chain's
   identifier is bound to its first signed delegation.
-- **Project hygiene.** The OpenSSF Best Practices silver badge.
 
 ## 1.0
 
