@@ -475,7 +475,9 @@ chains end. While a stop is in force, whatever it covers stays stopped:
 agents created or moved into its scope start suspended, and an agent it
 holds cannot be switched back on by hand.
 
-**Lift** undoes one stop and gives back exactly what it stopped: agents
+**Lift** is signed with your passkey (through this sign-in's key, which
+your passkey certified), like releasing an agent from quarantine; stopping
+needs no signature. It undoes one stop and gives back exactly what it stopped: agents
 that were stopped earlier for another reason stay stopped, agents changed
 since (e.g. retired) are left alone, and an agent still held by another
 stop is handed over to it. Ended delegation chains are not resumed. Every

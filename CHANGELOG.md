@@ -35,6 +35,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- **Lifting a kill-switch stop is signed with a passkey** ([docs](docs/kill-switch.md#lifting)): like a release from quarantine, the administrator's session key, certified by their passkey, signs a statement naming the stop and the reason, and the proof is kept with the event (`lift_proof`) and checks without the server. Stopping still needs no signature. `POST /kill-switch/events/{id}/lift` now takes `statement` and `signature` from the new `POST .../lift/statement`; an administrator without a passkey adds one before lifting a stop, including one already in force at the upgrade. The database migration adds the column.
 - **An audit record's proof is for those who read the audit log** ([docs](docs/audit-proofs.md#proofs)): `GET /audit-logs/{id}/proof` returns the record itself, and it was open to every user of the organization, while the log is for administrators, approvers, auditors and compliance officers. It now takes the same roles as the log. Checkpoints and consistency proofs hold no record and stay open to every user.
 
 ## [0.7.0] - 2026-11-29

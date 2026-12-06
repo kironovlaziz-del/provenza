@@ -24,7 +24,10 @@ class KillSwitchEvent(Base):
     created in its scope starts suspended and is added to `agents`, and an
     agent it covers cannot be switched back on by hand.
     `lift_result` says what lifting did: restored, kept (still held by
-    another active stop, which now restores it) and skipped (changed since)."""
+    another active stop, which now restores it) and skipped (changed since).
+    `lift_proof` is the administrator's signed lift (session key certified by
+    their passkey, services/signing_sessions.verify_signed); none for a stop
+    ended because its agent was retired, or lifted before lifts were signed."""
 
     __tablename__ = "kill_switch_events"
     __table_args__ = (
@@ -46,3 +49,4 @@ class KillSwitchEvent(Base):
     lifted_by = Column(Integer, ForeignKey("users.id"))
     lift_reason = Column(Text)
     lift_result = Column(JSONB)
+    lift_proof = Column(JSONB(none_as_null=True))

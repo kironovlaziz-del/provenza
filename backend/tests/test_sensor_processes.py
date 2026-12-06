@@ -93,7 +93,10 @@ async def test_the_processes_follow_the_agent(client, admin_token, db_session):
     assert _of(r.json(), other["id"])["processes"] == "run"
 
     # lifted: running again (the sensor thaws what it froze)
-    assert (await client.post(f"{K}/events/{event_id}/lift", json={"reason": "resolved"}, headers=h)).status_code == 200
+    from tests import signer
+
+    token = h["Authorization"].split(" ", 1)[1]
+    assert (await signer.lift_stop(client, token, event_id, "resolved")).status_code == 200
     r = await _config(client, key)
     w = _of(r.json(), agent["id"])
     assert w["processes"] == "run" and not w["isolated"]

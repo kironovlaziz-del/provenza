@@ -73,7 +73,9 @@ async def _stop(client, token, scope, target_id=None, reason="incident 42", **kw
 
 
 async def _lift(client, token, event_id, reason="resolved"):
-    return await client.post(f"{K}/events/{event_id}/lift", json={"reason": reason}, headers=auth_headers(token))
+    from tests import signer
+
+    return await signer.lift_stop(client, token, event_id, reason)
 
 
 async def test_agent_stop_and_undo(client, admin_token, approver_token, db_session):
@@ -330,3 +332,51 @@ async def test_retiring_an_agent_without_a_stop_changes_no_stop(client, admin_to
     r = await client.put(f"{A}/{a['id']}", json={"status": "retired"}, headers=h)
     assert r.status_code == 200, r.text
     assert [e["id"] for e in (await client.get(K, headers=h)).json()["active"]] == [held["id"]]
+
+
+async def test_lifting_is_signed_by_an_administrators_passkey(client, admin_token, approver_token, db_session):
+    """A stop is lifted only with a statement naming it and the reason, signed
+    with the administrator's session key that their passkey certified; the
+    proof is kept with the event and checks without the server."""
+    from app.services import signing_sessions
+    from tests import signer
+
+    a = await _agent(client, admin_token)
+    ev = (await _stop(client, admin_token, "agent", a["id"])).json()
+    other = (await _stop(client, admin_token, "agent", (await _agent(client, admin_token))["id"])).json()
+    base = f"{K}/events/{ev['id']}/lift"
+    h = auth_headers(admin_token)
+
+    # a session its passkey has not certified gets no statement; an approver none at all
+    r = await client.post(base + "/statement", json={"reason": "ok"}, headers=h)
+    assert r.status_code == 403 and _code(r) == "session.not_certified", r.text
+    assert (await client.post(base + "/statement", json={}, headers=auth_headers(approver_token))).status_code == 403
+
+    s = await signer.signer(client, admin_token)
+    # unsigned: refused
+    r = await client.post(base, json={"reason": "ok"}, headers=h)
+    assert r.status_code == 422
+    st = (await client.post(base + "/statement", json={"reason": "fixed"}, headers=h)).json()["statement"]
+    assert st["type"] == "provenza.stop.lift" and st["event_id"] == ev["id"] and st["reason"] == "fixed"
+    # a statement for this stop lifts no other, nor this one with another reason or a bad signature
+    for target, body in (
+        (other["id"], {"reason": "fixed", "statement": st, "signature": s.sign(st)}),
+        (ev["id"], {"reason": "other", "statement": st, "signature": s.sign(st)}),
+        (ev["id"], {"reason": "fixed", "statement": st, "signature": s.sign(dict(st, reason="x"))}),
+    ):
+        r = await client.post(f"{K}/events/{target}/lift", json=body, headers=h)
+        assert r.status_code in (403, 422), r.text
+    assert await _status(client, admin_token, a["id"]) == "suspended"
+
+    r = await client.post(base, json={"reason": "fixed", "statement": st, "signature": s.sign(st)}, headers=h)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert not out["active"] and await _status(client, admin_token, a["id"]) == "active"
+    assert out["lift_proof"]["statement"] == st and signing_sessions.proof_holds(out["lift_proof"])
+    # the same signature again: already lifted
+    r = await client.post(base, json={"reason": "fixed", "statement": st, "signature": s.sign(st)}, headers=h)
+    assert r.status_code == 409 and _code(r) == "kill_switch.already_lifted"
+    rec = (await db_session.execute(select(AIAuditLog).where(
+        AIAuditLog.entity_type == "kill_switch", AIAuditLog.entity_id == ev["id"],
+        AIAuditLog.action == "lifted"))).scalar_one()
+    assert rec.metadata_json["statement_sha256"]

@@ -25,6 +25,11 @@ active, whatever it covers stays stopped:
 org_traffic also stops the LLM gateway and the egress sensors' workloads
 while it is active (gateway_service, egress_sensor ask traffic_stop()).
 
+Lifting is signed: the administrator's session key, certified by their
+passkey, signs a statement naming this stop and the reason (like a release
+from quarantine), and the proof is kept with the event. Engaging is not: a
+stop must never wait for a signature.
+
 Lifting gives back what the event stopped and nothing else: agents it
 suspended return to the status they had, unless
   * they changed since (retired, ...): skipped;
@@ -37,6 +42,7 @@ organization, so a stop never misses an agent created at the same moment.
 """
 
 import asyncio
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -56,6 +62,8 @@ ORG_WIDE = ("all_agents", "org_traffic")
 _ORDER = {"org_traffic": 0, "all_agents": 1, "team": 2, "agent": 3}
 NOTIFY_EVENT = "kill_switch"
 NOTIFY_WAIT_SECONDS = 3
+LIFT = "provenza.stop.lift"
+V = 1
 
 
 def _now() -> datetime:
@@ -278,7 +286,7 @@ async def lift(db: AsyncSession, org_id: int, user_id: Optional[int], event_id: 
         raise api_error(status.HTTP_409_CONFLICT, "kill_switch.already_lifted")
     event.lifted_at = _now()
     event.lifted_by = user_id
-    event.lift_reason = (reason or "").strip()[:2000] or None
+    event.lift_reason = _reason(reason)
     others = [e for e in await active_events(db, org_id, for_update=True) if e.id != event.id]
 
     from app.services.teams import role_requires_hybrid
@@ -314,6 +322,47 @@ async def lift(db: AsyncSession, org_id: int, user_id: Optional[int], event_id: 
     return event
 
 
+def _reason(reason: Optional[str]) -> Optional[str]:
+    return (reason or "").strip()[:2000] or None
+
+
+def build_lift(user, session_id: str, event: KillSwitchEvent, reason: Optional[str]) -> Dict[str, Any]:
+    """The lift statement, without issued_at (taken from what the browser
+    signed). It names the stop it ends and the reason given: a signature over
+    it lifts that stop, never another one."""
+    return {"type": LIFT, "v": V, "org_id": user.org_id, "user_id": user.id, "session_id": session_id,
+            "event_id": event.id, "scope": event.scope, "agent_id": event.agent_id, "team_id": event.team_id,
+            "reason": _reason(reason)}
+
+
+async def lift_statement(db: AsyncSession, user, event_id: int, reason: Optional[str]) -> Dict[str, Any]:
+    """What the person's session key signs to lift the stop."""
+    from app.services import signing_sessions
+
+    s = signing_sessions.require_certified(getattr(user, "_signing_session", None))
+    event = await get_event(db, user.org_id, event_id)
+    if event.lifted_at is not None:
+        raise api_error(status.HTTP_409_CONFLICT, "kill_switch.already_lifted")
+    return dict(build_lift(user, s.id, event, reason), issued_at=int(time.time()))
+
+
+async def lift_signed(db: AsyncSession, user, event_id: int, reason: Optional[str], statement: Any,
+                      signature: Any) -> KillSwitchEvent:
+    """Lift the stop, signed. The caller writes the audit record (which commits)."""
+    from app.services import signing_sessions
+
+    s = signing_sessions.require_certified(getattr(user, "_signing_session", None))
+    await lock(db, user.org_id)
+    event = await get_event(db, user.org_id, event_id, for_update=True)
+    if event.lifted_at is not None:
+        raise api_error(status.HTTP_409_CONFLICT, "kill_switch.already_lifted")
+    proof = await signing_sessions.verify_signed(db, s, build_lift(user, s.id, event, reason), statement, signature)
+    event = await lift(db, user.org_id, user.id, event_id, reason)
+    event.lift_proof = proof
+    await db.flush()
+    return event
+
+
 RETIRED_REASON = "Agent retired"
 
 
@@ -344,6 +393,8 @@ def event_out(e: KillSwitchEvent, users: Optional[Dict[int, str]] = None) -> Dic
         "created_at": e.created_at, "created_by": e.created_by, "created_by_email": users.get(e.created_by),
         "lifted_at": e.lifted_at, "lifted_by": e.lifted_by, "lifted_by_email": users.get(e.lifted_by),
         "lift_reason": e.lift_reason, "lift_result": e.lift_result,
+        # the administrator's signed lift, checkable without this server
+        "lift_proof": e.lift_proof,
     }
 
 

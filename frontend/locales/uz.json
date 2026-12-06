@@ -3033,7 +3033,7 @@
     "held": "Agentlar: {{agents}} · tugatilgan delegatsiya zanjirlari: {{chains}}",
     "traffic_note": "Bu to'xtatish amalda ekan, shlyuz har bir chaqiruvni rad etadi. Shu orada yaratilgan agentlar to'xtatilgan holda boshlanadi.",
     "lift": "Bekor qilish",
-    "lift_explain": "Bekor qilish shu to'xtatish to'xtatgan {{count}} ta agentni qayta yoqadi - agar ularni boshqa to'xtatish ushlab turmasa (unda o'sha to'xtatish ularni qaytaradi) yoki ular o'zgarmagan bo'lsa. Tugatilgan delegatsiya zanjirlari tiklanmaydi.",
+    "lift_explain": "Bekor qilish shu to'xtatish to'xtatgan {{count}} ta agentni qayta yoqadi - agar ularni boshqa to'xtatish ushlab turmasa (unda o'sha to'xtatish ularni qaytaradi) yoki ular o'zgarmagan bo'lsa. Tugatilgan delegatsiya zanjirlari tiklanmaydi. Bekor qilishni sababi bilan birga ushbu seans kaliti bilan imzolaysiz, uni passkey kalitingiz tasdiqlagan.",
     "lift_reason": "Nega endi xavfsiz (ixtiyoriy)",
     "lift_reason_ph": "masalan, kalit almashtirildi, insident yopildi",
     "lift_confirm": "To'xtatishni bekor qilish",

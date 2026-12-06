@@ -1,5 +1,6 @@
 // Kill switch (backend services/kill_switch.py, /api/v1/kill-switch).
 import { api } from "./api";
+import { signWithSessionKey } from "./signing";
 
 export type KillScope = "agent" | "team" | "all_agents" | "org_traffic";
 export const KILL_SCOPES: KillScope[] = ["agent", "team", "all_agents", "org_traffic"];
@@ -39,6 +40,8 @@ export interface KillEventT {
     // ended because its agent was retired, not lifted: nothing was given back
     retired?: boolean;
   } | null;
+  /** the administrator's signed lift: statement, session signature, certificate, passkey */
+  lift_proof: Record<string, unknown> | null;
 }
 
 export interface KillOverviewT {
@@ -69,7 +72,19 @@ export async function stopScope(input: {
   return data;
 }
 
+/** Lifting is signed with this session's key, like a release from quarantine:
+ *  the statement names the stop and the reason. Stopping is not signed. */
 export async function liftStop(id: number, reason?: string) {
-  const { data } = await api.post<KillEventT>(`/kill-switch/events/${id}/lift`, { reason: reason || null });
+  const base = `/kill-switch/events/${id}/lift`;
+  const body = { reason: reason || null };
+  const { data: st } = await api.post<{ statement: Record<string, unknown> }>(`${base}/statement`, body);
+  let signature: string;
+  try {
+    signature = await signWithSessionKey(String(st.statement.session_id), st.statement);
+  } catch {
+    // the key is not in this browser (cleared storage, another browser)
+    throw { response: { data: { detail: "session.no_key" } } };
+  }
+  const { data } = await api.post<KillEventT>(base, { ...body, statement: st.statement, signature });
   return data;
 }

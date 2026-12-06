@@ -50,7 +50,33 @@ The event records what it changed:
 
 ## Lifting
 
-`POST /api/v1/kill-switch/events/{id}/lift` (admin), optional `reason`.
+Lifting is signed, like a [release from quarantine](containment.md): the
+administrator's session key, which their passkey certified when they signed
+in, signs a statement that names this stop and the reason. Stopping is not
+signed: a stop must never wait for anything.
+
+```text
+POST /api/v1/kill-switch/events/{id}/lift/statement   {"reason": "..."}           -> {"statement": {...}}
+POST /api/v1/kill-switch/events/{id}/lift             {"reason", "statement", "signature"}
+```
+
+Both admin. The statement is
+
+```json
+{"type": "provenza.stop.lift", "v": 1, "org_id": 7, "user_id": 3, "session_id": "...",
+ "event_id": 41, "scope": "team", "agent_id": null, "team_id": 7,
+ "reason": "payouts checked", "issued_at": 1796500000}
+```
+
+signed in its canonical form with the session key (Ed25519), at most five
+minutes old ([signed objects](pvp/edge.md#3-signed-objects)). A statement
+for one stop lifts no other, and the reason sent must be the one signed. A
+session its passkey has not certified gets `403 session.not_certified`: an
+administrator without a passkey adds one first (**My profile → Passkeys**). The
+proof - the statement, the signature, the session's certificate and the
+passkey's public key - is kept on the event (`lift_proof`) and checks
+without the server; the audit record carries the statement's SHA-256.
+
 For each agent the stop suspended:
 
 - still suspended and held by no other active stop → back to the status it had
@@ -66,7 +92,7 @@ The result is stored on the event (`lift_result`) and shown in the history.
 **Retiring a stopped agent** (agent page → Retire) ends the stop that holds
 that agent alone: retired is final, so the stop has nothing left to hold. It is
 recorded like a lift, by whoever retired the agent, with `lift_result.retired`
-set and nothing given back, and the history shows *Ended: agent retired*. A
+set and nothing given back (and no `lift_proof`), and the history shows *Ended: agent retired*. A
 stop of a team or of every agent holds others too and stays in force.
 
 The stops in force and the history scroll in place once there are many; a stop

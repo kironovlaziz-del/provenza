@@ -107,3 +107,17 @@ async def seal(client, token: str, path: str, envelopes: list):
     st = r.json()["statement"]
     return await client.put(path, json={"envelopes": envelopes, "statement": st, "signature": s.sign(st)},
                             headers=auth(token))
+
+
+async def lift_stop(client, token: str, event_id: int, reason=None):
+    """Lift a kill-switch stop as the web interface does: the statement naming
+    the stop and the reason, signed with the session key. The response of the
+    statement call when it refuses, else of the lift."""
+    s = await signer(client, token)
+    base = f"/api/v1/kill-switch/events/{event_id}/lift"
+    r = await client.post(base + "/statement", json={"reason": reason}, headers=auth(token))
+    if r.status_code != 200:
+        return r
+    st = r.json()["statement"]
+    return await client.post(base, json={"reason": reason, "statement": st, "signature": s.sign(st)},
+                             headers=auth(token))
