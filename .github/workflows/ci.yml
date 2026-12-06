@@ -136,6 +136,49 @@ jobs:
           pip install ruff==0.17.6
           ruff check backend/app tools sdk/python/src
 
+  source-archive:
+    name: Source archive (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tar_sha256: ${{ steps.tar.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # what release-build.yml publishes, and what it records as
+      # source_tar_sha256: the tar inside the .tar.gz
+      - name: git archive, as a release makes it
+        id: tar
+        run: |
+          git --version
+          git archive --format=tar.gz --prefix=provenza-check/ -o /tmp/source.tar.gz HEAD
+          sha=$(gzip -dc /tmp/source.tar.gz | sha256sum | cut -d' ' -f1)
+          test "$sha" = "$(git archive --format=tar --prefix=provenza-check/ HEAD | sha256sum | cut -d' ' -f1)"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "tar: $sha"
+
+  source-archive-reproducible:
+    name: Source archive (macOS rebuild is the same)
+    needs: source-archive
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: git archive on another system gives the same tar
+        env:
+          WANT: ${{ needs.source-archive.outputs.tar_sha256 }}
+        run: |
+          git --version
+          got=$(git archive --format=tar --prefix=provenza-check/ HEAD | shasum -a 256 | cut -d' ' -f1)
+          echo "Linux: $WANT"
+          echo "macOS: $got"
+          test "$got" = "$WANT" || { echo "the source archive does not rebuild bit for bit (docs/releases.md)" >&2; exit 1; }
+
   install-scripts:
     name: Install and upgrade scripts (syntax, shellcheck)
     runs-on: ubuntu-latest

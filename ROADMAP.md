@@ -8,11 +8,7 @@ ships when it is done and tested. Ideas and questions are welcome in
 
 - **Delegation chains bound to their first hop.** A delegation chain's
   identifier is bound to its first signed delegation.
-- **Fixes from the code review of December 2026.** Tracked as
-  [issues](https://github.com/kironovlaziz-del/provenza/issues); several are
-  marked `good first issue` and `help wanted`.
-- **Project hygiene.** OpenSSF Baseline level 2, the OpenSSF Best Practices
-  silver badge, and SLSA Build Level 3 for release artifacts.
+- **Project hygiene.** The OpenSSF Best Practices silver badge.
 
 ## 1.0
 

@@ -1,0 +1,157 @@
+name: Release build
+
+# The build and signing of a release, called by release.yml on a tag
+# "v<version>". It is a reusable workflow so that its Sigstore signature names
+# this file (Build Signer URI): the steps that make and sign the files run
+# here, apart from the workflow that triggered them, which is what SLSA Build
+# Level 3 asks of the build (docs/releases.md). It publishes, on the GitHub
+# release of that tag:
+#
+#   provenza-<tag>.tar.gz        the source of the tag (git archive)
+#   provenza-<tag>.spdx.json     SBOM, SPDX (the dependencies the source pins:
+#   provenza-<tag>.cdx.json      SBOM, CycloneDX  Python, npm and Go modules)
+#   release.json                 the record install.sh and upgrade.sh check a
+#                                checkout against: tag, commit, tree, hashes
+#   SHA256SUMS                   the hash of each of the above
+#   provenza-<tag>.sigstore.json the signature of all of the above: a Sigstore
+#                                bundle with their build provenance
+#   provenza-<tag>.intoto.jsonl  the same provenance as a DSSE envelope, the
+#                                form supply-chain tools look for on a release
+#
+# Each file is signed with a build provenance attestation (Sigstore, keyless -
+# no key is stored anywhere). A release that does not exist yet is created as
+# a draft, so its notes are written by a person before it is published. A
+# second job rebuilds the source on another operating system and checks that
+# it is the same, bit for bit.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  release:
+    name: Source, SBOM, signed record
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write        # the release and its files
+      id-token: write        # Sigstore signing identity of this workflow
+      attestations: write    # store the attestations with the repository
+    outputs:
+      source_tar_sha256: ${{ steps.record.outputs.source_tar_sha256 }}
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: The tag is on main
+        run: |
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "tag $TAG ($GITHUB_SHA) is not on main" >&2; exit 1; }
+
+      - name: Source archive
+        run: |
+          mkdir -p out
+          git archive --format=tar.gz --prefix="provenza-$TAG/" -o "out/provenza-$TAG.tar.gz" "$GITHUB_SHA"
+
+      - name: SBOM (SPDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: out/provenza-${{ github.ref_name }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: out/provenza-${{ github.ref_name }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      # source_tar_sha256 is the hash of the tar inside the .tar.gz: git
+      # writes the same tar for a commit everywhere, while the gzip around it
+      # depends on the zlib git was built with (docs/releases.md)
+      - name: Release record
+        id: record
+        run: |
+          python3 - <<'PY'
+          import gzip, hashlib, json, os, subprocess
+          tag, sha, repo = os.environ["TAG"], os.environ["GITHUB_SHA"], os.environ["GITHUB_REPOSITORY"]
+          tree = subprocess.check_output(["git", "rev-parse", f"{sha}^{{tree}}"], text=True).strip()
+          files = {}
+          for name in sorted(os.listdir("out")):
+              with open(os.path.join("out", name), "rb") as f:
+                  files[name] = hashlib.sha256(f.read()).hexdigest()
+          with gzip.open(f"out/provenza-{tag}.tar.gz", "rb") as f:
+              tar_sha256 = hashlib.sha256(f.read()).hexdigest()
+          record = {"type": "provenza.release", "v": 1, "version": tag, "repository": repo,
+                    "commit": sha, "tree": tree, "files": files, "source_tar_sha256": tar_sha256}
+          with open("out/release.json", "w") as f:
+              json.dump(record, f, indent=2)
+              f.write("\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"source_tar_sha256={tar_sha256}\n")
+          PY
+          cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Sign (build provenance)
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            out/provenza-${{ github.ref_name }}.tar.gz
+            out/provenza-${{ github.ref_name }}.spdx.json
+            out/provenza-${{ github.ref_name }}.cdx.json
+            out/release.json
+            out/SHA256SUMS
+
+      - name: Sign (SBOM of the source archive)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: out/provenza-${{ github.ref_name }}.tar.gz
+          sbom-path: out/provenza-${{ github.ref_name }}.spdx.json
+
+      # the provenance also goes on the release itself, where people and tools
+      # (OpenSSF Scorecard's Signed-Releases check) look for a signature
+      - name: The signature as release files
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: python3 .github/scripts/release_signature_files.py "$BUNDLE" "out/provenza-$TAG"
+
+      - name: Publish on the release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag \
+            --title "Provenza $TAG" --notes "Release notes to be written. Verify: docs/releases.md"
+          gh release upload "$TAG" out/* --clobber
+
+  reproduce:
+    name: Source rebuilt on macOS is the same
+    needs: release
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.ref_name }}
+      WANT: ${{ needs.release.outputs.source_tar_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: git archive gives the same tar
+        run: |
+          git --version
+          got=$(git archive --format=tar --prefix="provenza-$TAG/" "$GITHUB_SHA" | shasum -a 256 | cut -d' ' -f1)
+          echo "release: $WANT"
+          echo "rebuilt: $got"
+          test "$got" = "$WANT" || { echo "the source archive of $TAG did not rebuild bit for bit" >&2; exit 1; }
