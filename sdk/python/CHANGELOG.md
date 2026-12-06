@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-06)
 
 - With `opentelemetry-api` installed and a span active, each request to
   Provenza carries the span's W3C `traceparent`, so Provenza's decisions show

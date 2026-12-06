@@ -84,3 +84,8 @@ gh attestation verify oci://ghcr.io/kironovlaziz-del/provenza-backend:v0.4.1 -R 
 4. The images are published at the same time. The first time, make the two
    packages public: GitHub → the package → **Package settings → Change
    visibility → Public**.
+5. Publishing the release archives it on [Zenodo](https://zenodo.org), which
+   gives it a DOI, with the metadata of [CITATION.cff](../CITATION.cff). A
+   draft is not archived. The first time, before publishing: sign in to
+   Zenodo with the GitHub account, open **GitHub** in the profile menu,
+   **Sync now**, and switch the repository on.

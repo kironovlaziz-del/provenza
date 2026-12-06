@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 (2026-12-06)
 
 - `Config.TraceContext`: the W3C `traceparent` of the caller's span, sent
   with each request so Provenza's decisions show inside the agent's own trace

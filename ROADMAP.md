@@ -4,18 +4,6 @@ What is planned for the next year, in order. There are no dates: each item
 ships when it is done and tested. Ideas and questions are welcome in
 [issues](https://github.com/kironovlaziz-del/provenza/issues).
 
-## Next release
-
-- **An agent does not outlive its owner.** When the person accountable for an
-  agent is deactivated, the agent is suspended and an incident is raised, until
-  an administrator gives it a new owner. Today Provenza falls back to an active
-  administrator as the accountable person.
-- **Trace context from the SDKs.** The Python, JS and Go SDKs send the agent's
-  W3C `traceparent`, so checks and recorded actions appear inside the agent's
-  own OpenTelemetry trace (already in `main`, see the [changelog](CHANGELOG.md)).
-- **An archived, citable release.** Each GitHub release is archived on Zenodo
-  with a DOI ([CITATION.cff](CITATION.cff)).
-
 ## Before 1.0
 
 - **Recognisable agent keys.** New agent keys start with `pvz_agent_`, so
