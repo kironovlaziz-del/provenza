@@ -13,6 +13,8 @@ Volume=provenza-beat-state.volume:/app/run
 Exec=beat
 Image=@BACKEND_IMAGE@
 EnvironmentFile=@DEPLOY@/.env
+# PostgreSQL as the application role, not the superuser (deploy/scripts/db-roles.sql)
+EnvironmentFile=@DEPLOY@/.runtime/app-db.env
 Environment=ENVIRONMENT=production
 Environment=POSTGRES_HOST=postgres
 Environment=POSTGRES_PORT=5432

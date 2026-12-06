@@ -11,6 +11,12 @@ ROOT_DIR=$(dirname "$DEPLOY_DIR")
 UNIT_DIR=${PROVENZA_UNIT_DIR:-/etc/containers/systemd}
 SYSTEMD_DIR=/etc/systemd/system
 RUNTIME_DIR="$DEPLOY_DIR/.runtime"
+# The database roles (deploy/scripts/db-roles.sql): the migrations own the
+# tables, the services use the application role; the superuser (POSTGRES_USER)
+# is left to PostgreSQL itself, backups and restores.
+PG_OWNER_ROLE=provenza_owner
+PG_APP_ROLE=provenza_app
+DB_ROLES_ENV="$RUNTIME_DIR/db-roles.env"
 QUADLET_MIN=4.4   # the first Podman release with Quadlet
 
 VOLUMES=(pg-data redis-data app-data beat-state caddy-data caddy-config prom-data grafana-data alertmanager-data)
@@ -63,6 +69,28 @@ require_podman() {
   PODMAN_VERSION=$v
 }
 
+# The two roles' passwords, made once (mode 600, root only). They are set on
+# the roles at every start of the migrations, so a lost file is simply made
+# again: nothing else needs them.
+ensure_db_passwords() {
+  ( umask 077
+    mkdir -p "$RUNTIME_DIR"; chmod 700 "$RUNTIME_DIR"
+    [ -s "$DB_ROLES_ENV" ] || printf 'OWNER=%s\nAPP=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > "$DB_ROLES_ENV"
+  )
+  chmod 600 "$DB_ROLES_ENV"
+  [[ "$(db_password OWNER)" =~ ^[0-9a-f]{32,}$ && "$(db_password APP)" =~ ^[0-9a-f]{32,}$ ]] \
+    || die "$DB_ROLES_ENV is damaged: remove it, then run: provenza units && provenza restart"
+}
+db_password() { sed -n "s/^$1=//p" "$DB_ROLES_ENV" 2>/dev/null | tail -n1; }
+
+# The migrations' role exists in the database (db-roles.sh has been applied).
+owner_role_ready() {
+  local pg_user pg_db
+  pg_user=$(env_get POSTGRES_USER); pg_db=$(env_get POSTGRES_DB)
+  [ -s "$RUNTIME_DIR/owner-db.env" ] && [ "$(podman exec postgres psql -X -qtA -U "${pg_user:-provenza}" \
+    -d "${pg_db:-provenza}" -c "SELECT 1 FROM pg_roles WHERE rolname = '$PG_OWNER_ROLE'" 2>/dev/null)" = 1 ]
+}
+
 # A one-off backend container with the same settings as the services:
 #   backend_run [podman run options] -- command args...
 backend_run() {
@@ -71,8 +99,12 @@ backend_run() {
   [ "${1:-}" = -- ] || die "backend_run: missing -- before the command"
   shift
   local domain; domain=$(env_get PROVENZA_DOMAIN)
+  # as the migrations' role (deleting an organization purges its audit
+  # records, which only the owner may); before the roles exist, as before
+  local db_env=()
+  owner_role_ready && db_env=(--env-file "$RUNTIME_DIR/owner-db.env")
   podman run --rm --network provenza_data \
-    --env-file "$DEPLOY_DIR/.env" \
+    --env-file "$DEPLOY_DIR/.env" "${db_env[@]}" \
     -e ENVIRONMENT=production -e POSTGRES_HOST=postgres -e POSTGRES_PORT=5432 \
     -e REDIS_HOST=redis -e REDIS_PORT=6379 -e "CORS_ORIGINS=https://$domain" \
     -v provenza_app-data:/app/data \

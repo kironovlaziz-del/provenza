@@ -9,7 +9,10 @@
 # Run `install` again after editing deploy/.env (domain, ports, memory limits,
 # passwords), then `restart`. The rendered units hold no secrets: passwords
 # reach PostgreSQL, Redis and Grafana through deploy/.runtime/*.env (mode 600),
-# written from deploy/.env.
+# written from deploy/.env. The services and the migrations log in to
+# PostgreSQL with roles of their own (deploy/.runtime/app-db.env and
+# owner-db.env, from db-roles.env), which override POSTGRES_USER and
+# POSTGRES_PASSWORD of deploy/.env.
 
 set -euo pipefail
 # shellcheck source=deploy/scripts/lib.sh
@@ -61,8 +64,11 @@ write_runtime_env() {
   [ -n "$pw" ] && [ -n "$redis" ] || die "POSTGRES_PASSWORD and REDIS_PASSWORD must be set in deploy/.env"
   [ -n "$grafana" ] || die "GRAFANA_PASSWORD must be set in deploy/.env"
   [ -n "$alert" ] || die "ALERTMANAGER_SECRET must be set in deploy/.env (./scripts/init-env.sh generates it)"
+  ensure_db_passwords
   ( umask 077
     mkdir -p "$RUNTIME_DIR"; chmod 700 "$RUNTIME_DIR"
+    printf 'POSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\n' "$PG_APP_ROLE" "$(db_password APP)" > "$RUNTIME_DIR/app-db.env"
+    printf 'POSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\n' "$PG_OWNER_ROLE" "$(db_password OWNER)" > "$RUNTIME_DIR/owner-db.env"
     printf 'POSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\nPOSTGRES_DB=%s\n' \
       "$(v=$(env_get POSTGRES_USER); echo "${v:-provenza}")" "$pw" \
       "$(v=$(env_get POSTGRES_DB); echo "${v:-provenza}")" > "$RUNTIME_DIR/postgres.env"

@@ -93,7 +93,7 @@ issues a local certificate, and the browser warns about it once.
 
    There are no default passwords anywhere: the backend refuses to start with a missing or well-known secret.
 3. **Builds the images** with Podman and pulls PostgreSQL 16, Redis 7, Caddy, Prometheus, Grafana and Alertmanager.
-4. **Installs the systemd units** (`deploy/scripts/units.sh install`): the Quadlet templates are filled in with the values from `deploy/.env` and written to `/etc/containers/systemd`. Every container becomes a service (`provenza-postgres`, `provenza-backend`, …), all of them part of `provenza.target`, which starts at boot. Migrations run in their own one-shot service before anything that needs the database.
+4. **Installs the systemd units** (`deploy/scripts/units.sh install`): the Quadlet templates are filled in with the values from `deploy/.env` and written to `/etc/containers/systemd`. Every container becomes a service (`provenza-postgres`, `provenza-backend`, …), all of them part of `provenza.target`, which starts at boot. Migrations run in their own one-shot service before anything that needs the database, as a database role of their own ([Database roles](#database-roles)).
 5. **Starts the stack and waits** until every service reports healthy.
 6. **Creates the organization and its first administrator.** The password reaches the container through the environment and never appears in a command line.
 7. **Schedules a daily backup** at 03:15 with the systemd timer `provenza-backup.timer`.
@@ -214,6 +214,53 @@ block stops Caddy from starting: check it with
 `podman exec caddy caddy validate --config /etc/caddy/Caddyfile` before the
 restart.
 
+## Database roles
+
+PostgreSQL's superuser (`POSTGRES_USER` in `deploy/.env`) is not what Provenza
+runs as. Before and after every run of the migrations,
+`provenza-migrate.service` applies `deploy/scripts/db-roles.sql` as the
+superuser (`deploy/scripts/db-roles.sh apply`), which sets up:
+
+| Role | Used by | May |
+|---|---|---|
+| the superuser (`POSTGRES_USER`) | PostgreSQL itself, backups and restores (inside the `postgres` container), this setup | everything |
+| `provenza_owner` | the migrations only (`provenza-migrate`), and one-off commands (`provenza run`) | owns the tables; changes the schema |
+| `provenza_app` | the API, the worker and the scheduler | reads and writes; on the audit tables only reads and adds |
+
+The audit tables are the append-only ones ([audit log](audit-proofs.md)): the
+audit log, its checkpoints, key handovers, time-stamps and publications, and
+the agent key revocations. Their triggers refuse `UPDATE`, `DELETE` and
+`TRUNCATE`, and only a table's owner can switch a trigger off. So:
+
+- **A compromised API or worker cannot change the audit log**: its role does
+  not own the tables, and has neither `UPDATE` nor `DELETE` on them.
+- **Neither can the migrations' role.** An event trigger owned by the superuser
+  refuses, from any other role, every `ALTER TABLE` of an audit table
+  (disabling or renaming a trigger, rewriting a column, row security,
+  renaming or moving the table) and dropping one, and checks after every DDL
+  command that each audit table still has its two triggers, unchanged and
+  enabled, calling the superuser's function, with no rule or policy. The
+  tables are known by their OIDs, so renaming one and putting another in its
+  place does not help. Deleting an organization (`scripts/delete_org.py`)
+  still purges its records, as the owner, as before.
+- **A superuser, or root on the server, can still do anything**: no program
+  can stop them. That is what [publication](audit-proofs.md#publication) and
+  checkpoints kept elsewhere are for.
+
+The two roles' passwords are made once, in `deploy/.runtime/db-roles.env`
+(mode 600, root only), and set on the roles at every start of the
+migrations; the services get them through `deploy/.runtime/app-db.env` and
+`owner-db.env`, which override `POSTGRES_USER` and `POSTGRES_PASSWORD` of
+`deploy/.env`. The superuser's password stays in `deploy/.env` and
+`deploy/.runtime/postgres.env`; no service has it. Lost files are simply
+made again (`provenza units`, then `provenza restart`). Existing
+installations are set up by the next `provenza upgrade`: the tables pass to
+`provenza_owner`, and the services switch roles.
+
+A migration that changes an audit table itself is refused by the guard on an
+installation; it has to be applied by the superuser. The Docker Compose
+files (trial and development) run everything as the superuser.
+
 ## Backups
 
 The installer schedules `deploy/scripts/backup.sh` daily with the systemd timer
@@ -239,7 +286,9 @@ sudo ./scripts/restore.sh backups/provenza-20261012-031500.dump
 ```
 
 `deploy/.env` must hold the `ENCRYPTION_KEY` that was in use when the backup
-was made.
+was made. The database's grants are not restored from the backup: the
+migrations service, started at the end of the restore, sets up the roles
+again ([Database roles](#database-roles)).
 
 ## Upgrade
 
@@ -384,6 +433,7 @@ routes the check's beacon (`/egress-beacon/`) to the backend.
 ## Security checklist
 
 - [ ] `deploy/.env` is backed up off the server, and only root can read it on the server.
+- [ ] `provenza logs migrate` shows `audit tables guarded` after the last start ([Database roles](#database-roles)).
 - [ ] Backups are copied off the server.
 - [ ] Two-factor sign-in is required, at least for admins and approvers.
 - [ ] SSH accepts keys only (`PasswordAuthentication no`), and the firewall allows only 22, 80 and 443.

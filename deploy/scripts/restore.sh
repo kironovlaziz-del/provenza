@@ -30,7 +30,7 @@ until podman exec postgres pg_isready -U "$pg_user" -d "$pg_db" >/dev/null 2>&1;
 
 echo "[restore] database"
 podman exec -i postgres pg_restore -U "$pg_user" -d "$pg_db" \
-  --clean --if-exists --no-owner --single-transaction < "$dump"
+  --clean --if-exists --no-owner --no-acl --single-transaction < "$dump"
 
 if [ -f "$files" ]; then
   echo "[restore] files"

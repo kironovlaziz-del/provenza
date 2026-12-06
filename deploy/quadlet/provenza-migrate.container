@@ -13,6 +13,8 @@ Volume=provenza-app-data.volume:/app/data
 Exec=migrate
 Image=@BACKEND_IMAGE@
 EnvironmentFile=@DEPLOY@/.env
+# PostgreSQL as the owner of the tables, not the superuser (deploy/scripts/db-roles.sql)
+EnvironmentFile=@DEPLOY@/.runtime/owner-db.env
 Environment=ENVIRONMENT=production
 Environment=POSTGRES_HOST=postgres
 Environment=POSTGRES_PORT=5432
@@ -27,6 +29,10 @@ LogDriver=journald
 
 [Service]
 Type=oneshot
+# The roles and the audit tables' guard: before the migrations (a restored
+# backup, an older server), and after them (the tables they created)
+ExecStartPre=/usr/bin/env bash @DEPLOY@/scripts/db-roles.sh apply
+ExecStartPost=/usr/bin/env bash @DEPLOY@/scripts/db-roles.sh apply
 RemainAfterExit=yes
 TimeoutStartSec=900
 
