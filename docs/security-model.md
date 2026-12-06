@@ -1,6 +1,9 @@
 # Security model
 
-What Provenza protects, how, and where its guarantees stop.
+What Provenza protects, how, and where its guarantees stop. The argument
+that these hold - threat model, trust boundaries, design principles, common
+weaknesses - is the [assurance case](assurance-case.md); what Provenza does
+not cover at all is collected in [limits](limits.md).
 
 ## Data and access
 
