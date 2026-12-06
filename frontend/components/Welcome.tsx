@@ -196,6 +196,7 @@ export function Welcome() {
     try {
       await enterDemo();            // on to the dashboard
     } catch {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load of the sign-in page, as after a sign-out
       window.location.href = "/login";   // not available right now: the usual way in
     }
   }

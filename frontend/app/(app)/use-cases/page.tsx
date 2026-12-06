@@ -34,6 +34,7 @@ export default function UseCasesPage() {
       .finally(() => setLoading(false));
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once, when the page opens
   useEffect(refresh, []);
 
   async function handleCreate(e: React.FormEvent) {

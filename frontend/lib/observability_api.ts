@@ -195,7 +195,7 @@ export function openObsStream(
       else if (line.startsWith("data:")) lines.push(line.slice(5).trim());
     }
     if (!lines.length) return true;
-    let data: any;
+    let data: { events?: ObsEvent[]; dropped?: number };
     try {
       data = JSON.parse(lines.join("\n"));
     } catch {

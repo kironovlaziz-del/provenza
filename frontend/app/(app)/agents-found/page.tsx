@@ -81,8 +81,9 @@ export default function AgentsFoundPage() {
     try {
       await action();
       load();
-    } catch (e: any) {
-      setError(translateApiError(e?.response?.data?.detail, t, t("found.action_failed")));
+    } catch (e) {
+      const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      setError(translateApiError(detail, t, t("found.action_failed")));
     } finally {
       setBusyId(null);
     }

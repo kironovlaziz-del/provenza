@@ -35,6 +35,7 @@ export default function AgentChainsPage() {
       .then((v) => { setChains(v); setLoadError(null); })
       .catch((e) => setLoadError(apiErrorMessage(e, t("common.load_failed"))))
       .finally(() => setLoading(false));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once, when the page opens
   }, []);
 
   return (

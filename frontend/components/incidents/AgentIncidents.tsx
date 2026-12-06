@@ -88,7 +88,7 @@ export function AgentIncidents() {
       .then((page) => setRows(page.items || []))
       .finally(() => setLoading(false));
   }
-  useEffect(load, [type, severity, unresolvedOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [type, severity, unresolvedOnly]);
 
   const agentName = useMemo(() => new Map(agents.map((a) => [a.id, a.name])), [agents]);
   const name = (id?: number | null) => (id ? agentName.get(id) ?? `#${id}` : "—");

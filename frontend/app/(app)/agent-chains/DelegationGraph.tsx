@@ -78,10 +78,10 @@ export function DelegationGraph({ height = 520 }: { height?: number }) {
         .on("zoom", (event) => {
           root.attr("transform", event.transform.toString());
         });
-      sel.call(zoom as any);
+      sel.call(zoom);
       // double-click resets the view
       sel.on("dblclick.zoom", null).on("dblclick", () => {
-        sel.transition().duration(400).call(zoom.transform as any, d3.zoomIdentity);
+        sel.transition().duration(400).call(zoom.transform, d3.zoomIdentity);
       });
     }
 
@@ -89,7 +89,7 @@ export function DelegationGraph({ height = 520 }: { height?: number }) {
     const linkSel = sel
       .select<SVGGElement>("g.links")
       .selectAll<SVGLineElement, SimLink>("line")
-      .data(linksRef.current, (d: any) => d.id);
+      .data(linksRef.current, (d) => d.id);
 
     linkSel.exit().remove();
     const linkEnter = linkSel
@@ -98,7 +98,7 @@ export function DelegationGraph({ height = 520 }: { height?: number }) {
       .attr("stroke-width", 2)
       .attr("cursor", "pointer")
       .on("click", (_evt, d) => setSelectedEdge(d as GraphEdgeT));
-    linkEnter.merge(linkSel as any)
+    linkEnter.merge(linkSel)
       .attr("stroke", (d) => (d.chain_status === "tripped" ? COL.tripped : d.is_violation ? COL.violation : d.verified ? COL.verifiedEdge : COL.edge))
       .attr("stroke-dasharray", (d) => (d.chain_status === "tripped" ? "2 4" : d.is_violation ? "6 4" : "none"))
       .attr("opacity", (d) => (d.chain_status === "terminated" ? 0.35 : 0.9));
@@ -109,7 +109,7 @@ export function DelegationGraph({ height = 520 }: { height?: number }) {
       .selectAll<SVGCircleElement, SimLink>("circle")
       .data(
         linksRef.current.filter((l) => l.chain_status === "active" && !l.is_violation),
-        (d: any) => d.id
+        (d) => d.id
       );
     partSel.exit().remove();
     partSel.enter().append("circle").attr("r", 3.5).attr("fill", COL.particle)
@@ -119,7 +119,7 @@ export function DelegationGraph({ height = 520 }: { height?: number }) {
     const nodeSel = sel
       .select<SVGGElement>("g.nodes")
       .selectAll<SVGGElement, SimNode>("g.node")
-      .data(nodesRef.current, (d: any) => d.id);
+      .data(nodesRef.current, (d) => d.id);
 
     nodeSel.exit().remove();
     const nodeEnter = nodeSel.enter().append("g").attr("class", "node").attr("cursor", "grab");
@@ -134,7 +134,7 @@ export function DelegationGraph({ height = 520 }: { height?: number }) {
       .attr("font-weight", 500)
       .attr("fill", COL.text);
 
-    const nodeMerge = nodeEnter.merge(nodeSel as any);
+    const nodeMerge = nodeEnter.merge(nodeSel);
     nodeMerge.select("circle").attr("fill", (d) => nodeColor(d));
     nodeMerge.select("text").text((d) => d.name);
     nodeMerge
@@ -160,7 +160,7 @@ export function DelegationGraph({ height = 520 }: { height?: number }) {
           if (!event.active) simRef.current?.alphaTarget(0);
           d.fx = null;
           d.fy = null;
-        }) as any
+        })
     );
 
     // ---- (re)build simulation ----
@@ -176,7 +176,7 @@ export function DelegationGraph({ height = 520 }: { height?: number }) {
           "link",
           d3
             .forceLink<SimNode, SimLink>(linksRef.current)
-            .id((d: any) => d.id)
+            .id((d) => d.id)
             .distance(140)
         );
     } else {

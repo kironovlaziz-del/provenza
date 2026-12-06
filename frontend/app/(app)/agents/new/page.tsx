@@ -30,6 +30,10 @@ export default function NewAgentPage() {
   const [foundId, setFoundId] = useState<number | null>(null);
   const [description, setDescription] = useState("");
   const [linkResult, setLinkResult] = useState<"linked" | "failed" | null>(null);
+  const [agentType, setAgentType] = useState("custom");
+  // Hybrid = Ed25519 + ML-DSA-65: both signatures are required, so a forgery
+  // needs to break both (ML-DSA resists quantum attacks on elliptic curves).
+  const [hybrid, setHybrid] = useState(true);
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
@@ -42,7 +46,6 @@ export default function NewAgentPage() {
       if (type && ["crewai", "langgraph", "autogen", "custom"].includes(type)) setAgentType(type);
     }
   }, []);
-  const [agentType, setAgentType] = useState("custom");
   const [ownerTeam, setOwnerTeam] = useState("");
   // org -> team -> agent; a role template gives the rights (and keeps them in step)
   const [teams, setTeams] = useState<TeamT[]>([]);
@@ -102,9 +105,6 @@ export default function NewAgentPage() {
     getIdentityOverview().then((o) => setDirectAllowed(!!o.settings.allow_direct_registration)).catch(() => setDirectAllowed(false));
   }, []);
   const [publicKey, setPublicKey] = useState("");
-  // Hybrid = Ed25519 + ML-DSA-65: both signatures are required, so a forgery
-  // needs to break both (ML-DSA resists quantum attacks on elliptic curves).
-  const [hybrid, setHybrid] = useState(true);
   const [pqPublicKey, setPqPublicKey] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {

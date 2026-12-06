@@ -65,6 +65,7 @@ export default function DomainCatalogPage() {
   useEffect(() => {
     refresh();
     getDomainCatalogSeedSuggestions().then(setSeeds);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once, when the page opens
   }, []);
 
   const seedHint = useMemo(() => matchSeedHint(domain, seeds), [domain, seeds]);

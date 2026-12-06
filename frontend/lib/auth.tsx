@@ -87,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         clearToken();
         setUser(null);
         setSession(null);
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- the session ended: a full load leaves nothing of it in memory
         if (typeof window !== "undefined") window.location.href = "/login?ended=1";
       }
       return null;
