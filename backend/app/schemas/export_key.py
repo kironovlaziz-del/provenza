@@ -3,13 +3,16 @@
 # Part of Provenza - https://github.com/kironovlaziz-del/provenza
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class ExportKeyCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
+    # what it reads: the egress sensor feed (a SIEM) or the audit log's
+    # checkpoints for an outside monitor (tools/provenza_audit.py watch)
+    scope: Literal["egress_events", "audit_monitor"] = "egress_events"
 
 
 class ExportKeyOut(BaseModel):

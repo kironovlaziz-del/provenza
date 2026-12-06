@@ -618,6 +618,12 @@
     "col_status": "Holati",
     "empty": "Hali kalitlar yo'q.",
     "never_used": "hech qachon",
+    "scope": "Nimani o'qiydi",
+    "scope_egress_events": "Egress sensor hodisalari (SIEM)",
+    "scope_audit_monitor": "Audit jurnali monitori",
+    "scope_audit_monitor_hint": "Boshqa mashinadagi provenza_audit.py watch uchun: audit jurnalining nazorat nuqtalarini, izchillik isbotlarini va Agent Manifest bekor qilinganlar ro'yxatini o'qiydi - hech qachon yozuvning o'zini emas.",
+    "scope_egress_events_hint": "SIEM yoki SOAR uchun: egress sensor hodisalarini o'qiydi.",
+    "col_scope": "O'qiydi",
     "revoked": "bekor qilingan",
     "active": "faol",
     "revoke": "Bekor qilish"
@@ -4108,7 +4114,7 @@
       "domain_catalog": "Qaysi veb-manzillar AI xizmati hisoblanadi va har biri qanchalik xavfli.",
       "encryption_keys": "Saqlangan sirlarni himoya qiluvchi kalitlar; o'z kalit omboringizni ulash.",
       "retention": "Yozuvlar o'chirilgunga qadar qancha vaqt saqlanadi.",
-      "export_keys": "Agent qarorlarini OpenTelemetry kollektoringizga yuborish; SIEM tizimingizga egress sensori hodisalari uchun kalit berish.",
+      "export_keys": "Agent qarorlarini OpenTelemetry kollektoringizga yuborish; SIEM tizimingizga egress sensori hodisalari uchun, tashqi monitorga esa audit jurnalining nazorat nuqtalari uchun kalit berish.",
       "system_status": "Fon vazifalari, ma'lumotlar bazasi va shlyuzlar sog'lommi.",
       "observability": "Ushbu o'rnatishning barcha tashkilotlar bo'yicha ko'rsatkichlari (faqat operatorlar)."
     }

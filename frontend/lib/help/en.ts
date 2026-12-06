@@ -452,6 +452,7 @@ export const ARTICLES_EN: Article[] = [
       ["p", "Filter the activity log by person, action or object, and open a record to see its details. Each agent action also carries the agent's own signature, so it can be checked without trusting the Provenza server."],
       ["p", "Only administrators, approvers, auditors and compliance officers can read the audit trail."],
       ["tip", "Besides the published checkpoints, an administrator can send agent decisions to your SIEM or monitoring tools (Settings → SIEM & OpenTelemetry)."],
+      ["tip", "To have the log watched from outside, an administrator makes an **Audit log monitor** key in **[SIEM & OpenTelemetry](/export-keys)**, and someone you trust runs `provenza_audit.py watch` with it on another machine on a schedule: it raises an alert if history is rewritten, records stay unsigned or publication stops."],
     ],
   },
   {

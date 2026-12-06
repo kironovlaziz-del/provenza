@@ -6,11 +6,6 @@ ships when it is done and tested. Ideas and questions are welcome in
 
 ## Before 1.0
 
-- **An independent audit-log monitor.** A `watch` mode for
-  `tools/provenza_audit.py` that runs on another machine on a schedule, checks
-  each new checkpoint against the last one it pinned and against Sigstore
-  Rekor, and raises an alert when they do not match or a publication is
-  missing.
 - **Delegation chains bound to their first hop.** A delegation chain's
   identifier is bound to its first signed delegation.
 - **Fixes from the code review of December 2026.** Tracked as

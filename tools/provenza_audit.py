@@ -97,6 +97,17 @@ not share code with one, so what it says does not depend on trusting either.
         each signed as the agent-manifest SDK checks it. --crl writes them
         as the JSON lines FileCRL / SQLiteCRL load. A revocation made after
         the list was issued is not in it
+  watch --server URL --state DIR [--key-file FILE] [--fingerprint SHA256:...]... [--max-age 24h]
+        [--require-rekor] [--publishing-key SHA256:...]... [--offline] [--webhook URL]
+        an outside monitor, run on a schedule (cron, a systemd timer) on
+        another machine with an audit_monitor export key: each run checks
+        that the newest checkpoint extends the one it pinned (nothing
+        changed or removed), is signed by a key you confirmed, that the
+        Rekor receipts verify and the public log holds them, that records do
+        not wait unsigned and Rekor does not fall silent longer than
+        --max-age, and that no Agent Manifest revocation ever leaves the
+        list. Exit 1 and an ALERT (and --webhook) when anything does not
+        hold; the pin advances only over a proven extension
   trace EXPORT.json [--fingerprint SHA256:...]...
         a TRACE v0.2 Trust Record export (GET /pvp/receipts/{id}/trace or
         /pvp/chains/{id}/trace): the JWT is signed EdDSA by the key in
@@ -2085,6 +2096,330 @@ def cmd_consistency(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# watch: an outside monitor, run on a schedule on another machine
+# ---------------------------------------------------------------------------
+
+WATCH_STATE = "provenza-watch.json"
+WATCH_VERSION = 1
+MAX_ANSWER_BYTES = 64 * 1024 * 1024
+SIGSTORE_REKOR_URL = "https://rekor.sigstore.dev"
+
+
+class WatchAlert(Exception):
+    pass
+
+
+def _duration(text) -> int:
+    """'24h', '90m', '2d', '3600' -> seconds."""
+    text = str(text).strip().lower()
+    units = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    n, unit = (text[:-1], units[text[-1]]) if text and text[-1] in units else (text, 1)
+    value = int(n) * unit
+    if value <= 0:
+        raise ValueError("a duration must be positive")
+    return value
+
+
+def _http_get(url, headers, timeout=20):
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"Accept": "application/json",
+                                               "User-Agent": "provenza-audit-watch", **headers})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 - https, checked by the caller
+        data = r.read(MAX_ANSWER_BYTES + 1)
+    if len(data) > MAX_ANSWER_BYTES:
+        raise ValueError("the answer is too large")
+    return json.loads(data, object_pairs_hook=_no_duplicates)
+
+
+def _http_post(url, body, timeout=10):
+    import urllib.request
+
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "provenza-audit-watch"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 - the URL the operator gave
+        r.read(4096)
+
+
+def server_fetch(server, key):
+    """GET a path of the Provenza server with the monitor's export key."""
+    import urllib.error
+
+    def fetch(path):
+        try:
+            return _http_get(server.rstrip("/") + path, {"X-Export-Key": key})
+        except urllib.error.HTTPError as e:
+            raise WatchAlert(f"the server answered {e.code} to {path}"
+                             + (" - is the export key revoked, or not an audit_monitor key?" if e.code == 401 else ""))
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise WatchAlert(f"cannot read {path} from the server: {e}")
+    return fetch
+
+
+def rekor_fetch(entry):
+    """The entry at this index of the public Sigstore log, as Rekor serves it."""
+    return _http_get(f"{SIGSTORE_REKOR_URL}/api/v1/log/entries?logIndex={int(entry['logIndex'])}", {})
+
+
+def _rekor_online(cp, rekor, notes):
+    """Each Rekor receipt the checkpoint carries is what the public log holds
+    at that index now (not only a receipt the server kept). Without network
+    the receipts were still checked offline; that is said."""
+    seen = []
+    for pub in cp.get("publications") or []:
+        entry = (pub.get("receipt") or {}).get("entry") or {}
+        if pub.get("target") != "rekor" or entry.get("logID") != SIGSTORE_REKOR_LOG_ID:
+            continue
+        try:
+            got = rekor(entry)
+        except Exception as e:  # noqa: BLE001 - no network is not an alert
+            notes.append(f"Rekor index {entry.get('logIndex')} not looked up online ({type(e).__name__}); "
+                         f"its receipt verified offline")
+            continue
+        found = list(got.values()) if isinstance(got, dict) else []
+        if len(found) != 1 or any(found[0].get(k) != entry.get(k) for k in ("body", "integratedTime", "logIndex")):
+            raise WatchAlert(f"Rekor does not hold, at index {entry.get('logIndex')}, the entry the checkpoint of "
+                             f"{cp.get('tree_size')} records carries - its receipt is not what the public log holds")
+        seen.append(entry["integratedTime"])
+        notes.append(f"Rekor index {entry['logIndex']} holds this checkpoint (looked up online)")
+    return seen
+
+
+def _ts_epoch(text):
+    import datetime as _dt
+
+    return int(_dt.datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=_dt.timezone.utc).timestamp())
+
+
+def _ago(seconds):
+    seconds = int(seconds)
+    return f"{seconds // 3600}h {seconds % 3600 // 60}m" if seconds >= 3600 else f"{seconds // 60}m"
+
+
+def load_watch_state(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            st = json.load(f, object_pairs_hook=_no_duplicates)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        print(f"cannot read the state file {path}: {e}", file=sys.stderr)
+        raise SystemExit(2)
+    if st.get("version") != WATCH_VERSION:
+        print(f"{path} is not a state file of this version", file=sys.stderr)
+        raise SystemExit(2)
+    return st
+
+
+def save_watch_state(path, st):
+    import os
+
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(st, f, indent=1, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def watch_once(state, fetch, *, fingerprints=(), max_age=86400, require_rekor=False, publishing_keys=(),
+               rekor_keys=(), rekor=rekor_fetch, now=None):
+    """One look at the server. Returns (new state, alerts, notes). The pinned
+    checkpoint advances only when the newer one is proven to extend it;
+    every other finding is an alert."""
+    now = int(now if now is not None else time.time())
+    alerts, notes = [], []
+    st = json.loads(json.dumps(state)) if state else {
+        "version": WATCH_VERSION, "fingerprints": [], "checkpoint": None, "org_id": None,
+        "revocations": [], "rekor_seen": False, "last_published": None}
+    trust = Trust(list(st["fingerprints"]) + list(fingerprints))
+    if not trust:
+        raise Fail("the first run needs --fingerprint: the audit key you trust, from where the organization "
+                   "published it - never from the server being watched")
+    integ = fetch("/api/v1/audit-logs/integrity")
+    cp, head = integ.get("checkpoint"), integ.get("head_seq") or 0
+    pinned = st["checkpoint"]
+    if cp is None:
+        if head or pinned:
+            alerts.append("the server shows no signed checkpoint" + (" any more" if pinned else ""))
+        return st, alerts, notes
+    if st["org_id"] is not None and cp.get("org_id") != st["org_id"]:
+        alerts.append(f"the server shows organization {cp.get('org_id')}, not {st['org_id']}")
+        return st, alerts, notes
+
+    # 1. the history: what was pinned is still there, unchanged
+    new = None
+    try:
+        if pinned is None:
+            _require_trust(signer_of(cp), {}, trust, "the checkpoint")
+            check_checkpoint(cp)
+            new = cp
+            notes.append(f"pinned the checkpoint of {cp['tree_size']} records, signed by {signer_of(cp)}")
+        elif cp["tree_size"] < pinned["tree_size"]:
+            alerts.append(f"the newest checkpoint has {cp['tree_size']} records, fewer than the {pinned['tree_size']} "
+                          f"pinned - the log was rolled back, or this is not the log you watch")
+        elif cp["tree_size"] == pinned["tree_size"]:
+            if (cp.get("root_hash"), cp.get("org_id")) != (pinned.get("root_hash"), pinned.get("org_id")):
+                alerts.append(f"a different log of {cp['tree_size']} records than the one pinned - history was "
+                              f"rewritten (a fork)")
+            else:
+                check_checkpoint(cp)
+                new = cp
+                notes.append(f"no new checkpoint since {pinned['issued_at']} ({cp['tree_size']} records)")
+        else:
+            doc = fetch(f"/api/v1/audit-logs/consistency?from_size={pinned['tree_size']}&to_size={cp['tree_size']}")
+            _, new, fp_old, fp = check_consistency(doc, pinned, trust)
+            if (new.get("root_hash"), new.get("statement")) != (cp.get("root_hash"), cp.get("statement")):
+                raise Fail("the consistency proof ends at another checkpoint than the newest one shown")
+            new = {**new, "publications": cp.get("publications") or new.get("publications") or []}
+            notes.append(f"{new['tree_size']} records extend the {pinned['tree_size']} pinned: nothing before was "
+                         f"changed or removed" + (f" (audit key changed from {fp_old} to {fp})" if fp != fp_old else ""))
+    except TrustFail as e:
+        alerts.append(str(e) + ". Check the new fingerprint where the organization publishes it, then run again "
+                      "with --fingerprint NEW")
+        notes.extend(e.lines)
+    except Fail as e:
+        alerts.append(str(e))
+
+    # 2. freshness: the log grew, and no checkpoint signs it
+    age = now - _ts_epoch(cp["issued_at"])
+    unsigned = integ.get("unsigned_records") or 0
+    if unsigned and age > max_age:
+        alerts.append(f"{unsigned} record(s) are not signed by any checkpoint, and the newest checkpoint is "
+                      f"{_ago(age)} old")
+
+    # 3. publication in Rekor: the newest published checkpoint is part of this
+    # history, its receipts verify, the public log holds them, they keep coming
+    if new is not None:
+        try:
+            listed = fetch("/api/v1/audit-logs/checkpoints?limit=50")
+            published = sorted((c for c in listed if isinstance(c, dict) and c.get("tree_size", 0) <= new["tree_size"]
+                                and any(p.get("target") == "rekor" for p in c.get("publications") or [])),
+                               key=lambda c: c["tree_size"], reverse=True)
+            if published:
+                pub = published[0]
+                if pub["tree_size"] < new["tree_size"]:
+                    doc = fetch(f"/api/v1/audit-logs/consistency?from_size={pub['tree_size']}"
+                                f"&to_size={new['tree_size']}")
+                    _, end_cp, _, _ = check_consistency(doc, pub, trust)
+                    if end_cp.get("root_hash") != new.get("root_hash"):
+                        raise Fail("the published checkpoint is shown against another log than the one watched")
+                elif pub.get("root_hash") != new.get("root_hash"):
+                    raise Fail(f"the published checkpoint of {pub['tree_size']} records is not the one watched")
+                lines, verified = check_publications(pub, rekor_logs(rekor_keys), publishing_keys)
+                notes.extend(lines)
+                if verified:
+                    seen = _rekor_online(pub, rekor, notes)
+                    stamps = seen or [p["receipt"]["entry"]["integratedTime"] for p in pub.get("publications") or []
+                                      if p.get("target") == "rekor"]
+                    st["rekor_seen"] = True
+                    st["last_published"] = max([st["last_published"] or 0] + stamps)
+        except WatchAlert as e:
+            alerts.append(str(e))
+        except Fail as e:
+            alerts.append(f"publication: {e}")
+    if st["rekor_seen"] or require_rekor:
+        last = st["last_published"]
+        if last is None:
+            alerts.append("no checkpoint was ever seen published in Rekor (--require-rekor)")
+        elif now - last > max_age:
+            alerts.append(f"no new checkpoint was published in Rekor for {_ago(now - last)} - publication stopped, "
+                          f"or the server no longer shows it")
+
+    # 4. Agent Manifest revocations: none ever leaves the list
+    try:
+        inv = fetch("/api/v1/agent-manifests/revocations")
+        entries, _, _ = check_revocations(inv, trust)
+        hashes = [e["record_sha256"] for e in entries]
+        before = st["revocations"]
+        if hashes[:len(before)] != before:
+            gone = next(i for i, h in enumerate(before, 1) if i > len(hashes) or hashes[i - 1] != h)
+            alerts.append(f"the Agent Manifest revocation list no longer holds revocation {gone} as it was - "
+                          f"{len(before)} were seen, now {len(hashes)}")
+        else:
+            if len(hashes) > len(before):
+                notes.append(f"{len(hashes) - len(before)} new Agent Manifest revocation(s), {len(hashes)} in all")
+            st["revocations"] = hashes
+    except WatchAlert as e:
+        alerts.append(str(e))
+    except Fail as e:
+        alerts.append(f"the Agent Manifest revocation list: {e}")
+
+    if new is not None:
+        st["checkpoint"] = {k: v for k, v in new.items() if k not in ("timestamps", "publications")}
+        st["org_id"] = new["org_id"]
+        st["fingerprints"] = sorted(set(st["fingerprints"]) | set(fingerprints) | {signer_of(new)})
+    st["checked_at"] = now
+    return st, alerts, notes
+
+
+def _no_rekor(entry):
+    raise OSError("--offline")
+
+
+def cmd_watch(args) -> int:
+    import os
+
+    server = args.server.rstrip("/")
+    from urllib.parse import urlparse
+
+    u = urlparse(server)
+    if u.scheme != "https" and not (u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1", "::1")):
+        print("--server must be https://", file=sys.stderr)
+        return 2
+    key = os.environ.get("PROVENZA_MONITOR_KEY")
+    if args.key_file:
+        try:
+            with open(args.key_file, encoding="utf-8") as f:
+                key = f.read().strip()
+        except OSError as e:
+            print(f"cannot read {args.key_file}: {e}", file=sys.stderr)
+            return 2
+    if not key:
+        print("give the audit_monitor export key with --key-file or PROVENZA_MONITOR_KEY", file=sys.stderr)
+        return 2
+    try:
+        max_age = _duration(args.max_age)
+    except (ValueError, KeyError):
+        print(f"--max-age {args.max_age!r}: use 24h, 90m, 2d or seconds", file=sys.stderr)
+        return 2
+    os.makedirs(args.state, mode=0o700, exist_ok=True)
+    path = os.path.join(args.state, WATCH_STATE)
+    state = load_watch_state(path)
+    try:
+        st, alerts, notes = watch_once(state, server_fetch(server, key), fingerprints=args.fingerprint,
+                                       max_age=max_age, require_rekor=args.require_rekor,
+                                       publishing_keys=args.publishing_key, rekor_keys=args.rekor_key,
+                                       rekor=_no_rekor if args.offline else rekor_fetch)
+    except WatchAlert as e:
+        st, alerts, notes = state, [str(e)], []
+    except Fail as e:
+        print(f"NOT STARTED  {e}", file=sys.stderr)
+        return 2
+    if st is not None:
+        save_watch_state(path, st)
+    when = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+    if alerts:
+        print(f"ALERT  {server}  {when}")
+        for a in alerts:
+            print("  - " + a)
+    else:
+        cp = (st or {}).get("checkpoint") or {}
+        print(f"OK  {server}  {when}: {cp.get('tree_size')} records, history unchanged")
+    for n in notes:
+        print("    " + n)
+    if alerts and args.webhook:
+        text = f"Provenza audit watch: ALERT for {server}\n" + "\n".join("- " + a for a in alerts)
+        try:
+            _http_post(args.webhook, {"text": text})
+        except Exception as e:  # noqa: BLE001
+            print(f"the webhook could not be reached: {e}", file=sys.stderr)
+    return 1 if alerts else 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -2154,6 +2489,21 @@ def main(argv=None) -> int:
     rv.add_argument("--list", type=int, default=20, help="how many of the newest revocations to list (0: all)")
     rv.add_argument("--crl", help="write the verified records here, one JSON line each, for FileCRL / SQLiteCRL")
     rv.add_argument("--require-full", action="store_true", help="fail (exit 1) on an empty list")
+    w = sub.add_parser("watch")
+    w.add_argument("--server", required=True, help="the Provenza server, https://...")
+    w.add_argument("--state", required=True, help="directory where the monitor keeps what it pinned")
+    w.add_argument("--key-file", help="file with the audit_monitor export key (else PROVENZA_MONITOR_KEY)")
+    w.add_argument("--fingerprint", action="append", default=[],
+                   help="audit key you trust (required on the first run; again to confirm a new key)")
+    w.add_argument("--max-age", default="24h", help="alert when unsigned records wait longer, or Rekor is silent "
+                                                    "longer (default 24h)")
+    w.add_argument("--require-rekor", action="store_true", help="alert unless checkpoints are published in Rekor")
+    w.add_argument("--publishing-key", action="append", default=[],
+                   help="fingerprint of the organization's publishing key (Audit Log page); repeatable")
+    w.add_argument("--rekor-key", action="append", default=[],
+                   help="PEM of another Rekor log's key whose entries you accept (the Sigstore log's is built in)")
+    w.add_argument("--offline", action="store_true", help="do not look entries up in Rekor online")
+    w.add_argument("--webhook", help="POST {\"text\": ...} here on an alert (Slack-compatible)")
     t = sub.add_parser("trace")
     t.add_argument("file")
     t.add_argument("--fingerprint", action="append", default=[])
@@ -2162,7 +2512,8 @@ def main(argv=None) -> int:
         return {"verify": cmd_verify, "checkpoint": cmd_checkpoint, "consistency": cmd_consistency,
                 "receipt": cmd_receipt, "trace": cmd_trace, "release": cmd_release,
                 "authority": cmd_authority, "completeness": cmd_completeness,
-                "incident": cmd_incident, "revocations": cmd_revocations}[args.cmd](args)
+                "incident": cmd_incident, "revocations": cmd_revocations,
+                "watch": cmd_watch}[args.cmd](args)
     except TrustFail as e:
         for line in e.lines:  # the trust chain first: it, not the signature, is the usual culprit
             print(line)
