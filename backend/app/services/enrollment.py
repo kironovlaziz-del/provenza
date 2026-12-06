@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import agent_signing as sig
 from app.core.errors import api_error
-from app.core.security import generate_api_key, hash_api_key
+from app.core.security import generate_agent_key, hash_api_key
 from app.models.agent import Agent, AgentSigningKey
 from app.models.enrollment import AgentEnrollment
 
@@ -285,7 +285,7 @@ async def enroll(db: AsyncSession, raw: str, *, public_key: str, pq_public_key: 
     now = _now()
     api_key = None
     if e.purpose == "new":
-        api_key = generate_api_key()
+        api_key = generate_agent_key()
         agent = Agent(
             org_id=e.org_id, name=final_name, description=e.description, agent_type=e.agent_type,
             owner_user_id=e.created_by, owner_team=e.owner_team, team_id=e.team_id, role_id=e.role_id,
@@ -326,7 +326,7 @@ async def enroll(db: AsyncSession, raw: str, *, public_key: str, pq_public_key: 
                                       commit=False)
         # a lost key is usually lost with the machine that held the API key too:
         # re-keying issues a new API key and the old one stops at once
-        api_key = generate_api_key()
+        api_key = generate_agent_key()
         agent.api_key_hash = hash_api_key(api_key)
         agent.previous_api_key_hash = None
         agent.previous_key_expires_at = None

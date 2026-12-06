@@ -6,9 +6,6 @@ ships when it is done and tested. Ideas and questions are welcome in
 
 ## Before 1.0
 
-- **Recognisable agent keys.** New agent keys start with `pvz_agent_`, so
-  secret scanners (GitHub secret scanning, gitleaks) can find a leaked one.
-  Existing keys keep working.
 - **Delegation chains bound to their first hop.** A delegation chain's
   identifier is bound to its first signed delegation.
 - **Fixes from the code review of December 2026.** Tracked as

@@ -41,6 +41,14 @@ const PII_PATTERNS = [
     regex: /\bAKIA[0-9A-Z]{16}\b/
   },
   {
+    type: "provenza_key",
+    label: "Provenza Key",
+    severity: "critical",
+    // an agent key (pvz_agent_), a sensor, proxy, enrollment or SCIM token,
+    // an export key (pvx_): each one lets its holder act or read as it
+    regex: /\b(?:pvz_(?:agent|sensor|proxy|enr|scim)_|pvx_)[A-Za-z0-9_-]{20,}/
+  },
+  {
     type: "private_key",
     label: "Private Cryptographic Key",
     severity: "critical",

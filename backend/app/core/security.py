@@ -93,5 +93,16 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
 def generate_api_key() -> str:
     return secrets.token_urlsafe(32)
 
+
+AGENT_KEY_PREFIX = "pvz_agent_"
+
+
+def generate_agent_key() -> str:
+    """An agent's API key (X-Agent-Key): pvz_agent_ and 43 random URL-safe
+    characters (256 bits), so a secret scanner recognises a leaked one
+    (docs/security-model.md). Keys made before the prefix existed keep
+    working: a key is found by its hash, whatever it looks like."""
+    return AGENT_KEY_PREFIX + secrets.token_urlsafe(32)
+
 def hash_api_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()

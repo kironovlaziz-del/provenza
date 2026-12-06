@@ -55,6 +55,38 @@ What Provenza protects, how, and where its guarantees stop.
   signed Merkle checkpoints, optionally time-stamped by an RFC 3161
   authority, so a change is detectable by anyone who kept an earlier
   checkpoint ([audit proofs](audit-proofs.md)).
+- **Keys you can recognise.** An agent's API key (`X-Agent-Key`) starts with
+  `pvz_agent_`, followed by 43 random URL-safe characters (256 bits).
+  Sensor, proxy, enrollment and SCIM tokens start with `pvz_sensor_`,
+  `pvz_proxy_`, `pvz_enr_` and `pvz_scim_`, export keys with `pvx_`.
+  Provenza stores their SHA-256, never the key itself. Keys made before the prefix existed keep
+  working; the next rotation gives the agent a prefixed one. See
+  [Finding a leaked key](#finding-a-leaked-key).
+
+## Finding a leaked key
+
+The prefix lets a secret scanner tell a Provenza key from random text. With
+[gitleaks](https://github.com/gitleaks/gitleaks), add to `.gitleaks.toml`:
+
+```toml
+[extend]
+useDefault = true
+
+[[rules]]
+id = "provenza-key"
+description = "Provenza agent key or token"
+regex = '''\b(?:pvz_(?:agent|sensor|proxy|enr|scim)_|pvx_)[A-Za-z0-9_-]{20,}'''
+keywords = ["pvz_", "pvx_"]
+```
+
+GitHub's secret scanning takes the same expression as a custom pattern, on
+the plans that offer custom patterns (an organization's repositories with
+GitHub Secret Protection). The browser extension flags a Provenza key pasted
+into an AI chat, like any other key.
+
+A key that leaked is replaced on the **Agent identity** page: **Revoke**
+refuses it at once, **Rotate** issues a new one (the old one keeps working
+only for the organization's grace period).
 
 ## Agent governance: guarantees
 
@@ -139,7 +171,7 @@ review of December 2026; findings are fixed through
 | **A stolen admin password or session** - the most likely way in | Two-factor sign-in; a session ends after 30 minutes without activity and 8 hours after it began; a signed policy is loosened only by a new release signed with admins' passkeys; every change is in the published audit log | Require two-factor sign-in, give each admin two passkeys, set the release quorum to 2 or more |
 | **A compromised Provenza server** - the most damaging | The egress proxy and sensor follow only the passkey-signed release, so the server cannot loosen them; agents hold their own keys; audit checkpoints are published outside the server (Sigstore Rekor, S3 Object Lock), so a rewritten log is detected by anyone who checks | Keep publication on, verify offline with `tools/provenza_audit.py`, pin the release fingerprint on the proxies |
 | **An agent acting where Provenza cannot see** | Egress lockdown leaves an agent one way out, through the proxy; the sensor enforces network, file and program rules in the kernel on Linux | Turn on lockdown and the sensor for agents that matter; agents on hosts without the sensor (Windows, macOS) are governed only through the gateways and SDKs |
-| **A stolen agent key** | Each agent has its own key; a key can be revoked; repeated refusals quarantine the agent; a kill switch stops it | Keep keys in the OS keychain where possible; rotate on suspicion |
+| **A stolen agent key** | Each agent has its own key; a key can be revoked; repeated refusals quarantine the agent; a kill switch stops it; keys start with `pvz_agent_`, so a secret scanner finds a leaked one | Keep keys in the OS keychain where possible; scan repositories for `pvz_` keys; rotate on suspicion |
 | **Untrusted content steering an agent** (prompt injection) | Provenza does not read prompts, so it limits what a steered agent can do: tool allow-lists, argument rules, approvals for risky actions, hidden-text checks on tool definitions | Put risky tools behind approval and argument rules |
 | **Provenza unreachable** | The proxy keeps to the last signed release for a set time, then refuses everything until admins lift its local kill switch | Choose the offline time to match how long agents may run unsupervised |
 | **A compromised dependency or build** | Pinned dependencies, vulnerability checks and CodeQL in CI ([dependencies.md](dependencies.md)); releases are built in CI and signed with build provenance | Verify a release before installing it ([releases.md](releases.md)) |

@@ -36,7 +36,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.security import generate_api_key, hash_api_key
+from app.core.security import generate_agent_key, hash_api_key
 from app.models.agent import Agent
 from app.models.agent_action import AgentIncident
 from app.models.agent_identity import AgentIdentitySettings
@@ -353,7 +353,7 @@ class AgentIdentityService:
         cfg = await org_settings(self.db, org_id)
         now = datetime.now(timezone.utc)
         grace = timedelta(minutes=cfg["rotation_grace_minutes"])
-        raw = generate_api_key()
+        raw = generate_agent_key()
         if agent.api_key_revoked_at is None and grace.total_seconds() > 0:
             agent.previous_api_key_hash = agent.api_key_hash
             agent.previous_key_expires_at = now + grace
