@@ -453,6 +453,7 @@ export const ARTICLES_UZ: Article[] = [
       ["p", "Faoliyat jurnalini shaxs, harakat yoki obyekt bo'yicha filtrlang va tafsilotlarini ko'rish uchun yozuvni oching. Har bir agent harakati agentning o'z imzosiga ham ega, shuning uchun uni Provenza serveriga ishonmasdan tekshirish mumkin."],
       ["p", "Audit jurnalini faqat administratorlar, tasdiqlovchilar, auditorlar va muvofiqlik xodimlari o'qiy oladi."],
       ["tip", "E'lon qilingan nazorat nuqtalaridan tashqari, administrator agent qarorlarini SIEM yoki monitoring vositalaringizga yuborishi mumkin (Sozlamalar → SIEM va OpenTelemetry)."],
+      ["tip", "Jurnalni tashqaridan kuzatish uchun administrator **[SIEM va OpenTelemetry](/export-keys)** sahifasida **Audit jurnali monitori** kalitini yaratadi, siz ishonadigan kishi esa u bilan boshqa mashinada jadval bo'yicha `provenza_audit.py watch` ni ishga tushiradi: tarix qayta yozilsa, yozuvlar imzosiz qolsa yoki e'lon qilish to'xtasa, u ogohlantiradi."],
     ],
   },
   {

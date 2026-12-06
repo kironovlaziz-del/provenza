@@ -1,7 +1,12 @@
-// Export keys: read-only credentials a SIEM uses for the egress event feed
-// (X-Export-Key). Backend: app/api/export_keys.py.
+// Export keys: read-only credentials (X-Export-Key) for a SIEM reading the
+// egress event feed, or for the outside audit-log monitor. Backend:
+// app/api/export_keys.py.
 
 import { api } from "./api";
+
+/** what a key reads: the egress sensor feed (a SIEM), or the audit log's
+ * checkpoints and the manifest revocation list (provenza_audit.py watch) */
+export type ExportKeyScope = "egress_events" | "audit_monitor";
 
 export interface ExportKey {
   id: number;
@@ -24,8 +29,8 @@ export async function listExportKeys(): Promise<ExportKey[]> {
   return data;
 }
 
-export async function createExportKey(name: string): Promise<ExportKeyCreated> {
-  const { data } = await api.post<ExportKeyCreated>("/export-keys/", { name });
+export async function createExportKey(name: string, scope: ExportKeyScope = "egress_events"): Promise<ExportKeyCreated> {
+  const { data } = await api.post<ExportKeyCreated>("/export-keys/", { name, scope });
   return data;
 }
 

@@ -37,6 +37,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_role
+from app.api.export_keys import key_or_member
 from app.core.database import get_db
 from app.core.errors import api_error
 from app.core.pagination import PaginationParams
@@ -51,6 +52,8 @@ from app.services.audit_service import AuditService
 
 router = APIRouter()
 _admin = require_role(UserRole.admin)
+# any user of the organization, or an audit_monitor export key (an outside monitor)
+_monitor = key_or_member("audit_monitor")
 
 _STATUS = {
     "audit.not_found": status.HTTP_404_NOT_FOUND,
@@ -97,9 +100,11 @@ async def list_audit_logs(
 
 
 @router.get("/integrity")
-async def integrity(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)) -> Dict[str, Any]:
-    head = await audit_proofs.head(db, current_user.org_id)
-    cp = await audit_proofs.latest_checkpoint(db, current_user.org_id)
+async def integrity(db: AsyncSession = Depends(get_db), org_id: int = Depends(_monitor)) -> Dict[str, Any]:
+    """The log's size and its latest checkpoint. Any user of the
+    organization, or an audit_monitor export key (tools/provenza_audit.py watch)."""
+    head = await audit_proofs.head(db, org_id)
+    cp = await audit_proofs.latest_checkpoint(db, org_id)
     out = None
     if cp:
         # downloaded as is from the Audit Log page: with its time-stamps and publications,
@@ -119,10 +124,10 @@ async def integrity(db: AsyncSession = Depends(get_db), current_user: User = Dep
 async def list_checkpoints(
     limit: int = Query(20, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    org_id: int = Depends(_monitor),
 ) -> List[Dict[str, Any]]:
     rows = list((await db.execute(
-        select(AuditCheckpoint).where(AuditCheckpoint.org_id == current_user.org_id)
+        select(AuditCheckpoint).where(AuditCheckpoint.org_id == org_id)
         .order_by(AuditCheckpoint.tree_size.desc()).limit(limit)
     )).scalars())
     stamps = await audit_witness.timestamps_for(db, [cp.id for cp in rows])
@@ -145,15 +150,15 @@ async def consistency(
     from_size: int = Query(..., ge=1),
     to_size: Optional[int] = Query(None, ge=1),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    org_id: int = Depends(_monitor),
 ):
     try:
-        doc = await audit_proofs.consistency(db, current_user.org_id, from_size, to_size)
+        doc = await audit_proofs.consistency(db, org_id, from_size, to_size)
     except ProofError as e:
         raise _err(e)
     # the time-stamp tokens of both ends: when the TSA saw each state of the log
     rows = (await db.execute(select(AuditCheckpoint.id, AuditCheckpoint.tree_size).where(
-        AuditCheckpoint.org_id == current_user.org_id,
+        AuditCheckpoint.org_id == org_id,
         AuditCheckpoint.tree_size.in_([doc["old"]["tree_size"], doc["new"]["tree_size"]])))).all()
     stamps = await audit_witness.timestamps_for(db, [r.id for r in rows])
     published = await audit_publish.publications_for(db, [r.id for r in rows])

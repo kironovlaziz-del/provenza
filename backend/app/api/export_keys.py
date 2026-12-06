@@ -8,13 +8,20 @@
   POST /                  a new key; the key itself is returned this once (admin)
   POST /{id}/revoke       stop a key; it stays listed (admin)
 
-A key is sent as X-Export-Key and reads what its scope allows - today the
-egress sensor feed, GET /api/v1/egress-sensor/events (export_reader).
+A key is sent as X-Export-Key and reads what its scope allows:
+
+  egress_events   the egress sensor feed, GET /api/v1/egress-sensor/events
+                  (export_reader) - for a SIEM or SOAR
+  audit_monitor   the audit log's latest checkpoint and consistency proofs,
+                  and the Agent Manifest revocation list (key_or_member) -
+                  for tools/provenza_audit.py watch on another machine
+
+A key reads nothing outside its scope.
 """
 
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, Request, status
 from sqlalchemy import select
@@ -32,6 +39,7 @@ from app.services.audit_service import AuditService
 router = APIRouter()
 
 KEY_PREFIX = "pvx_"
+SCOPES = ("egress_events", "audit_monitor")
 # last_used_at is written at most this often, not on every poll of a SIEM
 LAST_USED_RESOLUTION = timedelta(minutes=1)
 
@@ -55,7 +63,7 @@ async def create_key(
 ):
     raw = KEY_PREFIX + secrets.token_urlsafe(32)
     key = ExportKey(
-        org_id=current_user.org_id, name=data.name.strip(), scope="egress_events",
+        org_id=current_user.org_id, name=data.name.strip(), scope=data.scope,
         key_hash=hash_api_key(raw), key_prefix=raw[:12], created_by=current_user.id,
     )
     db.add(key)
@@ -92,6 +100,19 @@ async def revoke_key(
     return key
 
 
+async def _key_org(db: AsyncSession, raw: str, scope: str) -> int:
+    key = (await db.execute(
+        select(ExportKey).where(ExportKey.key_hash == hash_api_key(raw))
+    )).scalar_one_or_none()
+    if key is None or key.revoked_at is not None or key.scope != scope:
+        raise api_error(status.HTTP_401_UNAUTHORIZED, "export_key.invalid")
+    now = datetime.now(timezone.utc)
+    if key.last_used_at is None or now - key.last_used_at >= LAST_USED_RESOLUTION:
+        key.last_used_at = now
+        await db.commit()
+    return key.org_id
+
+
 def export_reader(scope: str):
     """The organization a request reads for: an export key of this scope
     (X-Export-Key), or else an administrator's session, as before."""
@@ -103,19 +124,32 @@ def export_reader(scope: str):
         db: AsyncSession = Depends(get_db),
     ) -> int:
         if x_export_key:
-            key = (await db.execute(
-                select(ExportKey).where(ExportKey.key_hash == hash_api_key(x_export_key))
-            )).scalar_one_or_none()
-            if key is None or key.revoked_at is not None or key.scope != scope:
-                raise api_error(status.HTTP_401_UNAUTHORIZED, "export_key.invalid")
-            now = datetime.now(timezone.utc)
-            if key.last_used_at is None or now - key.last_used_at >= LAST_USED_RESOLUTION:
-                key.last_used_at = now
-                await db.commit()
-            return key.org_id
+            return await _key_org(db, x_export_key, scope)
         user = await get_current_user(request, token, None, db)
         if getattr(request.state, "agent", None) is not None or user.role != UserRole.admin.value:
             raise api_error(status.HTTP_403_FORBIDDEN, "rbac.insufficient_role", allowed=[UserRole.admin.value])
+        return user.org_id
+
+    return reader
+
+
+def key_or_member(scope: str, roles: Optional[Tuple[UserRole, ...]] = None):
+    """The organization a request reads for: an export key of this scope, or
+    a person signed in to it - of one of `roles` when they are given (an
+    agent's key never). What a person could read before stays as it was."""
+
+    async def reader(
+        request: Request,
+        x_export_key: Optional[str] = Header(None, alias="X-Export-Key"),
+        token: Optional[str] = Depends(oauth2_scheme_optional),
+        db: AsyncSession = Depends(get_db),
+    ) -> int:
+        if x_export_key:
+            return await _key_org(db, x_export_key, scope)
+        user = await get_current_user(request, token, None, db)
+        allowed = [r.value for r in roles] if roles else None
+        if getattr(request.state, "agent", None) is not None or (allowed and user.role not in allowed):
+            raise api_error(status.HTTP_403_FORBIDDEN, "rbac.insufficient_role", allowed=allowed or [])
         return user.org_id
 
     return reader

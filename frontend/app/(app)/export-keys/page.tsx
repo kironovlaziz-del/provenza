@@ -9,19 +9,23 @@ import {
   listExportKeys,
   revokeExportKey,
   type ExportKey,
+  type ExportKeyScope,
 } from "@/lib/export_keys_api";
 import { OtelPanel } from "./OtelPanel";
 
 // Export: PVP decisions pushed to the organization's OpenTelemetry collector
-// (OtelPanel), and read-only keys for a SIEM/SOAR that pulls the egress sensor
-// feed (violations and allowed connections) with X-Export-Key instead of a
-// person's session. A key is shown once, right after it is made.
+// (OtelPanel), and read-only keys sent as X-Export-Key instead of a person's
+// session: for a SIEM/SOAR that pulls the egress sensor feed, or for the
+// outside audit-log monitor (tools/provenza_audit.py watch), which reads the
+// log's checkpoints and the manifest revocation list. A key is shown once,
+// right after it is made.
 export default function ExportKeysPage() {
   const { t, i18n } = useTranslation();
   const [keys, setKeys] = useState<ExportKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
+  const [scope, setScope] = useState<ExportKeyScope>("egress_events");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -48,10 +52,11 @@ export default function ExportKeysPage() {
     setError(null);
     setSubmitting(true);
     try {
-      const created = await createExportKey(name);
+      const created = await createExportKey(name, scope);
       setRevealedKey(created.api_key);
       setCopied(null);
       setName("");
+      setScope("egress_events");
       setShowForm(false);
       refresh();
     } catch {
@@ -147,6 +152,18 @@ export default function ExportKeysPage() {
                     placeholder={t("export_keys.name_placeholder", "Splunk production")}
                   />
                 </div>
+                <div className="field">
+                  <label htmlFor="export-key-scope">{t("export_keys.scope", "What it reads")}</label>
+                  <select id="export-key-scope" value={scope} onChange={(e) => setScope(e.target.value as ExportKeyScope)}>
+                    <option value="egress_events">{t("export_keys.scope_egress_events", "Egress sensor events (SIEM)")}</option>
+                    <option value="audit_monitor">{t("export_keys.scope_audit_monitor", "Audit log monitor")}</option>
+                  </select>
+                  <p className="hint-text">
+                    {scope === "audit_monitor"
+                      ? t("export_keys.scope_audit_monitor_hint", "For provenza_audit.py watch on another machine: reads the audit log's checkpoints, consistency proofs and the Agent Manifest revocation list - never a record.")
+                      : t("export_keys.scope_egress_events_hint", "For a SIEM or SOAR: reads the egress sensor events.")}
+                  </p>
+                </div>
                 {error && <p className="error-text">{error}</p>}
                 <button className="btn btn-primary" type="submit" disabled={submitting}>
                   {submitting ? t("common.loading", "Loading…") : t("export_keys.create", "Create key")}
@@ -180,6 +197,7 @@ export default function ExportKeysPage() {
               <tr>
                 <th>{t("export_keys.col_name", "Name")}</th>
                 <th>{t("export_keys.col_key", "Key")}</th>
+                <th>{t("export_keys.col_scope", "Reads")}</th>
                 <th>{t("export_keys.col_created", "Created")}</th>
                 <th>{t("export_keys.col_last_used", "Last used")}</th>
                 <th>{t("export_keys.col_status", "Status")}</th>
@@ -188,15 +206,18 @@ export default function ExportKeysPage() {
             </thead>
             <tbody>
               {loading && (
-                <tr className="empty-row"><td colSpan={6}>{t("common.loading", "Loading…")}</td></tr>
+                <tr className="empty-row"><td colSpan={7}>{t("common.loading", "Loading…")}</td></tr>
               )}
               {!loading && keys.length === 0 && (
-                <tr className="empty-row"><td colSpan={6}>{t("export_keys.empty", "No keys yet.")}</td></tr>
+                <tr className="empty-row"><td colSpan={7}>{t("export_keys.empty", "No keys yet.")}</td></tr>
               )}
               {keys.map((k) => (
                 <tr key={k.id}>
                   <td>{k.name}</td>
                   <td className="mono">{k.key_prefix}…</td>
+                  <td>{k.scope === "audit_monitor"
+                    ? t("export_keys.scope_audit_monitor", "Audit log monitor")
+                    : t("export_keys.scope_egress_events", "Egress sensor events (SIEM)")}</td>
                   <td className="mono">{fmt(k.created_at)}</td>
                   <td className="mono">{k.last_used_at ? fmt(k.last_used_at) : t("export_keys.never_used", "never")}</td>
                   <td>

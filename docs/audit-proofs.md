@@ -343,6 +343,72 @@ checkpoint published before the rewrite, and the published copy - with
 Rekor's time, or locked in your bucket - is out of the server's reach:
 whoever keeps the server cannot quietly undo it.
 
+## Watching the log from another machine
+
+Every check above proves something when someone runs it. `watch` runs it
+for you: on a machine that is not the Provenza server, on a schedule, it
+keeps the last checkpoint it verified and raises an alert when the server's
+log stops agreeing with it.
+
+Each run checks that:
+
+1. the newest checkpoint **extends the one it pinned** - nothing in the
+   history it saw was changed or removed, and the log was not rolled back to
+   fewer records;
+2. it is signed by an audit key **you confirmed**. After a key change the
+   monitor checks the handover, then waits: it raises an alert until you run
+   it once with `--fingerprint NEW`, the new fingerprint as the organization
+   published it;
+3. the newest **published** checkpoint is part of the same history, its
+   Rekor receipts verify, and the public log holds the same entry at that
+   index (looked up on `rekor.sigstore.dev`; without network the receipt is
+   still checked offline and the run says so);
+4. records do not wait unsigned, and Rekor does not fall silent, longer than
+   `--max-age` (24 hours by default). Silence in Rekor is an alert once the
+   monitor has seen a publication, or from the start with `--require-rekor`;
+5. no [Agent Manifest revocation](agent-manifest.md#revocation) it saw ever
+   leaves the list.
+
+The pin advances only over a proven extension. Anything else is an
+**ALERT**: exit status 1, the reasons on stdout, and with `--webhook` a POST
+of `{"text": "..."}` (Slack-compatible).
+
+**Setting it up.**
+
+1. An administrator makes a key: **Settings → SIEM & OpenTelemetry → New
+   key**, *What it reads*: **Audit log monitor**. It reads the checkpoints,
+   consistency proofs and the revocation list, never a record, and can be
+   revoked at any time (`POST /api/v1/export-keys/` with
+   `"scope": "audit_monitor"`).
+2. On the other machine, with Python 3 and `pip install cryptography`, copy
+   `tools/provenza_audit.py` and put the key in a file only that user can read.
+3. Run it once with the audit key's fingerprint, taken from where the
+   organization published it, never from the server you are watching:
+
+   ```bash
+   python3 provenza_audit.py watch --server https://provenza.example.com \
+       --key-file ~/.provenza-monitor-key --state ~/provenza-watch \
+       --fingerprint SHA256:... --publishing-key SHA256:...
+   ```
+
+4. Then on a schedule, for example every 15 minutes with cron (cron mails
+   the output of a run that fails):
+
+   ```text
+   */15 * * * * python3 /opt/provenza-watch/provenza_audit.py watch --server https://provenza.example.com --key-file /home/watch/.provenza-monitor-key --state /home/watch/provenza-watch --webhook https://hooks.example.com/...
+   ```
+
+The state directory holds the pinned checkpoint, the confirmed fingerprints
+and the revocations seen (`provenza-watch.json`, readable by its owner
+only). Keep it: a monitor that starts over pins whatever the server shows
+then.
+
+**What it cannot see.** It sees what the server shows it, and only the
+checkpoints, not the records. A server that showed it one history and others
+another would be caught by Rekor (one public log for everyone) and by
+anyone else who keeps a checkpoint. A monitor that is down raises nothing:
+run it where someone notices when it stops.
+
 ## If the audit key is compromised
 
 The audit key is kept on the server, encrypted with `ENCRYPTION_KEY`. Whoever

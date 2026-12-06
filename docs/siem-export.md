@@ -6,13 +6,17 @@ feed, with a read-only key of the organization.
 
 ## Make a key
 
-Settings → **SIEM & OpenTelemetry** → **New key** (administrators). The key starts
+Settings → **SIEM & OpenTelemetry** → **New key** (administrators), *What it
+reads*: **Egress sensor events (SIEM)**. The key starts
 with `pvx_` and is shown once; Provenza keeps only its SHA-256. The list
 shows each key's first characters, when it was last used, and lets you
 revoke it: a revoked key stops working at once and stays listed, and both
 creating and revoking are in the audit log.
 
-A key reads this feed of its own organization and nothing else.
+A key reads this feed of its own organization and nothing else. A key made
+for the **Audit log monitor** reads the audit log's checkpoints instead, for
+[`provenza_audit.py watch`](audit-proofs.md#watching-the-log-from-another-machine),
+and not this feed.
 
 ## Read the feed
 

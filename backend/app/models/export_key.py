@@ -23,7 +23,7 @@ class ExportKey(Base):
     id = Column(Integer, primary_key=True)
     org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
-    # what the key may read; one scope today
+    # what the key may read: egress_events or audit_monitor (app/api/export_keys.py)
     scope = Column(String(30), nullable=False, default="egress_events", server_default="egress_events")
     key_hash = Column(String(64), nullable=False, unique=True, index=True)
     key_prefix = Column(String(16), nullable=False)

@@ -618,6 +618,12 @@
     "col_status": "Status",
     "empty": "No keys yet.",
     "never_used": "never",
+    "scope": "What it reads",
+    "scope_egress_events": "Egress sensor events (SIEM)",
+    "scope_audit_monitor": "Audit log monitor",
+    "scope_audit_monitor_hint": "For provenza_audit.py watch on another machine: reads the audit log's checkpoints, consistency proofs and the Agent Manifest revocation list - never a record.",
+    "scope_egress_events_hint": "For a SIEM or SOAR: reads the egress sensor events.",
+    "col_scope": "Reads",
     "revoked": "revoked",
     "active": "active",
     "revoke": "Revoke"
@@ -4108,7 +4114,7 @@
       "domain_catalog": "Which web addresses count as AI services, and how risky each one is.",
       "encryption_keys": "The keys that protect stored secrets; bring your own key store.",
       "retention": "How long records are kept before they are removed.",
-      "export_keys": "Send agent decisions to your OpenTelemetry collector; give your SIEM a key to the egress sensor events.",
+      "export_keys": "Send agent decisions to your OpenTelemetry collector; give your SIEM a key to the egress sensor events, or an outside monitor a key to the audit log's checkpoints.",
       "system_status": "Whether the background jobs, database and gateways are healthy.",
       "observability": "Metrics of this installation, all organizations (operators only)."
     }
