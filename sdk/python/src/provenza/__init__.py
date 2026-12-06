@@ -19,7 +19,7 @@ from provenza.agent import Agent, Check, ProvenzaWarning, ToolSpec
 from provenza.errors import (ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied, ProvenzaError,
                              ProvenzaRequestError, ProvenzaUnavailable)
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "Agent", "Check", "ToolSpec", "ProvenzaWarning",

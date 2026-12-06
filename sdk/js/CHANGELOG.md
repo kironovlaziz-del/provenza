@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-06)
 
 - With `@opentelemetry/api` installed (an optional peer dependency) and a
   span active, each request to Provenza carries the span's W3C

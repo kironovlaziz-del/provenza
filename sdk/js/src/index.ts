@@ -16,4 +16,4 @@ export { contentHash, fingerprint, Keys } from "./crypto.js";
 export { ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied, ProvenzaError, ProvenzaRequestError,
          ProvenzaUnavailable } from "./errors.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
