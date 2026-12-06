@@ -95,6 +95,8 @@ commits are not checked.
 - Raise `api_error(status, "domain.code", **context)` instead of
   hard-coded messages, so the frontend can translate.
 - Keep user-facing text out of backend code.
+- `ruff check backend/app tools sdk/python/src` passes (rules in
+  `ruff.toml`).
 
 **Frontend (TypeScript/React):**
 
@@ -105,6 +107,9 @@ commits are not checked.
   hard-coded strings in JSX.
 - Prefer CSS classes (see the utility set in `globals.css`) over inline
   styles.
+- `npm run lint` passes with no errors and no warnings (rules in
+  `eslint.config.mjs`). A line that must break a rule carries
+  `// eslint-disable-next-line <rule> -- <why>`, with the reason.
 
 ### Tests
 
@@ -119,6 +124,7 @@ pytest -k test_login          # filter by name
 pytest --cov=app              # with coverage
 ```
 
+CI fails when the backend's statement coverage drops below 85%.
 New behaviour should come with a test. Bug fixes should come with a
 regression test that would have caught the bug.
 
@@ -127,6 +133,7 @@ Frontend:
 ```bash
 cd frontend
 npx tsc --noEmit              # type check
+npm run lint                  # ESLint, no warnings allowed
 npm run build                 # production build (must pass)
 ```
 

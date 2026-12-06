@@ -95,6 +95,7 @@ export default function DiscoveryPage() {
       .finally(() => setLoading(false));
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once, when the page opens
   useEffect(refresh, []);
 
   const summary = useMemo(() => {

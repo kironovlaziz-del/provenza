@@ -8,7 +8,10 @@ export interface Option {
   name: string;
 }
 
-function rows(data: any): any[] {
+// a list endpoint answers with an array or with { items: [...] }
+type Row = { id: number; full_name?: string; name?: string; email?: string; title?: string };
+
+function rows(data: Row[] | { items?: Row[] } | null | undefined): Row[] {
   return Array.isArray(data) ? data : data?.items ?? [];
 }
 

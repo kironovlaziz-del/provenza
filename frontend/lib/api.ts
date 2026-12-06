@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { type AxiosError } from "axios";
 import type {
   User,
   Provider,
@@ -76,7 +76,7 @@ api.interceptors.request.use((config) => {
 const TRANSIENT = [502, 503, 504];
 const RETRIES = 3;
 
-function transientRead(error: any): boolean {
+function transientRead(error: AxiosError): boolean {
   const cfg = error?.config;
   if (!cfg || (cfg.method || "get").toLowerCase() !== "get" || error?.code === "ERR_CANCELED") return false;
   const status = error?.response?.status;
@@ -129,6 +129,7 @@ api.interceptors.response.use(
       error?.response?.data?.detail === "auth.session_blocked" &&
       window.location.pathname !== "/login"
     ) {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- outside React (an axios interceptor): no router here; a full load also drops the blocked session
       window.location.href = "/login";
     }
     // the organization requires a second factor this user has not set up yet
@@ -138,6 +139,7 @@ api.interceptors.response.use(
       error?.response?.data?.detail === "auth.mfa_setup_required" &&
       window.location.pathname !== "/profile"
     ) {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- outside React (an axios interceptor): no router here
       window.location.href = "/profile?mfa=required";
     }
     return Promise.reject(error);

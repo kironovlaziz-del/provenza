@@ -31,7 +31,7 @@ function statusClass(s: string): string {
 }
 
 export default function AgentsPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -50,6 +50,7 @@ export default function AgentsPage() {
       .finally(() => setLoading(false));
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once, when the page opens
   useEffect(refresh, []);
 
   async function handleKill(a: Agent) {

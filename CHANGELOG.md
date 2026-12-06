@@ -14,6 +14,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- CI lints the dashboard with ESLint (Next.js' rule sets, `npm run lint`; no warnings allowed) and fails when the backend's test coverage drops below 85%. The few `any` types the dashboard had are typed now.
 - An agent that is not active is no longer issued a new Agent Manifest: it gets its latest one, revoked, or `409 agent_manifest.agent_not_active` if it never had one. On the upgrade, a check that runs every minute revokes the manifests of agents already stopped, quarantined, suspended or retired, and of those already replaced by a newer one.
 
 ## [0.8.0] - 2026-12-06

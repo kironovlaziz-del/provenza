@@ -18,6 +18,13 @@ import {
 } from "@/lib/byok_api";
 import { confirmDialog } from "@/components/Dialog";
 
+// what a re-encryption answers: done at once (inline) or queued as a job
+interface JobResult {
+  inline?: boolean;
+  done?: number;
+  failed?: number;
+}
+
 const STATUS_PILL: Record<string, string> = { active: "pill-low", retired: "pill-neutral", shredded: "pill-critical" };
 const JOB_PILL: Record<string, string> = { done: "pill-low", running: "pill-medium", queued: "pill-neutral", failed: "pill-critical" };
 const PROVIDERS: KeyProvider[] = ["local", "vault_transit", "aws_kms"];
@@ -42,7 +49,7 @@ export default function EncryptionKeysPage() {
 
   useEffect(load, [load]);
 
-  async function run(action: () => Promise<any>, ok: (r: any) => string) {
+  async function run<R>(action: () => Promise<R>, ok: (r: R) => string) {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -57,7 +64,7 @@ export default function EncryptionKeysPage() {
     }
   }
 
-  const jobMsg = (r: any) =>
+  const jobMsg = (r: JobResult) =>
     r.inline
       ? `${t("byok.reencrypted", "Re-encrypted")}: ${r.done}${r.failed ? `, ${t("byok.failed_rows", "failed")}: ${r.failed}` : ""}`
       : t("byok.queued", "Re-encryption runs in the background; refresh to follow it.");

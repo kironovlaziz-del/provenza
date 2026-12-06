@@ -58,6 +58,7 @@ export function ConnectPanel({ token, enrollmentId, onConnected }:
       }
     }, POLL_MS);
     return () => clearInterval(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a new onConnected from the parent must not restart the polling
   }, [enrollmentId, used]);
 
   return (
