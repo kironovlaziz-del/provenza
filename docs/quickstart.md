@@ -15,6 +15,9 @@ without trusting the server.
 | 6 | Refuse it with one line of policy | 1 min |
 | 7 | Prove it offline | 2 min |
 
+No server yet, or none wanted? The Python SDK also runs standalone: [Try
+Provenza in 10 minutes, no server](try-without-a-server.md).
+
 This guide is run end to end on every change: a fresh machine runs
 `install.sh`, then a browser goes through steps 2 to 7
 ([workflow](../.github/workflows/quickstart.yml), [script](../e2e/quickstart.py)).
