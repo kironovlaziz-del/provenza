@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * The welcome page at /, for visitors who are not signed in: what Provenza
- * does, one agent call played step by step, and the way to sign in.
+ * The welcome page at /, for visitors who are not signed in, on a server
+ * with a public demo (app/page.tsx; other servers go straight to sign-in):
+ * what Provenza does, three ways to start, one agent call played step by
+ * step, and the way to sign in.
  *
  * Nothing on it comes from the server: the decisions, the actions and the
  * receipt are illustrations, so an anonymous visitor learns nothing about the
@@ -20,12 +22,53 @@ import { useAuth } from "@/lib/auth";
 import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
 
 const REPO = "https://github.com/kironovlaziz-del/provenza";
+const DOCS = `${REPO}/blob/main/docs`;
+
+/** Three ways to start. The commands are code, so they are not translated. */
+export const START = [
+  {
+    key: "sdk",
+    code: [
+      "pip install provenza",
+      "",
+      "from provenza import Agent",
+      "",
+      'agent = Agent("my-agent")   # no PROVENZA_URL: standalone',
+      "",
+      '@agent.tool(name="wordcount")',
+      "def wordcount(text: str) -> dict:",
+      '    return {"words": len(text.split())}',
+      "",
+      'wordcount(text="governed actions for AI agents")',
+      "# signed, hash-chained: ~/.config/provenza/agents/my-agent.audit.jsonl",
+    ].join("\n"),
+    href: `${DOCS}/try-without-a-server.md`,
+  },
+  {
+    key: "local",
+    code: [
+      "curl -fsSLO https://raw.githubusercontent.com/kironovlaziz-del/provenza/main/docker-compose.try.yml",
+      "docker compose -f docker-compose.try.yml up -d",
+    ].join("\n"),
+    href: `${REPO}#try-it`,
+  },
+  {
+    key: "server",
+    code: [
+      "git clone https://github.com/kironovlaziz-del/provenza.git /opt/provenza",
+      "cd /opt/provenza && sudo ./install.sh",
+    ].join("\n"),
+    href: `${DOCS}/quickstart.md`,
+  },
+] as const;
+type StartKey = (typeof START)[number]["key"];
 const STEPS = 8;
 const STEP_MS = 1200;
 
 type FeedEvent = { tag: string; kind: "solid" | "ghost" | "dash"; what: string; who: string };
 type Problem = { title: string; problem: string; solution: string };
 type Step = { title: string; text: string };
+type StartText = { tab: string; meta: string; note: string; link: string };
 
 function reducedMotion(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -182,6 +225,29 @@ function Mark() {
   );
 }
 
+/** A command block with a button that copies it. */
+function CodeBlock({ code, label }: { code: string; label: string }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // no clipboard here (plain http, or refused): the text stays selectable
+    }
+  }
+  return (
+    <div className="wl-codeblock">
+      <button type="button" className="wl-copy" onClick={copy} aria-label={`${t("welcome.copy")}: ${label}`}>
+        {copied ? t("welcome.copied") : t("welcome.copy")}
+      </button>
+      <pre><code>{code}</code></pre>
+    </div>
+  );
+}
+
 export function Welcome() {
   const { t, i18n } = useTranslation();
   // "Try the demo": only where a public demo is set up on this server
@@ -206,6 +272,7 @@ export function Welcome() {
   useReveal(root);
   const { mode, step, choose } = useCall();
   const deny = mode === "deny";
+  const [start, setStart] = useState<StartKey>("sdk");
 
   const list = <T,>(key: string): T[] => {
     const v = t(key, { returnObjects: true });
@@ -216,6 +283,10 @@ export function Welcome() {
   const problems = list<Problem>("welcome.problems");
   const steps = list<Step>("welcome.steps");
   const caps = list<string>("welcome.caps");
+  const works = list<string>("welcome.works_with");
+  const startOf = (k: StartKey) => t(`welcome.start.${k}`, { returnObjects: true }) as StartText;
+  const way = START.find((w) => w.key === start) ?? START[0];
+  const wayText = startOf(way.key);
   const caption =
     step === 4 ? t(deny ? "welcome.cap5_no" : "welcome.cap5_ok")
     : step === 5 ? t(deny ? "welcome.cap6_no" : "welcome.cap6_ok")
@@ -235,8 +306,10 @@ export function Welcome() {
           <div className="wl-wrap wl-bar">
             <a className="wl-brand" href="#top" aria-label="Provenza"><Mark /><span>provenza</span></a>
             <nav className="wl-nav">
+              <a className="wl-plain" href="#start">{t("welcome.nav_start")}</a>
               <a className="wl-plain" href="#how">{t("welcome.nav_how")}</a>
               <a className="wl-plain" href="#why">{t("welcome.nav_why")}</a>
+              <a className="wl-plain" href={`${DOCS}/README.md`}>{t("welcome.nav_docs")}</a>
               <a className="wl-plain" href={REPO}>{t("welcome.github")}</a>
               <select className="wl-lang" aria-label="Language" value={i18n.language.split("-")[0]}
                 onChange={(e) => i18n.changeLanguage(e.target.value)}>
@@ -256,7 +329,7 @@ export function Welcome() {
               {demo
                 ? <button type="button" className="wl-btn wl-btn-white" disabled={entering} onClick={tryDemo}>{t("welcome.try_demo")}</button>
                 : <Link className="wl-btn wl-btn-white" href="/login">{t("welcome.cta_sign_in")}</Link>}
-              <a className="wl-btn wl-btn-line" href="#how">{t("welcome.cta_see")}</a>
+              <a className="wl-btn wl-btn-line" href="#start">{t("welcome.cta_start")}</a>
             </div>
           </div>
 
@@ -288,6 +361,34 @@ export function Welcome() {
           ))}
         </div>
       </div>
+
+      <section id="start" className="wl-block">
+        <div className="wl-wrap">
+          <h2 className="wl-rv">{t("welcome.start_title")}</h2>
+          <p className="wl-sub wl-rv">{t("welcome.start_sub")}</p>
+
+          <div className="wl-demo wl-start wl-rv">
+            <div className="wl-demo-top">
+              <div className="wl-eyebrow">{wayText.meta}</div>
+              <div className="wl-seg" role="group" aria-label={t("welcome.start_title")}>
+                {START.map((w) => (
+                  <button type="button" key={w.key} aria-pressed={start === w.key} onClick={() => setStart(w.key)}>
+                    {startOf(w.key).tab}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <CodeBlock code={way.code} label={wayText.tab} />
+            <p className="wl-start-note">{wayText.note}</p>
+            <a className="wl-more" href={way.href}>{wayText.link} →</a>
+          </div>
+
+          <div className="wl-works wl-rv">
+            <span className="wl-eyebrow">{t("welcome.works_title")}</span>
+            {works.map((w) => <span className="wl-chip" key={w}>{w}</span>)}
+          </div>
+        </div>
+      </section>
 
       <section id="how" className="wl-block">
         <div className="wl-wrap">
@@ -405,11 +506,14 @@ export function Welcome() {
               <p className="wl-sub" style={{ marginTop: 6 }}>{t("welcome.cta_text")}</p>
             </div>
             <div className="wl-row">
+              <a className="wl-btn wl-btn-white" href="#start">{t("welcome.cta_start")}</a>
               {demo
-                ? <button type="button" className="wl-btn wl-btn-white" disabled={entering} onClick={tryDemo}>{t("welcome.try_demo")}</button>
-                : <Link className="wl-btn wl-btn-white" href="/login">{t("welcome.sign_in")}</Link>}
-              <a className="wl-btn wl-btn-line" href={`${REPO}/blob/main/docs/quickstart.md`}>{t("welcome.cta_install")}</a>
+                ? <button type="button" className="wl-btn wl-btn-line" disabled={entering} onClick={tryDemo}>{t("welcome.try_demo")}</button>
+                : <a className="wl-btn wl-btn-line" href={`${DOCS}/quickstart.md`}>{t("welcome.cta_install")}</a>}
             </div>
+            <p className="wl-member">
+              {t("welcome.member_q")} <Link href="/login">{t("welcome.member_link")}</Link>
+            </p>
           </div>
         </div>
       </section>

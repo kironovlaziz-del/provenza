@@ -15,6 +15,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The welcome page at `/` is shown only on a server with a public demo, such as stickstock.lol. Every other server, an organization's own, sends a visitor at `/` straight to sign in. The welcome page now starts with three ways to try Provenza, each with a command to copy: the Python SDK with no server, the stack on your own computer in a minute, and a server for the whole organization. It also lists the frameworks and clients Provenza works with.
+- A new page, [Try Provenza in 10 minutes, no server](docs/try-without-a-server.md), walks through the Python SDK's standalone mode: wrap one function, read its local signed audit log, verify it.
 - [Self-hosting](docs/self-hosting.md#removing-provenza) explains how to remove Provenza from a server, step by step.
 - The OpenTelemetry export is held by a test to the attribute table in [docs/opentelemetry.md](docs/opentelemetry.md#what-a-record-holds): exactly the attributes listed, for the events named, and no others. The table now also lists two attributes that were sent without being listed - `pvp.duration_ms` on LLM calls and `pvp.sensor.cgroup` on containment events - and names `pvp.chain.id` only for the events that can have a chain.
 - Two new documents: an [assurance case](docs/assurance-case.md) (threat model, trust boundaries, secure design principles, how common weaknesses are countered) and [limits](docs/limits.md), what Provenza does not cover, in one place.

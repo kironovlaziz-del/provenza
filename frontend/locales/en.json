@@ -4167,8 +4167,10 @@
     "failed": "The log could not be imported."
   },
   "welcome": {
+    "nav_start": "Quick start",
     "nav_how": "How it works",
     "nav_why": "What it solves",
+    "nav_docs": "Docs",
     "github": "GitHub",
     "sign_in": "Sign in",
     "eyebrow": "Open-source AI governance · self-hosted",
@@ -4177,7 +4179,7 @@
     "lead": "Provenza sits between your people, your AI agents and the tools they use. It finds AI use nobody approved, lets each agent do only what you allowed, and keeps a signed record anyone can verify.",
     "cta_sign_in": "Sign in to your organization",
     "try_demo": "Try the demo",
-    "cta_see": "See a call being checked",
+    "cta_start": "Start in minutes",
     "feed_title": "Decisions, as they happen",
     "feed_example": "example",
     "events": [
@@ -4237,7 +4239,46 @@
       "Post-quantum hybrid signatures",
       "Evidence for the EU AI Act",
       "Kill switch for every agent",
-      "Endpoint agent for Linux, Windows and macOS"
+      "Endpoint agent for Linux, Windows and macOS",
+      "Checkpoints published to Sigstore Rekor"
+    ],
+    "start_title": "Start in minutes",
+    "start_sub": "Three ways in: one function on your laptop, the whole console on your computer, or a server for your organization.",
+    "start": {
+      "sdk": {
+        "tab": "No server",
+        "meta": "Python SDK · about 10 minutes",
+        "note": "Each call runs as before and gets a signed, hash-chained entry in a local audit log: hashes of the arguments and the result, never the content. Connect a server later for policy checks and approvals.",
+        "link": "Try it without a server"
+      },
+      "local": {
+        "tab": "On your computer",
+        "meta": "Docker or Podman · about a minute",
+        "note": "Then open http://localhost:8080: organization provenza, admin@example.com / provenza-try-local. The password is public, so the ports listen only on this computer.",
+        "link": "More in the README"
+      },
+      "server": {
+        "tab": "On a server",
+        "meta": "Linux with systemd · about 10 minutes",
+        "note": "It asks for a domain, the organization and the first administrator, then sets up HTTPS. The quickstart then connects Claude Code and shows a call checked, refused and proven offline.",
+        "link": "Read the quickstart"
+      }
+    },
+    "copy": "Copy",
+    "copied": "Copied",
+    "works_title": "Works with",
+    "works_with": [
+      "Claude Code",
+      "Cursor",
+      "Gemini CLI",
+      "VS Code",
+      "LangChain",
+      "LangGraph",
+      "OpenAI Agents SDK",
+      "CrewAI",
+      "AutoGen",
+      "any MCP client",
+      "any OpenAI-compatible client"
     ],
     "how_title": "One agent call, step by step",
     "how_sub": "An AI assistant asks to use a tool. Watch what Provenza does before the tool is reached.",
@@ -4321,9 +4362,11 @@
         "text": "Signed, hash-chained records and receipts that an auditor checks without trusting your server."
       }
     ],
-    "cta_title": "Already part of an organization here?",
-    "cta_text": "Sign in with your organization's identifier, your e-mail and your password.",
+    "cta_title": "Open source. Start free.",
+    "cta_text": "Try it on your own computer in a minute, or install it on your server for the whole organization. Apache-2.0, no account with us.",
     "cta_install": "Install on your server",
+    "member_q": "Already part of an organization here?",
+    "member_link": "Sign in",
     "footer_source": "Source code",
     "footer_security": "Security model"
   },
