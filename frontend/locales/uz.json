@@ -4167,8 +4167,10 @@
     "failed": "Jurnalni import qilib bo'lmadi."
   },
   "welcome": {
+    "nav_start": "Tez boshlash",
     "nav_how": "Qanday ishlaydi",
     "nav_why": "Nimani hal qiladi",
+    "nav_docs": "Hujjatlar",
     "github": "GitHub",
     "sign_in": "Kirish",
     "eyebrow": "Ochiq kodli AI boshqaruvi · o'z serveringizda",
@@ -4177,7 +4179,7 @@
     "lead": "Provenza xodimlaringiz, AI agentlaringiz va ular ishlatadigan vositalar o'rtasida turadi. U hech kim ruxsat bermagan AI foydalanishni topadi, har bir agentga faqat siz ruxsat berganini qilishga imkon beradi va istalgan kishi tekshira oladigan imzolangan yozuv yuritadi.",
     "cta_sign_in": "Tashkilotingizga kirish",
     "try_demo": "Demoni sinab ko'rish",
-    "cta_see": "Chaqiruv qanday tekshirilishini ko'rish",
+    "cta_start": "Bir necha daqiqada boshlash",
     "feed_title": "Qarorlar, real vaqtda",
     "feed_example": "namuna",
     "events": [
@@ -4237,7 +4239,46 @@
       "Postkvant gibrid imzolar",
       "EU AI Act uchun dalillar",
       "Har bir agent uchun kill switch",
-      "Linux, Windows va macOS uchun endpoint agent"
+      "Linux, Windows va macOS uchun endpoint agent",
+      "Nazorat nuqtalari Sigstore Rekor'da e'lon qilinadi"
+    ],
+    "start_title": "Bir necha daqiqada boshlang",
+    "start_sub": "Uchta yo'l: noutbukingizdagi bitta funksiya, kompyuteringizdagi to'liq konsol yoki tashkilotingiz uchun server.",
+    "start": {
+      "sdk": {
+        "tab": "Serversiz",
+        "meta": "Python SDK · taxminan 10 daqiqa",
+        "note": "Har bir chaqiruv avvalgidek ishlaydi va mahalliy audit jurnalida imzolangan, xesh-zanjirli yozuv qoldiradi: argumentlar va natijaning xeshlari, mazmuni hech qachon yozilmaydi. Siyosat tekshiruvlari va tasdiqlar uchun serverni keyinroq ulang.",
+        "link": "Serversiz sinab ko'rish"
+      },
+      "local": {
+        "tab": "Kompyuteringizda",
+        "meta": "Docker yoki Podman · taxminan bir daqiqa",
+        "note": "So'ng http://localhost:8080 ni oching: tashkilot provenza, admin@example.com / provenza-try-local. Parol ochiq, shuning uchun portlar faqat shu kompyuterda tinglaydi.",
+        "link": "Batafsil README'da"
+      },
+      "server": {
+        "tab": "Serverda",
+        "meta": "systemd bilan Linux · taxminan 10 daqiqa",
+        "note": "U domen, tashkilot va birinchi administratorni so'raydi, so'ng HTTPS ni sozlaydi. Keyin quickstart Claude Code'ni ulaydi va chaqiruv tekshirilishi, rad etilishi va oflayn isbotlanishini ko'rsatadi.",
+        "link": "Quickstart'ni o'qish"
+      }
+    },
+    "copy": "Nusxalash",
+    "copied": "Nusxalandi",
+    "works_title": "Quyidagilar bilan ishlaydi",
+    "works_with": [
+      "Claude Code",
+      "Cursor",
+      "Gemini CLI",
+      "VS Code",
+      "LangChain",
+      "LangGraph",
+      "OpenAI Agents SDK",
+      "CrewAI",
+      "AutoGen",
+      "istalgan MCP mijozi",
+      "istalgan OpenAI-mos mijoz"
     ],
     "how_title": "Bitta agent chaqiruvi, qadamma-qadam",
     "how_sub": "AI yordamchi vositadan foydalanishni so'raydi. Vositaga yetib borishidan oldin Provenza nima qilishini kuzating.",
@@ -4321,9 +4362,11 @@
         "text": "Auditor serveringizga ishonmasdan tekshira oladigan imzolangan, xesh-zanjirli yozuvlar va kvitansiyalar."
       }
     ],
-    "cta_title": "Bu yerda tashkilotingiz bormi?",
-    "cta_text": "Tashkilot identifikatori, email va parolingiz bilan kiring.",
+    "cta_title": "Ochiq kod. Bepul boshlang.",
+    "cta_text": "Kompyuteringizda bir daqiqada sinab ko'ring yoki butun tashkilot uchun serveringizga o'rnating. Apache-2.0, biz bilan hisob ochish shart emas.",
     "cta_install": "Serveringizga o'rnatish",
+    "member_q": "Bu yerda tashkilotingiz bormi?",
+    "member_link": "Kirish",
     "footer_source": "Manba kodi",
     "footer_security": "Xavfsizlik modeli"
   },

@@ -41,6 +41,7 @@
 .wl-btn-white:hover { transform: translateY(-2px); }
 .wl-btn-line { border: 1px solid var(--wl-line-2); color: #fff !important; }
 .wl-btn-line:hover { background: #111; }
+.wl button.wl-btn-line { border: 1px solid var(--wl-line-2); background: transparent; }   /* beats .wl button.wl-btn's border: 0 */
 .wl-btn-sm { min-height: 38px; padding: 0 18px; font-size: 14px; }
 
 /* header */
@@ -100,6 +101,21 @@
 .wl-block + .wl-block { border-top: 1px solid var(--wl-line); }
 .wl h2 { margin: 0; font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -.025em; }
 .wl-sub { margin: 8px 0 0; color: var(--wl-muted); font-size: 17px; max-width: 720px; }
+
+/* three ways to start */
+.wl-start { margin-top: 36px; }
+.wl-start .wl-seg { flex-wrap: wrap; border-radius: 24px; }
+.wl-start .wl-seg button { white-space: nowrap; flex: 1 1 auto; }
+.wl-codeblock { position: relative; border: 1px solid var(--wl-line); border-radius: 12px; background: #000; }
+.wl-codeblock pre { margin: 0; padding: 18px 18px 18px; padding-right: 92px; overflow-x: auto; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 13.5px; line-height: 1.6; color: #e6e6e6; white-space: pre; }
+.wl button.wl-copy { position: absolute; top: 10px; right: 10px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--wl-line-2); background: #000; color: var(--wl-muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: color .2s ease, border-color .2s ease; }
+.wl button.wl-copy:hover { color: #fff; border-color: #fff; }
+.wl-start-note { margin: 16px 0 0; color: #c9c9c9; font-size: 15px; max-width: 820px; }
+.wl-more { display: inline-block; margin-top: 12px; font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--wl-line-2); }
+.wl-more:hover { border-bottom-color: #fff; }
+.wl-works { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 10px; margin-top: 28px; }
+.wl-works .wl-eyebrow { margin-right: 6px; }
+.wl-chip { border: 1px solid var(--wl-line-2); border-radius: 999px; padding: 6px 14px; font-size: 14px; color: #d9d9d9; }
 
 /* the call */
 .wl-demo { margin-top: 36px; border: 1px solid var(--wl-line-2); border-radius: 18px; padding: 26px; background: var(--wl-panel); }
@@ -171,6 +187,8 @@
 .wl-cta { border: 1px solid var(--wl-line-2); border-radius: 18px; padding: 40px 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 20px; background: var(--wl-panel); }
 .wl-cta > div:first-child { flex: 1 1 420px; }
 .wl-cta h2 { font-size: 30px; }
+.wl-member { flex: 1 1 100%; margin: 0; color: var(--wl-muted); font-size: 14px; }
+.wl-member a { text-decoration: underline; text-underline-offset: 3px; }
 .wl-footer { border-top: 1px solid var(--wl-line); color: var(--wl-dim); font-size: 13px; }
 .wl-footer .wl-wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; padding-top: 20px; padding-bottom: 20px; }
 .wl-footer a { color: var(--wl-dim) !important; }
@@ -179,6 +197,7 @@
   .wl h1 { font-size: 42px; }
   .wl h2 { font-size: 32px; }
   .wl-hero-in { padding-top: 64px; padding-bottom: 56px; }
+  .wl-codeblock pre { font-size: 12.5px; padding-right: 18px; padding-top: 50px; }
   .wl-pipe { flex-direction: column; }
   .wl-pipe > .wl-node { flex: 0 0 auto; }
   .wl-link { flex: 0 0 40px; }
