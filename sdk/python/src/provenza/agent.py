@@ -47,7 +47,6 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, TypeVar
 from provenza import egress_check
 from provenza import identity as ids
 from provenza import proxy as egress_proxy
-from provenza.audit_log import AuditLog
 from provenza.client import Client
 from provenza.crypto import Keys, canonical, content_hash
 from provenza.permit import HEADER as PERMIT_HEADER
@@ -210,6 +209,9 @@ class Agent:
         if proxy_url and self._client is not None:
             self._tools_client = Client(proxy_url, self.identity.api_key, timeout=max(timeout, 60.0),
                                         transport=transport, async_transport=async_transport, api="")
+        # here, not at the top: `python -m provenza.audit_log` warns if `import provenza` already imported it
+        from provenza.audit_log import AuditLog
+
         self.audit_log = AuditLog(Path(audit_log) if audit_log else self.identity_path.with_suffix(".audit.jsonl"),
                                   self.identity.keys, self.name)
 

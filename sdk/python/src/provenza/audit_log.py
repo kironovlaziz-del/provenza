@@ -20,10 +20,15 @@ Only hashes of inputs and outputs are written, never the content. Change,
 drop or reorder a line and verify() names it. Like any log the agent writes
 itself, it shows that it was not changed after the fact by someone without
 the key - not that the agent wrote down everything it did.
+
+From a shell: python -m provenza.audit_log PATH --agent NAME (the public key
+from that agent's identity file) or --public-key KEY. It prints each problem
+and exits 0 when the log is intact, 1 otherwise.
 """
 
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -137,3 +142,51 @@ def verify(path: Path, public_key: str, pq_public_key: Optional[str] = None) -> 
                     problems.append(f"line {n}: ML-DSA-65 signature does not verify")
             prev_hash, prev_seq = entry.get("hash", ""), entry.get("seq", prev_seq + 1)
     return problems
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """python -m provenza.audit_log: verify() from a shell."""
+    import argparse
+
+    from provenza import identity as ids
+    from provenza.errors import ProvenzaConfigError
+
+    p = argparse.ArgumentParser(prog="python -m provenza.audit_log",
+                                description="Verify a local audit log: its chain, hashes and signatures. Prints "
+                                            "each problem; exits 0 when the log is intact, 1 otherwise.")
+    p.add_argument("path", metavar="PATH", type=Path, help="the log, e.g. ~/.config/provenza/agents/NAME.audit.jsonl")
+    key = p.add_mutually_exclusive_group(required=True)
+    key.add_argument("--agent", metavar="NAME",
+                     help="take the public key from this agent's identity file (~/.config/provenza/agents/NAME.json)")
+    key.add_argument("--public-key", metavar="KEY", help="the agent's Ed25519 public key, base64")
+    args = p.parse_args(argv)
+    public_key, pq_public_key = args.public_key, None
+    if args.agent is not None:
+        identity_path = ids.default_path(args.agent)
+        try:
+            keys = ids.load(identity_path).keys
+        except FileNotFoundError:
+            print(f"no identity for agent {args.agent!r}: {identity_path} does not exist", file=sys.stderr)
+            return 1
+        except ProvenzaConfigError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        public_key, pq_public_key = keys.public_key, keys.pq_public_key   # hybrid: ML-DSA-65 checked too
+    try:
+        problems = verify(args.path, public_key, pq_public_key)
+    except OSError as exc:
+        print(f"cannot read {args.path}: {exc.strerror or exc}", file=sys.stderr)
+        return 1
+    except (AttributeError, TypeError, ValueError) as exc:   # not a key, or a line that is not an entry
+        print(f"cannot verify {args.path}: {exc}", file=sys.stderr)
+        return 1
+    for problem in problems:
+        print(problem)
+    if problems:
+        return 1
+    print(f"{args.path}: intact")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
