@@ -364,4 +364,7 @@ depend on the agent's code comes from Provenza's gateways (LLM, MCP, A2A),
 which hold the credentials so the agent never has them.
 
 Verify a local audit log with `provenza.audit_log.verify(path, public_key)`.
+From a shell, `python -m provenza.audit_log PATH --agent NAME` (or
+`--public-key KEY`) prints each problem and exits 0 when the log is intact,
+1 otherwise.
 Verify a server receipt with `tools/provenza_audit.py receipt`.
