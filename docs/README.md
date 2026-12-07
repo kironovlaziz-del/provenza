@@ -5,6 +5,7 @@
 ## Running it
 
 - [Quickstart](quickstart.md): install, connect Claude Code, see a tool call checked, refused and proven offline
+- [Try Provenza in 10 minutes, no server](try-without-a-server.md): the Python SDK standalone - wrap one tool, read and verify its local signed audit log
 - [Self-hosting](self-hosting.md): install, HTTPS, backups, upgrades, removal, troubleshooting
 - [Releases](releases.md): what a release publishes - source, SBOM, a signed record - and how to verify it
 - [Production stack](../deploy/README.md): the containers `install.sh` runs
