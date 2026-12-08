@@ -1,0 +1,75 @@
+/* The white paper at /whitepaper (components/WhitePaper.tsx). The header and
+ * footer come from welcome.css; the article is a long read, so it keeps a
+ * narrow column, calm type and no motion. Printed (the PDF), it turns black
+ * on white. Every class starts with wp- so nothing here touches the app. */
+
+.wp-article { max-width: 760px; margin: 0 auto; padding: 56px 20px 72px; font-size: 17px; line-height: 1.65; color: #e6e6e6; }
+.wl .wp-article h1 { margin: 10px 0 16px; font-size: 44px; line-height: 1.1; font-weight: 800; letter-spacing: -.025em; color: #fff; }
+.wl .wp-article h2 { margin: 56px 0 14px; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -.015em; color: #fff; }
+.wp-article h3 { margin: 32px 0 10px; font-size: 19px; line-height: 1.3; font-weight: 650; color: #fff; }
+.wp-article p { margin: 0 0 14px; }
+.wp-article ol, .wp-article ul { margin: 0 0 16px; padding-left: 22px; }
+.wp-article li { margin: 0 0 8px; }
+.wp-article strong { color: #fff; font-weight: 650; }
+.wp-article a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--wl-line-2); }
+.wp-article code { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: .88em; }
+.wp-lead { font-size: 20px; line-height: 1.5; color: var(--wl-muted); }
+
+.wp-table { overflow-x: auto; margin: 8px 0 18px; border: 1px solid var(--wl-line); border-radius: 12px; }
+.wp-table table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.5; }
+.wp-table th, .wp-table td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--wl-line); }
+.wp-table th { color: var(--wl-muted); font-weight: 600; background: var(--wl-panel); }
+.wp-table tr:last-child td { border-bottom: 0; }
+.wp-table .wp-num { text-align: right; white-space: nowrap; }
+.wp-sources { font-size: 14.5px; color: var(--wl-muted); }
+
+/* the drawings: colours by class, so print can turn them light */
+.wp-article figure { margin: 12px 0 24px; }
+.wp-svg { display: block; width: 100%; height: auto; font-family: var(--font-geist-sans), -apple-system, "Segoe UI", sans-serif; font-size: 13px; }
+.wp-article figcaption { margin-top: 8px; font-size: 14.5px; color: var(--wl-muted); }
+.wp-zone { fill: #0d0d0d; stroke: var(--wl-line-2); stroke-width: 1; }
+.wp-box { fill: #000; stroke: #6e6e6e; stroke-width: 1.25; }
+.wp-box-main { fill: #1a1a1a; stroke: #fff; stroke-width: 2; }
+.wp-edge { fill: none; stroke: #8f8f8f; stroke-width: 1.25; }
+.wp-head { fill: #8f8f8f; }
+.wp-t { fill: #fff; }
+.wp-q { fill: var(--wl-muted); }
+.wp-strong { font-weight: 600; }
+.wp-small { font-size: 11.5px; }
+
+@media (max-width: 820px) {
+  .wl .wp-article h1 { font-size: 34px; }
+  .wl .wp-article h2 { font-size: 24px; }
+}
+
+@media (max-width: 480px) {
+  .wp .wp-hide-sm { display: none; }
+}
+
+/* the PDF: black on white, no header or footer, nothing split across pages */
+@media print {
+  @page { size: A4; margin: 18mm 16mm; }
+  html, body { background: #fff !important; }
+  .wl.wp { background: #fff; color: #111; color-scheme: light; }
+  .wp-noprint { display: none; }
+  .wp-article { max-width: none; padding: 0; color: #222; font-size: 11pt; line-height: 1.5; }
+  .wl .wp-article h1 { color: #000; font-size: 26pt; }
+  .wl .wp-article h2 { color: #000; font-size: 16pt; margin-top: 26pt; break-after: avoid; }
+  .wp-article h3 { color: #000; font-size: 12.5pt; break-after: avoid; }
+  .wp-article strong { color: #000; }
+  .wp-article code { background: none !important; color: #000 !important; padding: 0; }
+  .wp-article a { color: #000 !important; text-decoration-color: #999; }
+  .wp-lead, .wp-article figcaption, .wp-sources, .wl-eyebrow { color: #555; }
+  .wp-table { border-color: #ccc; overflow: visible; }
+  .wp-table table { font-size: 9.5pt; }
+  .wp-table th { background: #f2f2f2; color: #333; }
+  .wp-table th, .wp-table td { border-bottom-color: #ddd; }
+  .wp-table tr, .wp-article figure, .wp-article li { break-inside: avoid; }
+  .wp-zone { fill: #f6f6f6; stroke: #ccc; }
+  .wp-box { fill: #fff; stroke: #888; }
+  .wp-box-main { fill: #eaeaea; stroke: #000; }
+  .wp-edge { stroke: #777; }
+  .wp-head { fill: #777; }
+  .wp-t { fill: #000; }
+  .wp-q { fill: #555; }
+}

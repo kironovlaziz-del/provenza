@@ -45,6 +45,7 @@ describe("welcome page", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Every AI agent is checked before it acts.");
     const signIn = screen.getAllByRole("link").filter((a) => a.getAttribute("href") === "/login");
     expect(signIn.length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByRole("link", { name: "White paper" }).getAttribute("href")).toBe("/whitepaper");
     act(() => screen.getByRole("button", { name: "Refused by policy" }).click());
     expect(screen.getByRole("button", { name: "Refused by policy" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Scenario: refused by policy")).toBeTruthy();
