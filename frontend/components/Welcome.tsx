@@ -212,7 +212,8 @@ function useCall() {
   return { mode: call.mode, step: call.step, choose };
 }
 
-function Mark() {
+/** The brand mark, white; also on the white paper page. */
+export function Mark() {
   return (
     <svg width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true">
       <g stroke="#fff" strokeWidth="1.3" opacity=".45">
@@ -309,6 +310,7 @@ export function Welcome() {
               <a className="wl-plain" href="#start">{t("welcome.nav_start")}</a>
               <a className="wl-plain" href="#how">{t("welcome.nav_how")}</a>
               <a className="wl-plain" href="#why">{t("welcome.nav_why")}</a>
+              <Link className="wl-plain" href="/whitepaper">{t("welcome.nav_whitepaper")}</Link>
               <a className="wl-plain" href={`${DOCS}/README.md`}>{t("welcome.nav_docs")}</a>
               <a className="wl-plain" href={REPO}>{t("welcome.github")}</a>
               <select className="wl-lang" aria-label="Language" value={i18n.language.split("-")[0]}

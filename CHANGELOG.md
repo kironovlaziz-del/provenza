@@ -15,6 +15,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A white paper, at `/whitepaper` on a server with a public demo (linked from the welcome page) and as a PDF, [docs/provenza-white-paper.pdf](docs/provenza-white-paper.pdf): the problem it addresses, the architecture with two diagrams, the frameworks and open standards it builds on, use cases, why open source and self-hosted, and its limits. Like the welcome page, every other server sends a visitor at `/whitepaper` to sign in.
 - The welcome page at `/` is shown only on a server with a public demo, such as stickstock.lol. Every other server, an organization's own, sends a visitor at `/` straight to sign in. The welcome page now starts with three ways to try Provenza, each with a command to copy: the Python SDK with no server, the stack on your own computer in a minute, and a server for the whole organization. It also lists the frameworks and clients Provenza works with.
 - A new page, [Try Provenza in 10 minutes, no server](docs/try-without-a-server.md), walks through the Python SDK's standalone mode: wrap one function, read its local signed audit log, verify it.
 - [Self-hosting](docs/self-hosting.md#removing-provenza) explains how to remove Provenza from a server, step by step.
