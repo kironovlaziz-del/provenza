@@ -35,6 +35,17 @@ os.environ.setdefault("REDIS_PASSWORD", "")
 os.environ.setdefault("ALLOW_PUBLIC_SIGNUP", "true")
 
 from app.core.config import settings  # noqa: E402
+
+# Property-based tests (Hypothesis, tests/test_props_*.py): no per-example
+# deadline (CI machines vary), and the function-scoped autouse fixtures below
+# are fine to share between the examples of one test. HYPOTHESIS_PROFILE=thorough
+# tries 20 times as many examples.
+from hypothesis import HealthCheck, settings as hypothesis_settings  # noqa: E402
+
+hypothesis_settings.register_profile("default", deadline=None, print_blob=True,
+                                     suppress_health_check=[HealthCheck.function_scoped_fixture])
+hypothesis_settings.register_profile("thorough", parent=hypothesis_settings.get_profile("default"), max_examples=2000)
+hypothesis_settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 from app.core.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Organization, User, UserRole  # noqa: E402

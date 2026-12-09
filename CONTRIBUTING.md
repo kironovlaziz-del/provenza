@@ -128,6 +128,15 @@ pytest -k test_login          # filter by name
 pytest --cov=app              # with coverage
 ```
 
+`tests/test_props_*.py` are property-based tests
+([Hypothesis](https://hypothesis.readthedocs.io/)): the canonical forms that
+get signed, the audit log's Merkle proofs, the parsers of outside input and the
+rules that decide a call, each tried on a hundred generated inputs per run. To
+try many more before changing one of those, run them with
+`HYPOTHESIS_PROFILE=thorough pytest tests/test_props_*.py` (2000 each). A
+failure prints the smallest input it found and a `@reproduce_failure` line to
+replay it.
+
 CI fails when the backend's statement coverage drops below 85%.
 New behaviour should come with a test. Bug fixes should come with a
 regression test that would have caught the bug.

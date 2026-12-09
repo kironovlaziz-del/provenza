@@ -12,6 +12,7 @@ frontend/.env.local
 
 # misc
 .DS_Store
+.hypothesis/
 ai-control-tower.zip
 all_code.txt
 *.zip
