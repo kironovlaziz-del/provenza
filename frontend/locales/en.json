@@ -1775,7 +1775,7 @@
     "ph_op_matches": "^[a-z0-9_]+$",
     "ph_op_not_matches": "(?i)\\bdrop\\b",
     "ph_op_equals": "value",
-    "hint_op_starts_with": "Paths are normalised first: /sandbox/../etc is treated as /etc.",
+    "hint_op_starts_with": "Paths are normalised first: /sandbox/../etc is treated as /etc. A prefix is a whole folder: /sandbox does not allow /sandbox2.",
     "hint_op_domain_in": "Subdomains are allowed (eu.corp.example). Every recipient must match.",
     "hint_op_matches": "Python regular expression; nested quantifiers like (a+)+ are rejected.",
     "hint_op_not_matches": "Python regular expression; texts over 10,000 characters are refused.",

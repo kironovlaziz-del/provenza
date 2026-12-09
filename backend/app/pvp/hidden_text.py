@@ -131,10 +131,13 @@ def _scan_text(s: str, path: str, out: List[Dict[str, Any]]) -> None:
 
 def scan(value: Any, path: str = "$") -> List[Dict[str, Any]]:
     """What hides in the strings and keys of a JSON value: a list of
-    {path, kind, count, first_at, codepoints[, hidden]} - at most MAX_FINDINGS."""
+    {path, kind, count, first_at, codepoints[, hidden]} - at most MAX_FINDINGS.
+    The whole value is read, whatever was found before: the findings that
+    refuse a definition come first, so the list kept is never one that
+    decides less than the whole value does."""
     out: List[Dict[str, Any]] = []
     stack = [(value, path)]
-    while stack and len(out) < MAX_FINDINGS:
+    while stack:
         v, p = stack.pop()
         if isinstance(v, str):
             _scan_text(v, p, out)
@@ -147,7 +150,8 @@ def scan(value: Any, path: str = "$") -> List[Dict[str, Any]]:
         elif isinstance(v, list):
             for idx in range(len(v) - 1, -1, -1):
                 stack.append((v[idx], f"{p}[{idx}]"))
-    return out[:MAX_FINDINGS]
+    refusing = [f for f in out if f["kind"] in REFUSE]
+    return (refusing + [f for f in out if f["kind"] not in REFUSE])[:MAX_FINDINGS]
 
 
 def level(findings: List[Dict[str, Any]]) -> str:

@@ -22,7 +22,11 @@ Design choices, all fail-closed:
   - a constrained argument that is missing violates the rule (otherwise the
     rule is bypassed by simply omitting the field)
   - a list value must satisfy the constraint for EVERY element
-  - paths are normalised before prefix checks ("/sandbox/../etc" -> "/etc")
+  - paths are normalised before prefix checks ("/sandbox/../etc" -> "/etc"),
+    and a prefix is a whole folder: "/sandbox" holds for /sandbox and what is
+    under /sandbox/, not for /sandbox2
+  - every e-mail address in a value must be in an allowed domain, also when
+    one string holds several ("a@corp.example, b@other.example")
   - regex subjects longer than MAX_SUBJECT violate the rule (no hiding a
     forbidden keyword after the first 10k characters)
   - an invalid rule that slipped into storage violates instead of passing
@@ -170,6 +174,33 @@ def _normalise(text: str) -> str:
     return text
 
 
+# what ends the domain of an e-mail address: the next address, a display
+# name's quote or bracket, a list separator, white space
+_ADDRESS_END = set(",;<>\"'()@")
+
+
+def _domains(text: str) -> List[str]:
+    """The domain after every '@' in text - all of them, so a second address
+    in the same string is checked too."""
+    out = []
+    for i, ch in enumerate(text):
+        if ch == "@":
+            j = i + 1
+            while j < len(text) and not (text[j].isspace() or text[j] in _ADDRESS_END):
+                j += 1
+            out.append(text[i + 1:j].rstrip(".").lower())
+    return out
+
+
+def _under(path: str, prefix: str) -> bool:
+    """path is the prefix folder itself or inside it. A prefix ending in "/"
+    is the folder; one without is the folder too, never a longer name."""
+    folder = prefix.rstrip("/")
+    if prefix.endswith("/"):
+        return path.startswith(prefix) or path == folder
+    return path == prefix or path.startswith(prefix + "/")
+
+
 def _holds_one(op: str, item: Any, expected: Any) -> bool:
     if op == "equals":
         return item == expected
@@ -189,13 +220,12 @@ def _holds_one(op: str, item: Any, expected: Any) -> bool:
         return False
     if op == "starts_with":
         path = _normalise(item)
-        return any(path.startswith(p) or path == p.rstrip("/") for p in _as_list(expected))
+        return any(_under(path, p) for p in _as_list(expected))
     if op == "domain_in":
-        if "@" not in item:
-            return False
-        domain = item.rsplit("@", 1)[1].strip().rstrip(">").rstrip(".").lower()
+        domains = _domains(item)
         allowed = [d.strip().lower().lstrip("@").lstrip(".") for d in _as_list(expected)]
-        return any(domain == d or domain.endswith("." + d) for d in allowed)
+        return bool(domains) and all(
+            dom and any(dom == d or dom.endswith("." + d) for d in allowed) for dom in domains)
     if op in REGEX_OPS:
         if len(item) > MAX_SUBJECT:
             return False
