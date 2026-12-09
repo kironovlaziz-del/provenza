@@ -1775,7 +1775,7 @@
     "ph_op_matches": "^[a-z0-9_]+$",
     "ph_op_not_matches": "(?i)\\bdrop\\b",
     "ph_op_equals": "qiymat",
-    "hint_op_starts_with": "Yo'llar avval normallashtiriladi: /sandbox/../etc — /etc sifatida qaraladi.",
+    "hint_op_starts_with": "Yo'llar avval normallashtiriladi: /sandbox/../etc — /etc sifatida qaraladi. Prefiks butun papka: /sandbox /sandbox2 ga ruxsat bermaydi.",
     "hint_op_domain_in": "Subdomenlarga ruxsat (eu.corp.example). Har bir qabul qiluvchi mos bo'lishi kerak.",
     "hint_op_matches": "Python regulyar ifodasi; (a+)+ kabi ichma-ich kvantifikatorlar rad etiladi.",
     "hint_op_not_matches": "Python regulyar ifodasi; 10 000 belgidan uzun matnlar rad etiladi.",

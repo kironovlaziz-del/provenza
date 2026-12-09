@@ -39,6 +39,25 @@ class TestOperators:
         assert verdict([CORP_EMAIL], "email.send", {"to": ["a@corp.example", "b@corp.example"]}) == "ok"
         assert verdict([CORP_EMAIL], "email.send", {"to": ["a@corp.example", "x@evil.com"]}) == "deny"
 
+    def test_every_address_in_one_string_must_comply(self):
+        for to in ("a@evil.com, b@corp.example", "a@evil.com;b@corp.example",
+                   "Eve <a@evil.com>, Bob <b@corp.example>", "b@corp.example a@evil.com",
+                   '"x@corp.example" <a@evil.com>', "a@ corp.example", "@", "a@[10.0.0.1]"):
+            assert verdict([CORP_EMAIL], "email.send", {"to": to}) == "deny", to
+        for to in ("a@corp.example, b@eu.corp.example", "Ann <a@corp.example>; Bob <b@corp.example>",
+                   "a@corp.example.", "(Ann) a@corp.example"):
+            assert verdict([CORP_EMAIL], "email.send", {"to": to}) == "ok", to
+
+    def test_a_prefix_without_the_slash_is_a_folder(self):
+        folder = [{**SANDBOX, "value": ["/sandbox"]}]
+        assert verdict(folder, "file.read", {"path": "/sandbox"}) == "ok"
+        assert verdict(folder, "file.read", {"path": "/sandbox/a.txt"}) == "ok"
+        assert verdict(folder, "file.read", {"path": "/sandboxevil/x"}) == "deny"
+        assert verdict(folder, "file.read", {"path": "/sandbox2"}) == "deny"
+        url = [{"tool": "http.get", "arg": "url", "op": "starts_with", "value": ["https://api.corp.example"]}]
+        assert verdict(url, "http.get", {"url": "https://api.corp.example/v1"}) == "ok"
+        assert verdict(url, "http.get", {"url": "https://api.corp.example.evil.com/v1"}) == "deny"
+
     def test_path_traversal_is_normalised(self):
         assert verdict([SANDBOX], "file.delete", {"path": "/sandbox/tmp/a.txt"}) == "ok"
         assert verdict([SANDBOX], "file.delete", {"path": "/sandbox/../etc/passwd"}) == "deny"

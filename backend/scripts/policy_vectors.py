@@ -177,12 +177,19 @@ CASES = [
     ("domain_in subdomain", {}, req("mail.send", mail(to="Bob <bob@eu.corp.example>"))),
     ("domain_in other", {}, req("mail.send", mail(to="eve@evil.example"))),
     ("domain_in every element of a list", {}, req("mail.send", mail(to=["a@corp.example", "b@evil.example"]))),
+    ("domain_in every address in one string", {}, req("mail.send", mail(to="a@corp.example, b@evil.example"))),
+    ("domain_in several addresses, all allowed", {},
+     req("mail.send", mail(to="Ann <a@corp.example>; Bob <b@eu.corp.example>"))),
     ("max_length -> approval", {}, req("mail.send", mail(subject="a subject that is long"))),
     ("missing argument", {}, req("mail.send", {"subject": "hi"})),
     ("starts_with normalised path", {}, req("files.read", {"path": "/sandbox/../etc/passwd", "opts": {"encoding": "utf-8"}},
                                             tool_version="1.2", tool_digest="ab" * 32)),
     ("starts_with the prefix itself", {}, req("files.read", {"path": "/sandbox", "opts": {"encoding": "ascii"}},
                                               tool_version="1.2", tool_digest="ab" * 32)),
+    ("starts_with a folder without the slash", {"patch_rule": ("25", 0, "value", ["/sandbox"])},
+     req("files.read", {"path": "/sandbox/a.txt", "opts": {"encoding": "utf-8"}}, tool_version="1.2", tool_digest="ab" * 32)),
+    ("starts_with not a longer name", {"patch_rule": ("25", 0, "value", ["/sandbox"])},
+     req("files.read", {"path": "/sandboxed/a.txt", "opts": {"encoding": "utf-8"}}, tool_version="1.2", tool_digest="ab" * 32)),
     ("nested argument missing -> approval", {}, req("files.read", {"path": "/sandbox/x"},
                                                     tool_version="1.2", tool_digest="ab" * 32)),
     ("ticket ok", {}, req("tickets.create", ticket())),
@@ -243,7 +250,9 @@ def build():
             bundle["provider_policy"] = opts["provider_policy"]
         if "patch_rule" in opts:
             pid, idx, key, value = opts["patch_rule"]
-            bundle["agent_policies"][pid]["rules"]["argument_rules"][idx][key] = value
+            rules = bundle["agent_policies"][pid]["rules"]
+            rules = rules if isinstance(rules, dict) else rules[0]  # a list of rule sets: the first
+            rules["argument_rules"][idx][key] = value
         if "patch_layer" in opts:
             bundle["policy_layers"][opts["patch_layer"][0]] = opts["patch_layer"][1]
         now = opts.get("now", NOW)

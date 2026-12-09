@@ -1738,6 +1738,44 @@
    }
   },
   {
+   "name": "domain_in every address in one string",
+   "now": 1800000000,
+   "bundle": {},
+   "request": {
+    "agent_id": 1,
+    "action_type": "tool_call",
+    "tool_name": "mail.send",
+    "input": {
+     "to": "a@corp.example, b@evil.example",
+     "subject": "hello"
+    }
+   },
+   "expect": {
+    "decision": "denied",
+    "reason": "Blocked by policy 'mail rules': argument 'to' must satisfy domain_in ['corp.example']",
+    "required_capabilities": []
+   }
+  },
+  {
+   "name": "domain_in several addresses, all allowed",
+   "now": 1800000000,
+   "bundle": {},
+   "request": {
+    "agent_id": 1,
+    "action_type": "tool_call",
+    "tool_name": "mail.send",
+    "input": {
+     "to": "Ann <a@corp.example>; Bob <b@eu.corp.example>",
+     "subject": "hello"
+    }
+   },
+   "expect": {
+    "decision": "allowed",
+    "reason": "Action permitted",
+    "required_capabilities": []
+   }
+  },
+  {
    "name": "max_length -> approval",
    "now": 1800000000,
    "bundle": {},
@@ -1817,6 +1855,372 @@
    "expect": {
     "decision": "allowed",
     "reason": "Action permitted",
+    "required_capabilities": []
+   }
+  },
+  {
+   "name": "starts_with a folder without the slash",
+   "now": 1800000000,
+   "bundle": {
+    "agent_policies": {
+     "21": {
+      "agent_id": 1,
+      "name": "no shell",
+      "rules": {
+       "deny_tools": [
+        "shell.run"
+       ]
+      },
+      "priority": 100,
+      "enabled": true
+     },
+     "22": {
+      "agent_id": null,
+      "name": "mail rules",
+      "rules": {
+       "argument_rules": [
+        {
+         "tool": "mail.send",
+         "arg": "to",
+         "op": "domain_in",
+         "value": [
+          "corp.example"
+         ],
+         "effect": "deny"
+        },
+        {
+         "tool": "mail.send",
+         "arg": "subject",
+         "op": "max_length",
+         "value": 20,
+         "effect": "require_approval"
+        }
+       ]
+      },
+      "priority": 90,
+      "enabled": true
+     },
+     "23": {
+      "agent_id": 1,
+      "name": "off",
+      "rules": {
+       "deny_tools": [
+        "db.read"
+       ]
+      },
+      "priority": 80,
+      "enabled": false
+     },
+     "24": {
+      "agent_id": 3,
+      "name": "read only",
+      "rules": {
+       "allow_only_tools": [
+        "db.read",
+        "unknown.tool"
+       ],
+       "typo_rule": [
+        "db.read"
+       ]
+      },
+      "priority": 50,
+      "enabled": true
+     },
+     "25": {
+      "agent_id": 1,
+      "name": "files",
+      "rules": [
+       {
+        "argument_rules": [
+         {
+          "tool": "files.*",
+          "arg": "path",
+          "op": "starts_with",
+          "value": [
+           "/sandbox"
+          ]
+         }
+        ]
+       },
+       {
+        "argument_rules": [
+         {
+          "tool": "files.read",
+          "arg": "opts.encoding",
+          "op": "in",
+          "value": [
+           "utf-8",
+           "ascii"
+          ],
+          "effect": "require_approval"
+         }
+        ]
+       }
+      ],
+      "priority": 40,
+      "enabled": true
+     },
+     "26": {
+      "agent_id": 1,
+      "name": "tickets",
+      "rules": {
+       "argument_rules": [
+        {
+         "tool": "tickets.create",
+         "arg": "priority",
+         "op": "max",
+         "value": 3
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "title",
+         "op": "not_matches",
+         "value": "(?i)\\b(urgent|asap)\\b",
+         "effect": "require_approval"
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "tags",
+         "op": "not_in",
+         "value": [
+          "secret"
+         ]
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "queue",
+         "op": "matches",
+         "value": "^[a-z]+$"
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "count",
+         "op": "min",
+         "value": 1
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "kind",
+         "op": "equals",
+         "value": "bug"
+        }
+       ]
+      },
+      "priority": 30,
+      "enabled": true
+     },
+     "27": {
+      "agent_id": 1,
+      "name": "no refunds by api",
+      "rules": {
+       "deny_action_types": [
+        "api_request"
+       ]
+      },
+      "priority": 20,
+      "enabled": true
+     }
+    }
+   },
+   "request": {
+    "agent_id": 1,
+    "action_type": "tool_call",
+    "tool_name": "files.read",
+    "input": {
+     "path": "/sandbox/a.txt",
+     "opts": {
+      "encoding": "utf-8"
+     }
+    },
+    "tool_version": "1.2",
+    "tool_digest": "abababababababababababababababababababababababababababababababab"
+   },
+   "expect": {
+    "decision": "allowed",
+    "reason": "Action permitted",
+    "required_capabilities": []
+   }
+  },
+  {
+   "name": "starts_with not a longer name",
+   "now": 1800000000,
+   "bundle": {
+    "agent_policies": {
+     "21": {
+      "agent_id": 1,
+      "name": "no shell",
+      "rules": {
+       "deny_tools": [
+        "shell.run"
+       ]
+      },
+      "priority": 100,
+      "enabled": true
+     },
+     "22": {
+      "agent_id": null,
+      "name": "mail rules",
+      "rules": {
+       "argument_rules": [
+        {
+         "tool": "mail.send",
+         "arg": "to",
+         "op": "domain_in",
+         "value": [
+          "corp.example"
+         ],
+         "effect": "deny"
+        },
+        {
+         "tool": "mail.send",
+         "arg": "subject",
+         "op": "max_length",
+         "value": 20,
+         "effect": "require_approval"
+        }
+       ]
+      },
+      "priority": 90,
+      "enabled": true
+     },
+     "23": {
+      "agent_id": 1,
+      "name": "off",
+      "rules": {
+       "deny_tools": [
+        "db.read"
+       ]
+      },
+      "priority": 80,
+      "enabled": false
+     },
+     "24": {
+      "agent_id": 3,
+      "name": "read only",
+      "rules": {
+       "allow_only_tools": [
+        "db.read",
+        "unknown.tool"
+       ],
+       "typo_rule": [
+        "db.read"
+       ]
+      },
+      "priority": 50,
+      "enabled": true
+     },
+     "25": {
+      "agent_id": 1,
+      "name": "files",
+      "rules": [
+       {
+        "argument_rules": [
+         {
+          "tool": "files.*",
+          "arg": "path",
+          "op": "starts_with",
+          "value": [
+           "/sandbox"
+          ]
+         }
+        ]
+       },
+       {
+        "argument_rules": [
+         {
+          "tool": "files.read",
+          "arg": "opts.encoding",
+          "op": "in",
+          "value": [
+           "utf-8",
+           "ascii"
+          ],
+          "effect": "require_approval"
+         }
+        ]
+       }
+      ],
+      "priority": 40,
+      "enabled": true
+     },
+     "26": {
+      "agent_id": 1,
+      "name": "tickets",
+      "rules": {
+       "argument_rules": [
+        {
+         "tool": "tickets.create",
+         "arg": "priority",
+         "op": "max",
+         "value": 3
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "title",
+         "op": "not_matches",
+         "value": "(?i)\\b(urgent|asap)\\b",
+         "effect": "require_approval"
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "tags",
+         "op": "not_in",
+         "value": [
+          "secret"
+         ]
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "queue",
+         "op": "matches",
+         "value": "^[a-z]+$"
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "count",
+         "op": "min",
+         "value": 1
+        },
+        {
+         "tool": "tickets.create",
+         "arg": "kind",
+         "op": "equals",
+         "value": "bug"
+        }
+       ]
+      },
+      "priority": 30,
+      "enabled": true
+     },
+     "27": {
+      "agent_id": 1,
+      "name": "no refunds by api",
+      "rules": {
+       "deny_action_types": [
+        "api_request"
+       ]
+      },
+      "priority": 20,
+      "enabled": true
+     }
+    }
+   },
+   "request": {
+    "agent_id": 1,
+    "action_type": "tool_call",
+    "tool_name": "files.read",
+    "input": {
+     "path": "/sandboxed/a.txt",
+     "opts": {
+      "encoding": "utf-8"
+     }
+    },
+    "tool_version": "1.2",
+    "tool_digest": "abababababababababababababababababababababababababababababababab"
+   },
+   "expect": {
+    "decision": "denied",
+    "reason": "Blocked by policy 'files': argument 'path' must satisfy starts_with ['/sandbox']",
     "required_capabilities": []
    }
   },

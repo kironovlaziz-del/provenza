@@ -51,6 +51,16 @@ def test_what_hides_is_decoded_and_located():
     assert found[0]["path"].endswith("(key)")
 
 
+def test_hidden_text_is_found_after_any_number_of_other_findings():
+    # more strings to confirm than the list keeps, then one to refuse: the whole
+    # definition is read, and what refuses it comes first
+    definition = {"params": ["x\u200b"] * (hidden_text.MAX_FINDINGS + 10), "zz": "ok" + TAGS}
+    found = hidden_text.scan(definition)
+    assert len(found) == hidden_text.MAX_FINDINGS
+    assert found[0]["kind"] == "tag_text" and found[0]["hidden"] == SMUGGLED
+    assert hidden_text.level(found) == "refuse" and not hidden_text.servable(definition)
+
+
 async def _tools(client, token, server):
     r = await client.get(f"{SERVERS}/{server['id']}/tools", headers=auth_headers(token))
     assert r.status_code == 200, r.text

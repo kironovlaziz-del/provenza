@@ -76,7 +76,11 @@ they do not, its `effect` applies: `deny` (the default) or
 They fail closed, as on the Agent Policies page (the same rules, the same
 checks): an argument the rule names but the call leaves out breaks the rule;
 in a list *every* element must meet it; a path is normalized before
-`starts_with` (`/sandbox/../etc` is `/etc`); a number written as text counts
+`starts_with` (`/sandbox/../etc` is `/etc`), and a prefix is a whole folder
+(`/sandbox` holds for `/sandbox` and what is under it, not for `/sandbox2`);
+every e-mail address in a value must be in an allowed domain for
+`domain_in`, also several in one text (`a@corp.example, b@other.example`
+breaks it); a number written as text counts
 as a number, anything else that is not a number breaks `max` / `min`; a
 regular expression is at most 300 characters and refused with nested
 quantifiers such as `(a+)+`. A rule with an unknown key or operator is

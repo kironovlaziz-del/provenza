@@ -119,6 +119,40 @@ func normalise(text string) string {
 	return text
 }
 
+// addressEnd is argument_rules._ADDRESS_END: what ends the domain of an
+// e-mail address (the next address, a display name's quote or bracket, a
+// list separator), white space too.
+func addressEnd(r rune) bool {
+	return isPySpace(r) || strings.ContainsRune(",;<>\"'()@", r)
+}
+
+// domainsOf is argument_rules._domains: the domain after every '@' in s,
+// so a second address in the same string is checked too.
+func domainsOf(s string) []string {
+	var out []string
+	rs := []rune(s)
+	for i, r := range rs {
+		if r != '@' {
+			continue
+		}
+		j := i + 1
+		for j < len(rs) && !addressEnd(rs[j]) {
+			j++
+		}
+		out = append(out, strings.ToLower(strings.TrimRight(string(rs[i+1:j]), ".")))
+	}
+	return out
+}
+
+// under is argument_rules._under: path is the prefix folder itself or inside
+// it; a prefix without a trailing "/" is the folder too, never a longer name.
+func under(path, prefix string) bool {
+	if strings.HasSuffix(prefix, "/") {
+		return strings.HasPrefix(path, prefix) || path == strings.TrimRight(prefix, "/")
+	}
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
 // itemNumber is argument_rules._number: a number, or a string Python's float() reads.
 func itemNumber(v any) (number, bool) {
 	if _, isBool := v.(bool); isBool {
@@ -183,29 +217,40 @@ func holdsOne(op string, item, expected any) bool {
 			if !ok {
 				return false
 			}
-			if strings.HasPrefix(p, pre) || p == strings.TrimRight(pre, "/") {
+			if under(p, pre) {
 				return true
 			}
 		}
 		return false
 	case "domain_in":
-		at := strings.LastIndex(s, "@")
-		if at < 0 {
-			return false
-		}
-		domain := strings.TrimFunc(s[at+1:], isPySpace)
-		domain = strings.ToLower(strings.TrimRight(strings.TrimRight(domain, ">"), "."))
+		var allowed []string
 		for _, e := range asList(expected) {
 			d, ok := e.(string)
 			if !ok {
 				return false
 			}
-			d = strings.TrimLeft(strings.TrimLeft(strings.ToLower(strings.TrimFunc(d, isPySpace)), "@"), ".")
-			if domain == d || strings.HasSuffix(domain, "."+d) {
-				return true
+			allowed = append(allowed, strings.TrimLeft(strings.TrimLeft(strings.ToLower(strings.TrimFunc(d, isPySpace)), "@"), "."))
+		}
+		domains := domainsOf(s)
+		if len(domains) == 0 {
+			return false
+		}
+		for _, domain := range domains {
+			if domain == "" {
+				return false
+			}
+			found := false
+			for _, d := range allowed {
+				if domain == d || strings.HasSuffix(domain, "."+d) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
 			}
 		}
-		return false
+		return true
 	case "matches", "not_matches":
 		if runeLen(s) > maxSubject {
 			return false
