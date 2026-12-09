@@ -196,7 +196,7 @@ async def _decision_trace(db: AsyncSession, org_id: int, base_url: str) -> Optio
     return {
         "trace_type": "merkle-log",
         "audit_chain_root": "sha256:" + cp.root_hash,
-        "audit_chain_uri": f"{server}/api/v1/audit/checkpoints",
+        "audit_chain_uri": f"{server}{settings.API_V1_STR}/audit-logs/checkpoints",  # app/api/audit.py
         "signing_key_id": cp.key_fingerprint,
         "audit_key_sealed": False,
         "first_entry_at": _ts(first),
@@ -248,6 +248,12 @@ def _content_hash(c: Dict[str, Any], key_fingerprint: str) -> str:
     _, _, _, canonicalize, _ = _sdk()
     stable = {**c, "artifacts": {k: v for k, v in c["artifacts"].items() if k != "decision_trace"},
               "key": key_fingerprint}
+    # The audit log's root moves with every checkpoint and is not a reason to
+    # issue again; where the log is published is, so a manifest that names
+    # another address is replaced.
+    trace = c["artifacts"].get("decision_trace")
+    if trace is not None:
+        stable["audit_chain_uri"] = trace["audit_chain_uri"]
     return hashlib.sha256(canonicalize(stable)).hexdigest()
 
 
