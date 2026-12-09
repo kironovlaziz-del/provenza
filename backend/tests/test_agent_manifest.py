@@ -10,6 +10,8 @@ governs, and is issued again only when that changes.
 """
 
 import base64
+import copy
+from urllib.parse import urlparse
 
 import pytest
 from agent_manifest import (OverallResult, RevocationStore, VerificationContext, decode_cose_manifest,
@@ -19,7 +21,9 @@ from agent_manifest.models import ToolEntry
 from sqlalchemy import select
 
 from app.models.agent import Agent
+from app.models.agent_manifest import AgentManifestRecord
 from app.models.audit_log import AIAuditLog
+from app.services import agent_manifest
 from tests.conftest import auth_headers
 from tests.test_mcp_gateway import READ_TOOL, _agent, _approve, _ready, _server, _sync, fake  # noqa: F401
 
@@ -61,6 +65,11 @@ async def test_a_manifest_verifies_with_the_sdk(client, admin_token, fake):  # n
     dt = m["artifacts"]["decision_trace"]
     assert dt["trace_type"] == "merkle-log" and dt["audit_key_sealed"] is False
     assert dt["audit_chain_root"].startswith("sha256:")
+    # it names an address that exists: the organization's signed checkpoints
+    uri = urlparse(dt["audit_chain_uri"])
+    assert uri.path == "/api/v1/audit-logs/checkpoints"
+    r = await client.get(uri.path, headers=auth_headers(admin_token))
+    assert r.status_code == 200 and r.json(), r.text
 
     # the SDK's verification engine: authentic, deliberately incomplete
     result = verify_manifest(envelope, VerificationContext(trusted_keys=body["trusted_keys"]), RevocationStore())
@@ -144,3 +153,28 @@ async def test_plain_users_cannot_issue(client, db_session, org_and_users, admin
     user = await _token_for(client, db_session, org_and_users, UserRole.user)
     r = await client.get(f"{AGENTS}/{agent['id']}/manifest", headers=auth_headers(user))
     assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_a_manifest_naming_another_audit_address_is_issued_again(client, admin_token, db_session, fake):  # noqa: F811
+    # A manifest signed while Provenza named a checkpoint address that does not
+    # exist is replaced on the next request, not kept until it expires.
+    _, agent = await _ready(client, admin_token, fake)
+    first = await _manifest(client, admin_token, agent["id"])
+    assert "decision_trace" in first["manifest"]["artifacts"]
+
+    row = await db_session.get(Agent, agent["id"])
+    c = await agent_manifest.content(db_session, row, "http://test/")
+    old = copy.deepcopy(c)
+    old["artifacts"]["decision_trace"]["audit_chain_uri"] = "http://test/api/v1/audit/checkpoints"
+    rec = (await db_session.execute(select(AgentManifestRecord).where(
+        AgentManifestRecord.manifest_id == first["manifest_id"]))).scalar_one()
+    rec.content_hash = agent_manifest._content_hash(old, rec.key_fingerprint)
+    await db_session.commit()
+
+    second = await _manifest(client, admin_token, agent["id"])
+    assert second["previous_manifest_id"] == first["manifest_id"]  # a new one, chained to the first
+    assert second["manifest"]["artifacts"]["decision_trace"]["audit_chain_uri"].endswith(
+        "/api/v1/audit-logs/checkpoints")
+    # and once issued, it stays
+    assert (await _manifest(client, admin_token, agent["id"]))["manifest_id"] == second["manifest_id"]
