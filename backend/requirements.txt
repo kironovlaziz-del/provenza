@@ -53,6 +53,8 @@ pytest-cov==7.1.0
 httpx==0.29.0
 # the published JSON Schemas of the verifier's files, checked against the samples (tests/test_file_schemas.py)
 jsonschema==4.26.0
+# property-based tests: tests/test_props_*.py
+hypothesis==6.170.35
 
 
 

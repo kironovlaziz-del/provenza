@@ -128,7 +128,14 @@ def to_yaml(doc: Dict[str, Any]) -> str:
             if k in SECTIONS:  # keys in the order the schema lists them
                 v = {key: v[key] for (sec, key) in FIELDS if sec == k and key in v}
             ordered[k] = v
-    return yaml.safe_dump(ordered, sort_keys=False, allow_unicode=True, default_flow_style=False) if ordered else ""
+    if not ordered:
+        return ""
+    text = yaml.safe_dump(ordered, sort_keys=False, allow_unicode=True, default_flow_style=False)
+    if yaml.safe_load(text) != ordered:
+        # a line separator in a text (U+0085, U+2028...) written as is reads back as
+        # a space: escape everything outside ASCII then, so the text reads back exactly
+        text = yaml.safe_dump(ordered, sort_keys=False, allow_unicode=False, default_flow_style=False)
+    return text
 
 
 # ------------------------------------------------------------------- validation
