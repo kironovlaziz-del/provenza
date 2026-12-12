@@ -25,17 +25,26 @@ RestartSec=5s
 #
 # CAP_SYS_PTRACE: only to look into the governed processes' /proc/<pid>/cwd
 # and /proc/<pid>/root (an agent's working directory, a container's own
-# files), which the kernel shows another user's process only with it. The
-# sensor attaches to no process.
-AmbientCapabilities=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE
-CapabilityBoundingSet=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE
+# files), and into /proc/1/root - the host's files as the agents see them,
+# not this service's own view (its /tmp is private) - which the kernel shows
+# another user's process only with it. The sensor attaches to no process.
+#
+# CAP_DAC_READ_SEARCH: to look up the places it protects and the directories
+# an agent may change wherever they are - a person's ~/.ssh in a home only
+# its owner may enter, an allowed directory under a closed one. It turns a
+# path into the inode the kernel holds; the sensor reads no file there. A
+# path it still cannot look up is reported on the Runtime page, not skipped.
+AmbientCapabilities=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_BPF CAP_CHOWN CAP_SYS_ADMIN CAP_NET_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
 LimitMEMLOCK=infinity
 LimitNOFILE=1048576
 
 # Hardening (cgroup tree is exempted above on purpose).
 NoNewPrivileges=true
 ProtectSystem=strict
-ProtectHome=true
+# read-only, not true: the sensor protects what is in the homes (~/.ssh,
+# ~/.aws, people's own units), so it must see them - it never writes there.
+ProtectHome=read-only
 PrivateTmp=true
 ProtectKernelModules=true
 ProtectControlGroups=false

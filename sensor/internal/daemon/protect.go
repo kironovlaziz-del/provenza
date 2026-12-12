@@ -31,6 +31,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -104,7 +105,8 @@ var homeProtect = []protectRule{
 // a file of the caller's own.
 var anywhereProtect = []protectRule{{".env", bpfobj.PRead | bpfobj.PWorkdir}}
 
-// protectHost: where the host's files are ("" = /; tests use a directory).
+// protectHost: where the host's files are (hostRoot: PID 1's root; "" = /;
+// tests use a directory).
 type protectHost struct {
 	root string
 }
@@ -180,26 +182,36 @@ func fnv1a(s string) uint64 {
 }
 
 // resolve: the kernel's keys for the rules. A place that does not exist is
-// protected by its name in its directory (when that exists).
-func (h protectHost) resolve(rules []protectRule) (map[bpfobj.InodeKey]uint32, map[bpfobj.NameKey]uint32) {
+// protected by its name in its directory (when that exists). A place that
+// could not be looked up for another reason is in missed: it is not
+// protected, and the sensor says so (hostpath.go).
+func (h protectHost) resolve(rules []protectRule) (map[bpfobj.InodeKey]uint32, map[bpfobj.NameKey]uint32, missedPaths) {
 	inodes := map[bpfobj.InodeKey]uint32{}
 	names := map[bpfobj.NameKey]uint32{}
+	missed := missedPaths{}
+	root := openRoot(h.root)
+	defer root.close()
 	for _, r := range rules {
-		p := h.abs(r.path)
-		if k, _, err := statKey(p); err == nil {
+		k, err := root.stat(r.path)
+		if err == nil {
 			inodes[k] |= r.flags
+		} else if !notThere(err) {
+			missed.add(r.path, err)
 		}
 		if r.flags&^bpfobj.PConnect == 0 {
 			continue // a socket is matched by its inode only
 		}
-		if dir, _, err := statKey(filepath.Dir(p)); err == nil {
-			names[bpfobj.NameKey{Dev: dir.Dev, Dir: dir.Ino, Name: fnv1a(filepath.Base(p))}] |= r.flags
+		dir, derr := root.stat(filepath.Dir(r.path))
+		if derr == nil {
+			names[bpfobj.NameKey{Dev: dir.Dev, Dir: dir.Ino, Name: fnv1a(filepath.Base(r.path))}] |= r.flags
+		} else if !notThere(derr) {
+			missed.add(r.path, derr)
 		}
 	}
 	for _, r := range anywhereProtect {
 		names[bpfobj.NameKey{Name: fnv1a(r.path)}] |= r.flags
 	}
-	return inodes, names
+	return inodes, names, missed
 }
 
 // workdirs: the working directories of the governed workloads' processes
@@ -274,9 +286,28 @@ func (d *Daemon) refreshProtections() {
 	if d.kernel == nil || len(d.kernel.Protect) == 0 {
 		return // no hook to read them
 	}
-	inodes, names := protectHost{}.resolve(protectHost{}.rules())
+	dir, hostNote := hostRoot()
+	host := protectHost{root: dir}
+	inodes, names, missed := host.resolve(host.rules())
 	if err := d.kernel.SetProtections(inodes, names); err != nil {
 		slog.Error("protected places", "err", err)
+	}
+	var notes []string
+	if hostNote != "" {
+		notes = append(notes, hostNote)
+	}
+	if len(missed) > 0 {
+		notes = append(notes, fmt.Sprintf("%d protected place(s) could not be looked up, so they are not protected: %s",
+			len(missed), missed.list()))
+	}
+	d.mu.Lock()
+	changed := strings.Join(notes, "\n") != strings.Join(d.protectNotes, "\n")
+	d.protectNotes = notes
+	d.mu.Unlock()
+	if changed {
+		for _, n := range notes {
+			slog.Warn("protected places", "note", n)
+		}
 	}
 	if err := d.kernel.SetWorkdirs(workdirs(d.governedProcs())); err != nil {
 		slog.Warn("working directories", "err", err)

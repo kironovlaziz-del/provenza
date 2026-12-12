@@ -76,7 +76,7 @@ func TestProtectedPlacesBecomeInodesAndNames(t *testing.T) {
 	}
 	defer l.Close()
 	h := protectHost{root: root}
-	inodes, names := h.resolve([]protectRule{
+	inodes, names, missed := h.resolve([]protectRule{
 		{"/etc/cron.d", pw},
 		{"/etc/shadow", prw},
 		{"/etc/ld.so.preload", pw}, // not there: its name in /etc
@@ -101,6 +101,9 @@ func TestProtectedPlacesBecomeInodesAndNames(t *testing.T) {
 	}
 	if len(inodes) != 4 {
 		t.Fatalf("%d inodes, want 4", len(inodes))
+	}
+	if len(missed) != 0 {
+		t.Fatalf("a place that is not there is protected by its name, not reported: %v", missed)
 	}
 	if names[name("etc", "shadow")] != prw || names[name("etc", "ld.so.preload")] != pw ||
 		names[name("etc", "cron.d")] != pw || names[name("home/alice", ".ssh")] != prw {

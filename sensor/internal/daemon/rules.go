@@ -26,9 +26,11 @@ package daemon
 
 import (
 	"bufio"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,14 +67,16 @@ func rulesValue(mode string) uint8 {
 }
 
 // ruleRoots: where to look a workload's paths up - the host, and one
-// process of each mount namespace it runs in.
-func ruleRoots(pids []int) []string {
-	roots := []string{"/"}
+// process of each other mount namespace it runs in.
+func ruleRoots(host string, pids []int) []string {
+	roots := []string{host}
 	seen := map[bpfobj.InodeKey]bool{}
-	for _, own := range []string{"/proc/self/ns/mnt", "/proc/1/ns/mnt"} {
-		if k, _, err := statKey(own); err == nil {
-			seen[k] = true // the sensor's, the host's: the same files as "/"
-		}
+	own := "/proc/self/ns/mnt" // host is the sensor's own view
+	if host != "/" {
+		own = "/proc/1/ns/mnt"
+	}
+	if k, _, err := statKey(own); err == nil {
+		seen[k] = true // the same files as host
 	}
 	for _, pid := range pids {
 		base := "/proc/" + strconv.Itoa(pid)
@@ -86,46 +90,80 @@ func ruleRoots(pids []int) []string {
 	return roots
 }
 
-// fileRules: what the kernel holds for the workloads' own rules.
-func fileRules(p *config.Policy, procs map[uint32][]int) kern.FileRules {
+// fileRules: what the kernel holds for the workloads' own rules, and the
+// allowed paths found in none of the workload's roots (by workload): they
+// allow nothing, and the sensor says so.
+func fileRules(p *config.Policy, procs map[uint32][]int) (kern.FileRules, map[uint32]missedPaths) {
 	r := kern.FileRules{
 		Cfg:   map[uint32]bpfobj.FileCfg{},
 		Write: map[bpfobj.WorkdirKey]uint8{},
 		Exec:  map[bpfobj.WorkdirKey]uint8{},
 		Names: map[bpfobj.ExecNameKey]uint8{},
 	}
+	missed := map[uint32]missedPaths{}
 	if p == nil {
-		return r
+		return r, missed
 	}
+	host, _ := hostRoot()
 	for _, w := range p.Workloads {
 		cfg := bpfobj.FileCfg{Files: rulesValue(w.FilesMode), Exec: rulesValue(w.ExecMode)}
 		if w.ID >= config.ReservedWorkloads || (cfg.Files == bpfobj.RulesOff && cfg.Exec == bpfobj.RulesOff) {
 			continue
 		}
 		r.Cfg[w.ID] = cfg
-		roots := ruleRoots(procs[w.ID])
-		for _, root := range roots {
-			if cfg.Files != bpfobj.RulesOff {
-				for _, dir := range w.WriteAllow {
-					if k, _, err := statKey(filepath.Join(root, dir)); err == nil {
+		var roots []*lookupRoot
+		for _, dir := range ruleRoots(host, procs[w.ID]) {
+			roots = append(roots, openRoot(dir))
+		}
+		m := missedPaths{}
+		if cfg.Files != bpfobj.RulesOff {
+			for _, dir := range w.WriteAllow {
+				var first error
+				found := false
+				for _, root := range roots {
+					k, err := root.stat(dir)
+					if err == nil {
 						r.Write[bpfobj.WorkdirKey{Wid: w.ID, Dev: k.Dev, Ino: k.Ino}] = 1
+						found = true
+					} else if first == nil {
+						first = err
 					}
 				}
-			}
-			if cfg.Exec != bpfobj.RulesOff {
-				for _, prog := range w.ExecAllow {
-					p := filepath.Join(root, prog)
-					if k, _, err := statKey(p); err == nil {
-						r.Exec[bpfobj.WorkdirKey{Wid: w.ID, Dev: k.Dev, Ino: k.Ino}] = 1
-					}
-					if d, _, err := statKey(filepath.Dir(p)); err == nil {
-						r.Names[bpfobj.ExecNameKey{Wid: w.ID, Dev: d.Dev, Dir: d.Ino, Name: fnv1a(filepath.Base(p))}] = 1
-					}
+				if !found {
+					m.add(dir, first)
 				}
 			}
 		}
+		if cfg.Exec != bpfobj.RulesOff {
+			for _, prog := range w.ExecAllow {
+				var first error
+				found := false
+				for _, root := range roots {
+					if k, err := root.stat(prog); err == nil {
+						r.Exec[bpfobj.WorkdirKey{Wid: w.ID, Dev: k.Dev, Ino: k.Ino}] = 1
+					}
+					// a program not there yet is kept by its name in its directory
+					d, err := root.stat(filepath.Dir(prog))
+					if err == nil {
+						r.Names[bpfobj.ExecNameKey{Wid: w.ID, Dev: d.Dev, Dir: d.Ino, Name: fnv1a(filepath.Base(prog))}] = 1
+						found = true
+					} else if first == nil {
+						first = err
+					}
+				}
+				if !found {
+					m.add(prog, first)
+				}
+			}
+		}
+		for _, root := range roots {
+			root.close()
+		}
+		if len(m) > 0 {
+			missed[w.ID] = m
+		}
 	}
-	return r
+	return r, missed
 }
 
 func (d *Daemon) refreshFileRules() {
@@ -135,9 +173,36 @@ func (d *Daemon) refreshFileRules() {
 	d.mu.Lock()
 	p := d.policy
 	d.mu.Unlock()
-	if err := d.kernel.SetFileRules(fileRules(p, d.governedProcs())); err != nil {
+	rules, missed := fileRules(p, d.governedProcs())
+	if err := d.kernel.SetFileRules(rules); err != nil {
 		slog.Error("file and program rules", "err", err)
 	}
+	notes := fileRuleNotes(missed)
+	d.mu.Lock()
+	changed := strings.Join(notes, "\n") != strings.Join(d.fileRuleNotes, "\n")
+	d.fileRuleNotes = notes
+	d.mu.Unlock()
+	if changed {
+		for _, n := range notes {
+			slog.Warn("file and program rules", "note", n)
+		}
+	}
+}
+
+// fileRuleNotes: one warning per workload with allowed paths not applied.
+func fileRuleNotes(missed map[uint32]missedPaths) []string {
+	ids := make([]int, 0, len(missed))
+	for id := range missed {
+		ids = append(ids, int(id))
+	}
+	sort.Ints(ids)
+	var out []string
+	for _, id := range ids {
+		m := missed[uint32(id)]
+		out = append(out, fmt.Sprintf("workload %d: %d allowed path(s) could not be looked up, so they allow nothing "+
+			"(under enforce the agent is refused there): %s", id, len(m), m.list()))
+	}
+	return out
 }
 
 // ---------------------------------------------------------------- paths

@@ -25,6 +25,10 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 - CI lints the dashboard with ESLint (Next.js' rule sets, `npm run lint`; no warnings allowed) and fails when the backend's test coverage drops below 85%. The few `any` types the dashboard had are typed now.
 - An agent that is not active is no longer issued a new Agent Manifest: it gets its latest one, revoked, or `409 agent_manifest.agent_not_active` if it never had one. On the upgrade, a check that runs every minute revokes the manifests of agents already stopped, quarantined, suspended or retired, and of those already replaced by a newer one.
 
+### Fixed
+
+- **The egress sensor looks paths up as the host sees them** ([docs](docs/egress-lockdown.md#what-a-governed-process-may-not-touch)): the protected places and an agent's allowed directories are looked up from the host's root rather than the sensor service's own view, and the service may search every directory for them (`CAP_DAC_READ_SEARCH`; `ProtectHome=read-only` instead of `true`). A path it still cannot look up is no longer left out silently: the sensor logs it and the Runtime page lists it among the sensor's warnings. `upgrade.sh` installs the new service file on a host that runs the sensor.
+
 ### Security
 
 - **Argument rules hold for every address and folder** ([docs](docs/policies.md)): `domain_in` checks every e-mail address in a value, also several in one text, and `starts_with` treats a prefix as a whole folder, so `/sandbox` no longer allows `/sandbox2`. The server and the egress proxy decide the same, held by new cases in `sdk/testdata/policy-vectors.json`.
