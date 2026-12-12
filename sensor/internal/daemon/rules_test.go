@@ -131,7 +131,7 @@ func TestTheRulesBecomeInodes(t *testing.T) {
 		{ID: 9, FilesMode: config.RulesOff}, // off
 		{ID: config.ReservedWorkloads + 1, FilesMode: config.RulesEnforce}, // the sensor's own
 	}}
-	r := fileRules(p, map[uint32][]int{7: {os.Getpid()}})
+	r, missed := fileRules(p, map[uint32][]int{7: {os.Getpid()}})
 	if len(r.Cfg) != 1 || r.Cfg[7] != (bpfobj.FileCfg{Files: bpfobj.RulesEnforce, Exec: bpfobj.RulesObserve}) {
 		t.Fatalf("cfg %v", r.Cfg)
 	}
@@ -147,8 +147,12 @@ func TestTheRulesBecomeInodes(t *testing.T) {
 	if r.Names[bpfobj.ExecNameKey{Wid: 7, Dev: bk.Dev, Dir: bk.Ino, Name: fnv1a("tool")}] != 1 {
 		t.Fatalf("names %v: a program is also kept by its name, so an update keeps its place", r.Names)
 	}
-	if roots := ruleRoots([]int{os.Getpid()}); len(roots) != 1 || roots[0] != "/" {
-		t.Fatalf("a process in the sensor's mount namespace adds no root: %v", roots)
+	if len(missed) != 1 || missed[7][filepath.Join(dir, "missing")] != "not found" {
+		t.Fatalf("an allowed directory that is not there allows nothing, and is reported: %v", missed)
+	}
+	host, _ := hostRoot()
+	if roots := ruleRoots(host, []int{os.Getpid()}); len(roots) != 1 || roots[0] != host {
+		t.Fatalf("a process in the host's mount namespace adds no root: %v", roots)
 	}
 }
 

@@ -96,6 +96,10 @@ type Daemon struct {
 	// enforced: it held to the signed release) and what that left out
 	serverPolicy *config.Policy
 	signedNotes  []string
+	// under mu: protected places and allowed paths that could not be looked
+	// up (protect.go, rules.go, hostpath.go)
+	protectNotes  []string
+	fileRuleNotes []string
 
 	// Egress proxy run cgroups by cgroup id, under mu (proxyrun.go).
 	proxies   map[uint64]*proxyRun

@@ -205,8 +205,11 @@ a minute, with a count.
 - Only real files count: not `/proc`, `/sys`, cgroupfs or bpffs, and not
   a device, a pipe or a socket opened for writing (`/dev/null`, a terminal).
 - Paths are as the agent sees them - a container's own (`/app`) for an
-  agent in a container: the sensor looks them up from inside each mount
-  namespace the agent's processes run in, every five seconds.
+  agent in a container: the sensor looks them up from the host's root and
+  from inside each other mount namespace the agent's processes run in,
+  every five seconds. An allowed path found in none of them allows nothing
+  (under enforce the agent is refused there), and the Runtime page says so
+  among the sensor's warnings - a typo, or a directory not made yet.
 - A program is allowed by its file and by its name in its directory, so an
   update of `/usr/bin/git` keeps its place. A script needs its interpreter
   allowed too (`/usr/bin/bash`), and a dynamically linked program the
@@ -322,7 +325,12 @@ everything under it; a file is covered by its name in its directory too, so
 replacing it or making one that is not there yet is refused as well. The
 sensor names them to the kernel by inode, so no symlink, hard link or bind
 mount leads around them, and it reads the list of homes from `/etc/passwd`
-(root and people, uid 1000 and up) every 30 seconds. The agent's working
+(root and people, uid 1000 and up) every 30 seconds. It looks every path up
+as the host sees it (PID 1's root), not in its own service's view, and may
+search every directory to find it (`CAP_DAC_READ_SEARCH`: it turns a path
+into an inode and reads no file there). A place it still cannot look up for
+another reason than not being there is not skipped silently: the sensor logs
+it, and the Runtime page shows it among the sensor's warnings. The agent's working
 directory is where its processes run (each process's current directory, a
 container's as the container sees it; `/` names none).
 
