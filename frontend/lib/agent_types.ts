@@ -76,6 +76,10 @@ export interface DelegationChainT {
   org_id: number;
   root_agent_id: number;
   root_task?: string | null;
+  /** SHA-256 of the chain's first hop - its identity (backend app/pvp/chain_bind.py) */
+  root_sha256?: string | null;
+  /** when the root agent signed which chain its first hop started (chain.bind); null: not bound */
+  bound_at?: string | null;
   status: string; // active, completed, violated, terminated
   total_hops: number;
   max_depth_reached: number;

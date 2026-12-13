@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `Delegate`: a delegation that starts a chain is then bound to it - the
+  agent signs which chain its first hop started (`chain.bind`), after
+  checking the server named the hash of exactly what it signed; `bound` in
+  the answer. An answer naming another first hop is an error.
+
 ## v0.2.0 (2026-12-06)
 
 - `Config.TraceContext`: the W3C `traceparent` of the caller's span, sent

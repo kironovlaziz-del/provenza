@@ -28,6 +28,8 @@ import (
 // fake is an in-memory Provenza that verifies signatures for real.
 type fake struct {
 	mu             sync.Mutex
+	chainRoot      string           // set: the chain root a lying server names for a new chain
+	binds          []map[string]any // chain.bind statements received
 	verdicts       map[string]string
 	checks         map[string]map[string]any
 	order          []string
@@ -242,7 +244,27 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 			payload["delegated_tools"] = uniq
 		}
 		sig, _ := body["signature"].(string)
-		reply(w, 200, map[string]any{"chain_id": 5, "verified": verifySignatures(payload, sig, "", f.publicKey, "")})
+		out := map[string]any{"chain_id": 5, "verified": verifySignatures(payload, sig, "", f.publicKey, "")}
+		if body["chain_id"] == nil {
+			// a new chain: its identity is the first hop's hash (a lying server names another)
+			msg, _ := Canonical(payload)
+			sum := sha256.Sum256([]byte(msg))
+			out["chain_root"] = hex.EncodeToString(sum[:])
+			if f.chainRoot != "" {
+				out["chain_root"] = f.chainRoot
+			}
+		}
+		reply(w, 200, out)
+	case strings.HasPrefix(path, "/agents/42/delegation-chains/") && strings.HasSuffix(path, "/bind"):
+		statement := map[string]any{"type": "chain.bind", "agent_id": 42, "chain_id": 5,
+			"chain_root": body["chain_root"], "nonce": body["nonce"], "issued_at": body["issued_at"]}
+		sig, _ := body["signature"].(string)
+		if !verifySignatures(statement, sig, "", f.publicKey, "") {
+			reply(w, 401, map[string]any{"detail": "chain.invalid_signature"})
+			return
+		}
+		f.binds = append(f.binds, statement)
+		reply(w, 200, map[string]any{"chain_id": 5, "chain_root": body["chain_root"], "bound_at": "2026-12-13T00:00:00Z"})
 	default:
 		reply(w, 404, map[string]any{"detail": "not found"})
 	}
@@ -473,6 +495,21 @@ func TestChainsDelegationAndBackgroundRecords(t *testing.T) {
 	res, err := a.Delegate(context.Background(), 7, "summarize", []string{"read"}, []string{"db.read", "db.read"}, 10*time.Minute)
 	if err != nil || res["verified"] != true {
 		t.Fatal(res, err)
+	}
+	// it started a chain: bound to its first hop by this agent's signature
+	if res["bound"] != true || len(f.binds) != 1 || f.binds[0]["chain_root"] != res["chain_root"] {
+		t.Fatal("bind", res, f.binds)
+	}
+	// a hop in a chain that exists binds nothing
+	if _, err := a.Delegate(WithChain(context.Background(), 5), 8, "summarize", []string{"read"}, nil, 0); err != nil ||
+		len(f.binds) != 1 {
+		t.Fatal("hop in a chain", err, f.binds)
+	}
+	// a server naming another first hop is refused
+	f.chainRoot = strings.Repeat("ab", 32)
+	if _, err := a.Delegate(context.Background(), 7, "summarize", []string{"read"}, nil, 0); err == nil ||
+		!strings.Contains(err.Error(), "another first hop") || len(f.binds) != 1 {
+		t.Fatal("another first hop", err)
 	}
 }
 

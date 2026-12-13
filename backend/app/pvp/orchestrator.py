@@ -47,8 +47,8 @@ from app.core.reason_codes import Refusal, code_of
 from app.models.agent import Agent
 from app.models.agent_action import ActionCheck, AgentAction
 from app.models.delegation import ActionNonce, DelegationChain, DelegationHop, DelegationNonce
-from app.pvp.model import (DigestSource, PVPAction, PVPActionRecord, PVPActionRequest, PVPCheck, PVPDelegation,
-                           signature_of)
+from app.pvp.model import (DigestSource, PVPAction, PVPActionRecord, PVPActionRequest, PVPChainBind, PVPCheck,
+                           PVPDelegation, signature_of)
 from app.pvp import approvals, permits, signed_policy
 from app.services.agent_audit import AgentAudit
 from app.services.agent_policy_engine import ALLOWED, DENIED, PENDING_APPROVAL, Decision
@@ -488,7 +488,18 @@ class PVPOrchestrator:
             signer_pq_public_key=from_agent.pq_public_key if d.signature else None,
             delegated_tools=list(d.delegated_tools) if d.delegated_tools is not None else None,
             verified=verified,
+            payload=signed_payload,
         )
+        if d.chain_id is None:
+            # a chain starts: its identity - the first hop's hash - goes into the
+            # audit log at once, so it cannot be changed afterwards unnoticed
+            from app.services.audit_service import AuditService
+
+            await AuditService(self.db).log(org_id, None, "delegation_chain", chain.id, "started",
+                                            {"root_sha256": chain.root_sha256, "root_agent_id": chain.root_agent_id,
+                                             "first_hop_id": hop.id, "signed": bool(d.signature)})
+            await self.db.refresh(chain)
+            await self.db.refresh(hop)
         from app.services.agent_rights import hop_rights
 
         to_agent = await registry.get_agent(d.to_agent_id, org_id)
@@ -498,6 +509,12 @@ class PVPOrchestrator:
         effective = hop_rights(to_agent, hop)
         return Delegated(chain=chain, hop=hop, verified=verified, max_depth_remaining=remaining,
                          effective_capabilities=effective.capabilities, effective_tools=effective.tools)
+
+    async def bind_chain(self, org_id: int, b: PVPChainBind) -> DelegationChain:
+        """The root agent's chain.bind statement (app/pvp/chain_bind.py)."""
+        from app.pvp import chain_bind
+
+        return await chain_bind.bind(self.db, org_id, b)
 
     # ---------------------------------------------------- PVP views of rows
 

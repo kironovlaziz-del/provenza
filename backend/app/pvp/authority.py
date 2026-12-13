@@ -12,6 +12,8 @@ authority behind it, every link signed (docs/proof-of-authority.md):
                                          (its bundle lists the agent's rights,
                                           its manifest the agent's key)
     the delegating agents' keys ─sign─► each hop of the delegation chain
+    the root agent's key ────sign─────► which chain its first hop started
+                                         (chain.bind, app/pvp/chain_bind.py)
     the agent's key ─────────sign─────► the request for this very call
     a person's passkey ──────certify──► the approval, when one let it run
     the audit key ───────────sign─────► the checkpoint the action is sealed under
@@ -82,7 +84,16 @@ async def delegation(db: AsyncSession, org_id: int, chain_id: int) -> Optional[D
         .order_by(DelegationHop.id).limit(MAX_HOPS + 1))).scalars())
     if len(hops) > MAX_HOPS:
         raise api_error(status.HTTP_409_CONFLICT, "pvp.chain_too_long", max=MAX_HOPS)
-    return {"chain_id": chain.id, "root_agent_id": chain.root_agent_id, "hops": [hop_out(h) for h in hops]}
+    from app.pvp import chain_bind
+
+    out = {"chain_id": chain.id, "root_agent_id": chain.root_agent_id, "hops": [hop_out(h) for h in hops]}
+    # the chain bound to its first hop by the root agent's own signature, when it was
+    if chain.root_sha256:
+        out["root_sha256"] = chain.root_sha256
+    bound = chain_bind.proof(chain)
+    if bound is not None:
+        out["bind"] = bound
+    return out
 
 
 async def build(db: AsyncSession, org_id: int, action_id: int) -> Dict[str, Any]:

@@ -1,0 +1,81 @@
+{
+  "$id": "urn:provenza:pvp:1:chain.bind.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The root agent's statement that fixes a chain's identity: chain_id is\nthe chain its hop with SHA-256 chain_root started. That first hop is\nsigned before the chain has an id; this statement, signed right after\nwith the same key, binds the two - so whatever is signed later under the\nchain id leads back to that very hop (app/pvp/chain_bind.py).",
+  "properties": {
+    "agent_id": {
+      "maximum": 2147483647,
+      "minimum": 1,
+      "title": "Agent Id",
+      "type": "integer"
+    },
+    "chain_id": {
+      "maximum": 2147483647,
+      "minimum": 1,
+      "title": "Chain Id",
+      "type": "integer"
+    },
+    "chain_root": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Chain Root",
+      "type": "string"
+    },
+    "issued_at": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Issued At",
+      "type": "integer"
+    },
+    "nonce": {
+      "maxLength": 128,
+      "minLength": 16,
+      "title": "Nonce",
+      "type": "string"
+    },
+    "pq_signature": {
+      "anyOf": [
+        {
+          "maxLength": 6000,
+          "minLength": 4,
+          "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pq Signature"
+    },
+    "pvp": {
+      "const": "pvp/1",
+      "default": "pvp/1",
+      "title": "Pvp",
+      "type": "string"
+    },
+    "signature": {
+      "maxLength": 6000,
+      "minLength": 4,
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "title": "Signature",
+      "type": "string"
+    },
+    "type": {
+      "const": "chain.bind",
+      "default": "chain.bind",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "agent_id",
+    "chain_id",
+    "chain_root",
+    "nonce",
+    "issued_at",
+    "signature"
+  ],
+  "title": "PVPChainBind",
+  "type": "object"
+}

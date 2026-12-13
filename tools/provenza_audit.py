@@ -68,7 +68,8 @@ not share code with one, so what it says does not depend on trusting either.
         agent's rights and key in that release; the tool definition the
         call was checked with against the one that release pins; each
         delegation hop signed
-        by the delegating agent's key; the agent's own signature on the
+        by the delegating agent's key, and which chain its first hop
+        started signed by the root agent (chain.bind); the agent's own signature on the
         call; the approver's passkey listed in the signed manifest; and the
         task a person gave, when the call names one - signed with their
         passkey-certified session key, for this agent, tool and time. A link
@@ -953,6 +954,54 @@ def check_hop(h, manifest=None):
     return fp
 
 
+CHAIN_BIND_FIELDS = ("type", "agent_id", "chain_id", "chain_root", "nonce", "issued_at")
+
+
+def check_chain_bind(deleg):
+    """The chain bound to its first hop (docs/agent-signing.md): the root
+    agent's chain.bind statement names this chain and the SHA-256 of the
+    chain's first hop, and is signed by the key that signed that hop.
+    Returns (first hop, its SHA-256, bound by the root agent's signature);
+    raises Fail when the statement or the chain's recorded first hop does not
+    hold. (None, None, False) when the file carries no signed first hop."""
+    first = [h for h in deleg.get("hops") or []
+             if h.get("signed_payload") and h["signed_payload"].get("chain_id") is None]
+    if len(first) > 1:
+        raise Fail(f"delegation chain {deleg.get('chain_id')}: more than one hop signed as its first "
+                   f"({', '.join(str(h['hop_id']) for h in first)})")
+    if not first:
+        if deleg.get("bind"):
+            raise Fail(f"delegation chain {deleg.get('chain_id')}: a chain.bind statement, but no signed first hop")
+        return None, None, False
+    hop = first[0]
+    root = _sha(hop["signed_payload"])
+    if deleg.get("root_sha256") not in (None, root):
+        raise Fail(f"delegation chain {deleg.get('chain_id')}: the first hop the server recorded "
+                   f"({str(deleg.get('root_sha256'))[:16]}) is not hop {hop['hop_id']} ({root[:16]})")
+    if hop.get("from_agent_id") != deleg.get("root_agent_id"):
+        raise Fail(f"delegation chain {deleg.get('chain_id')}: its first hop {hop['hop_id']} is not from the "
+                   f"chain's root agent {deleg.get('root_agent_id')}")
+    bind = deleg.get("bind")
+    if not bind:
+        return hop, root, False
+    st, sb = bind.get("statement") or {}, bind.get("signed_by") or {}
+    if set(st) != set(CHAIN_BIND_FIELDS) or st.get("type") != "chain.bind":
+        raise Fail(f"delegation chain {deleg.get('chain_id')}: the chain.bind statement has other fields")
+    if st.get("chain_id") != deleg.get("chain_id") or st.get("agent_id") != deleg.get("root_agent_id"):
+        raise Fail(f"delegation chain {deleg.get('chain_id')}: the chain.bind statement names chain "
+                   f"{st.get('chain_id')} of agent {st.get('agent_id')}")
+    if st.get("chain_root") != root:
+        raise Fail(f"delegation chain {deleg.get('chain_id')}: the root agent bound the chain to another first "
+                   f"hop ({str(st.get('chain_root'))[:16]}), not hop {hop['hop_id']} ({root[:16]})")
+    hsb = hop.get("signed_by") or {}
+    if (sb.get("public_key"), sb.get("pq_public_key")) != (hsb.get("public_key"), hsb.get("pq_public_key")):
+        raise Fail(f"delegation chain {deleg.get('chain_id')}: the chain.bind statement is not signed by the key "
+                   f"that signed hop {hop['hop_id']}")
+    _verify_pair(f"delegation chain {deleg.get('chain_id')} chain.bind", sb["public_key"], sb.get("pq_public_key"),
+                 sb.get("signature"), sb.get("pq_signature"), canonical(st))
+    return hop, root, True
+
+
 DEFINITION_FORM = "json-sorted-compact-utf8"   # docs/pvp/spec.md, 3.4: tool_definition
 DIGEST_SOURCES = ("agent", "mcp_gateway", "a2a_gateway", "http_gateway", "egress_proxy")
 _GLOB = set("*?[")
@@ -1134,6 +1183,17 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
                 gaps.append(f"delegation: hop {h['hop_id']} is not signed" + (
                     f" - the signed manifest lists a key for agent {h['from_agent_id']}; that it had none when it "
                     f"delegated rests on the server's word" if listed else " (a keyless agent)"))
+        # which chain its first hop started: bound by the root agent's own signature,
+        # or - a chain from an older SDK - only by the server's word
+        first, root, bound = check_chain_bind(deleg)
+        if first is not None and any(h["hop_id"] == first["hop_id"] for h in path):
+            if bound:
+                lines.append(f"chain:      chain {deleg['chain_id']} started with hop {first['hop_id']} "
+                             f"(SHA-256 {root[:16]}) - bound by agent {deleg['root_agent_id']}'s own signature "
+                             f"(chain.bind)")
+            else:
+                gaps.append(f"delegation: that hop {first['hop_id']} started chain {deleg['chain_id']} rests on the "
+                            f"server's word - the root agent signed no chain.bind (an older SDK)")
         incoming = path[0] if path else None
         signed_hop = (incoming or {}).get("signed_payload") or {}
         tools = signed_hop.get("delegated_tools")

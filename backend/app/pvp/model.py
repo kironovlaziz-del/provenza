@@ -533,6 +533,27 @@ class PVPDelegation(_Message):
         return payload
 
 
+class PVPChainBind(_Message):
+    """The root agent's statement that fixes a chain's identity: chain_id is
+    the chain its hop with SHA-256 chain_root started. That first hop is
+    signed before the chain has an id; this statement, signed right after
+    with the same key, binds the two - so whatever is signed later under the
+    chain id leads back to that very hop (app/pvp/chain_bind.py)."""
+    type: Literal["chain.bind"] = "chain.bind"
+    agent_id: Id
+    chain_id: Id
+    chain_root: Sha256Hex
+    nonce: Nonce
+    issued_at: UnixTime
+    signature: Base64
+    pq_signature: Optional[Base64] = None
+
+    def signed_payload(self) -> Dict[str, Any]:
+        """Exactly what POST /agents/{id}/delegation-chains/{chain_id}/bind verifies."""
+        return {"type": "chain.bind", "agent_id": self.agent_id, "chain_id": self.chain_id,
+                "chain_root": self.chain_root, "nonce": self.nonce, "issued_at": self.issued_at}
+
+
 # ---------------------------------------------------------------------------
 # Audit evidence
 # ---------------------------------------------------------------------------
@@ -691,11 +712,11 @@ class PVPError(_Message):
 
 PVPMessage = Annotated[
     Union[PVPAgent, PVPAttestation, PVPActionRequest, PVPCheck, PVPActionRecord, PVPAction,
-          PVPDelegation, PVPCheckpoint, PVPReceipt, PVPQuery, PVPError],
+          PVPDelegation, PVPChainBind, PVPCheckpoint, PVPReceipt, PVPQuery, PVPError],
     Field(discriminator="type"),
 ]
 MESSAGE_TYPES = (PVPAgent, PVPAttestation, PVPActionRequest, PVPCheck, PVPActionRecord, PVPAction,
-                 PVPDelegation, PVPCheckpoint, PVPReceipt, PVPQuery, PVPError)
+                 PVPDelegation, PVPChainBind, PVPCheckpoint, PVPReceipt, PVPQuery, PVPError)
 
 _ADAPTER: TypeAdapter = TypeAdapter(PVPMessage)
 

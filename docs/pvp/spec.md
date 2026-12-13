@@ -162,6 +162,7 @@ can only *ask*; it never *declares* what it is allowed to do.
 | `action.record` | in | "I did this", signed, under a `check_id` |
 | `action` | out | a recorded action (refused attempts are recorded too) |
 | `delegation` | in | hand a task and a subset of rights to another agent |
+| `chain.bind` | in | the root agent names which chain its first hop started |
 | `checkpoint` | out | a signed Merkle root of the organization's audit log |
 | `receipt` | out | action + check (+ audit proof, P6): verifiable offline |
 | `query` | in | ask for evidence, in PVP form or as a TRACE export |
@@ -342,6 +343,29 @@ The orchestrator enforces the following:
 | subset | child rights ⊆ the delegating agent's rights in the chain |
 | depth | within min(the delegating agent's and the root's `max_delegation_depth`, the policy hierarchy's limit) |
 | lifetime | counted from the signed `issued_at` and never longer than the parent's, so a late resend cannot extend it |
+
+**A chain's first hop.** The hop that starts a chain is signed before the
+chain has an id (`"chain_id": null`); everything signed later in the chain
+names the id. A chain's identity is its first hop: `chain_root` = SHA-256
+(lowercase hex) of that hop's canonical payload, returned with the
+delegation as `chain_root`. Right after, the root agent signs `chain.bind`
+with the key that signed the hop:
+
+```json
+{"type": "chain.bind", "agent_id": 1, "chain_id": 9,
+ "chain_root": "…64 hex…", "nonce": "…", "issued_at": 1760000000}
+```
+
+The orchestrator keeps it with the chain only if it is the root agent's,
+`chain_root` is the chain's own first hop, and the signature (both halves
+for a hybrid key) is by the key that signed that hop; freshness and replay
+as above, once per chain. A verifier then knows without the server's word
+which hop started the chain an action names. The SDKs compute `chain_root`
+themselves, refuse an answer naming another, and send `chain.bind` on their
+own. A chain without it (an older SDK, a chain from before) still works; its
+Proof of Authority names that link as resting on the server's word. Both
+moments are written to the audit log (`delegation_chain` `started`, `bound`,
+with `root_sha256`).
 
 ### 3.4 Evidence: `checkpoint`, `receipt`
 

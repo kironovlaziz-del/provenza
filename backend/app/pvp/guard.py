@@ -63,6 +63,7 @@ BODY_LIMITS = [
     (re.compile(_P + r"/agents/actions/check/?$"), 1 * MiB),
     (re.compile(_P + r"/agents/actions/record/?$"), 8 * MiB),
     (re.compile(_P + r"/agents/\d+/delegate/?$"), 64 * KiB),
+    (re.compile(_P + r"/agents/\d+/delegation-chains/\d+/bind/?$"), 16 * KiB),
     (re.compile(_P + r"/mcp/?$"), 1 * MiB),
     (re.compile(_P + r"/a2a-gateway/[a-z0-9-]+/?$"), 8 * MiB),   # messages may carry files
 ]

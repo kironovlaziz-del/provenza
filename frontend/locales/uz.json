@@ -1650,7 +1650,12 @@
     "unverified": "imzo tekshirilmagan",
     "status_tripped": "To'xtatilgan (to'xtatgich)",
     "tripped_banner": "Bu zanjir avtomatik to'xtatgich tomonidan to'xtatildi. Administrator uni qayta ishga tushirmaguncha yangi harakatlar va delegatsiyalar rad etiladi.",
-    "open_breaker": "Avtomatik to'xtatgichni ochish"
+    "open_breaker": "Avtomatik to'xtatgichni ochish",
+    "first_hop": "Birinchi qadam (SHA-256)",
+    "bound": "asosiy agent bog'lagan",
+    "unbound": "bog'lanmagan",
+    "bound_hint": "Asosiy agent bu birinchi qadam qaysi zanjirni boshlaganini imzolagan (chain.bind): Proof of Authority buni server so'zisiz ko'rsatadi.",
+    "unbound_hint": "Asosiy agent chain.bind imzolamagan (eski SDK): bu birinchi qadam qaysi zanjirni boshlagani server so'ziga tayanadi."
   },
   "agent_approvals": {
     "title": "Agent amallarini tasdiqlash",

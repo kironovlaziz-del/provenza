@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `delegate()`: a delegation that starts a chain is then bound to it - the agent
+  signs which chain its first hop started (`chain.bind`), after checking the
+  server named the hash of exactly what it signed; `bound` in the answer. An
+  answer naming another first hop is an error.
+
 ## 0.3.0 (2026-12-06)
 
 - With `@opentelemetry/api` installed (an optional peer dependency) and a

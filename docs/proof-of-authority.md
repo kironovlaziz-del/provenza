@@ -257,11 +257,15 @@ proxy). They are test keys: never use them for anything real.
 - **A later release is not shown.** The file proves the release the
   action names was signed and in force by its dates; that no newer release
   had replaced it rests on the server's word.
-- **The hop that starts a chain** is signed before the chain has an id, so
-  which chain it started rests on the server's word: a file could show a
-  genuine first hop of another chain to the same agent. Hops after the
-  first name their chain in what is signed, and a hop of another chain is
-  refused.
+- **The hop that starts a chain** is signed before the chain has an id.
+  Which chain it started, the root agent signs right after
+  ([chain.bind](agent-signing.md#binding-a-chain-to-its-first-hop)): the
+  verifier checks the statement names this chain and the SHA-256 of the
+  file's first hop, signed by the key that signed it - so a genuine first
+  hop of another chain is refused. A chain without the statement (started
+  by an older SDK, or before chains were bound) still verifies, with that link
+  named as resting on the server's word. Hops after the first name their
+  chain in what is signed, and a hop of another chain is refused.
 - **Server-generated keys are not evidence** of the agent
   ([security model](security-model.md)). Re-enroll such agents with their
   own keys.

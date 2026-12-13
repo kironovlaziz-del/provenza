@@ -146,6 +146,16 @@ export default function ChainDetailPage() {
             <div><div className="hint-text">{t("chains.col_hops")}</div><strong>{chain.total_hops}</strong></div>
             <div><div className="hint-text">{t("chains.col_depth")}</div><strong>{chain.max_depth_reached}</strong></div>
             <div><div className="hint-text">{t("chains.col_task")}</div><strong>{chain.root_task || "—"}</strong></div>
+            {chain.root_sha256 && (
+              <div>
+                <div className="hint-text">{t("chains.first_hop")}</div>
+                <strong className="mono" title={chain.root_sha256}>{chain.root_sha256.slice(0, 16)}</strong>{" "}
+                <span className={`pill ${chain.bound_at ? "pill-low" : "pill-medium"}`}
+                      title={chain.bound_at ? t("chains.bound_hint") : t("chains.unbound_hint")}>
+                  {chain.bound_at ? t("chains.bound") : t("chains.unbound")}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

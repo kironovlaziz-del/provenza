@@ -73,3 +73,13 @@ def action_record_body(agent, check_id, tool_name, input_data, *, output=None,
         "duration_ms": duration_ms,
         "check_id": check_id,
     })
+
+
+def chain_bind_body(agent, chain_id, chain_root, *, nonce=None, issued_at=None, agent_id=None):
+    """The root agent's signed chain.bind statement (app/pvp/chain_bind.py):
+    chain chain_id is the one its first hop, with SHA-256 chain_root, started."""
+    nonce = nonce or secrets.token_hex(16)
+    issued_at = int(time.time()) if issued_at is None else issued_at
+    payload = {"type": "chain.bind", "agent_id": agent_id or agent["id"], "chain_id": chain_id,
+               "chain_root": chain_root, "nonce": nonce, "issued_at": issued_at}
+    return _sign(agent, payload, {"chain_root": chain_root, "nonce": nonce, "issued_at": issued_at})

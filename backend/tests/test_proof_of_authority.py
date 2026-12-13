@@ -27,11 +27,12 @@ from sqlalchemy import select, update
 
 from app.core.agent_signing import content_hash, sign_payload, sign_payload_pq
 from app.models.agent_action import AgentAction
+from app.models.delegation import DelegationHop
 from app.models.pvp_seal import PVPActionSeal
 from app.pvp import seal as seals
 from app.pvp import signed_policy
 from tests.conftest import auth_headers
-from tests.delegation_helpers import delegation_body
+from tests.delegation_helpers import chain_bind_body, delegation_body
 from tests.test_mcp_gateway import _call, _ready, fake  # noqa: F401  (fake: the fixture)
 from tests.test_policy_release import _release
 from tests.test_pvp_receipts import _act, _agent, tool
@@ -189,13 +190,46 @@ async def test_a_delegated_action(client, admin_token, db_session):
                           json=delegation_body(lead, helper["id"], "read the table", ["read"], tools=["db.read"]),
                           headers=auth_headers(admin_token))
     assert r.status_code == 200, r.text
-    chain_id = r.json()["chain_id"]
+    chain_id, root = r.json()["chain_id"], r.json()["chain_root"]
     action_id = await _act(client, admin_token, helper, chain_id=chain_id)
+
+    # before the root agent binds the chain, which chain its first hop started is the server's word
+    _, _, gaps = tool.check_authority(await _authority(client, admin_token, action_id))
+    assert len(gaps) == 1 and "rests on the server's word" in gaps[0] and "chain.bind" in gaps[0], gaps
+    r = await client.post(f"/api/v1/agents/{lead['id']}/delegation-chains/{chain_id}/bind",
+                          json=chain_bind_body(lead, chain_id, root), headers=auth_headers(admin_token))
+    assert r.status_code == 200, r.text
 
     doc = await _authority(client, admin_token, action_id)
     action, lines, gaps = tool.check_authority(doc)
     assert gaps == [], gaps
     assert any(f"agent {lead['id']} -> agent {helper['id']}" in line for line in lines)
+    assert any(line.startswith("chain:") and "own signature" in line for line in lines), lines
+
+    # the genuine first hop of another chain of the same agents, shown as this chain's: caught
+    r = await client.post(f"/api/v1/agents/{lead['id']}/delegate",
+                          json=delegation_body(lead, helper["id"], "drop the table", ["read"], tools=["db.read"]),
+                          headers=auth_headers(admin_token))
+    assert r.status_code == 200, r.text
+    other_hop = (await db_session.execute(select(DelegationHop).where(
+        DelegationHop.chain_id == r.json()["chain_id"]))).scalar_one()
+    bad = copy.deepcopy(doc)
+    hop = bad["delegation"]["hops"][0]
+    hop["signed_payload"] = other_hop.signed_payload
+    hop["signed_by"]["signature"] = other_hop.signature
+    bad["delegation"].pop("root_sha256")
+    assert "another first hop" in _fails(bad)
+    # ... and the server's record of the first hop must be that hop
+    bad = copy.deepcopy(doc)
+    bad["delegation"]["root_sha256"] = "ab" * 32
+    assert "first hop the server recorded" in _fails(bad)
+    # a forged chain.bind
+    bad = copy.deepcopy(doc)
+    bad["delegation"]["bind"]["statement"]["chain_id"] = chain_id + 1
+    assert "chain.bind statement names" in _fails(bad)
+    bad = copy.deepcopy(doc)
+    bad["delegation"]["bind"]["statement"]["nonce"] = "0" * 32
+    assert "does not verify" in _fails(bad)
     # a forged hop is caught
     bad = copy.deepcopy(doc)
     bad["delegation"]["hops"][0]["signed_payload"]["task"] = "drop the table"

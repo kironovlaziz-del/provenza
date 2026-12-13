@@ -29,6 +29,8 @@ class FakeProvenza:
         self.record_failures = 0    # record answers 503 this many times first
         self.n = 0
         self.decisions = {}         # action id -> list of states answered in turn (the last one repeats)
+        self.chain_root = None      # set: the chain root a lying server names for a new chain
+        self.binds = []             # chain.bind statements received
 
     def _json(self, status, body):
         return httpx.Response(status, json=body)
@@ -112,7 +114,21 @@ class FakeProvenza:
                 payload["delegated_tools"] = sorted(set(body["delegated_tools"]))
             Ed25519PublicKey.from_public_bytes(base64.b64decode(self.public_key)).verify(
                 base64.b64decode(body["signature"]), canonical(payload))
-            return self._json(200, {"chain_id": 5, "hop_id": 1, "verified": True})
+            out = {"chain_id": body["chain_id"] or 5, "hop_id": 1, "verified": True}
+            if body["chain_id"] is None:
+                # a new chain: its identity is the first hop's hash (a lying server names another)
+                import hashlib
+                out["chain_root"] = self.chain_root or hashlib.sha256(canonical(payload)).hexdigest()
+            return self._json(200, out)
+        if path.startswith("/agents/42/delegation-chains/") and path.endswith("/bind"):
+            chain_id = int(path.split("/")[4])
+            statement = {"type": "chain.bind", "agent_id": 42, "chain_id": chain_id, "chain_root": body["chain_root"],
+                         "nonce": body["nonce"], "issued_at": body["issued_at"]}
+            Ed25519PublicKey.from_public_bytes(base64.b64decode(self.public_key)).verify(
+                base64.b64decode(body["signature"]), canonical(statement))
+            self.binds.append(statement)
+            return self._json(200, {"chain_id": chain_id, "chain_root": body["chain_root"],
+                                    "bound_at": "2026-12-13T00:00:00Z"})
         return self._json(404, {"detail": "not found"})
 
 

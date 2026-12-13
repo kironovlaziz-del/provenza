@@ -13,7 +13,8 @@ agent sends it as the X-Agent-Key header instead of a user's Bearer token:
     require_role();
   * the agent may act only as itself: the agent id the request names
     (body "agent_id", a2a envelope "from_agent_id", the id in
-    /agents/{id}/delegate) must be the key's agent - otherwise 403 and an
+    /agents/{id}/delegate and /agents/{id}/delegation-chains/{chain}/bind)
+    must be the key's agent - otherwise 403 and an
     agent_impersonation_attempt incident;
   * the request runs on behalf of the agent's accountable human: its owner
     (owner_user_id), an active person of its organization. An agent without
@@ -58,8 +59,8 @@ def _body(key: str) -> Callable[[Request, Any], Any]:
 
 
 def _path_id(req: Request, body: Any) -> Any:
-    m = re.match(_P + r"/agents/(\d+)/(?:delegate|signing-key/challenge|signing-key/rotate"
-                      r"|attestation/challenge|attestation|mandates/current)/?$", req.url.path)
+    m = re.match(_P + r"/agents/(\d+)/(?:delegate|delegation-chains/\d+/bind|signing-key/challenge"
+                      r"|signing-key/rotate|attestation/challenge|attestation|mandates/current)/?$", req.url.path)
     return m.group(1) if m else None
 
 
@@ -71,6 +72,8 @@ AGENT_ROUTES = [
     ("POST", _P + r"/agents/actions/record/?$", _body("agent_id"), True),
     ("GET", _P + r"/agents/actions/\d+/decision/?$", None, True),
     ("POST", _P + r"/agents/\d+/delegate/?$", _path_id, True),
+    # the root agent binding the chain its first hop started (app/pvp/chain_bind.py)
+    ("POST", _P + r"/agents/\d+/delegation-chains/\d+/bind/?$", _path_id, True),
     # an agent rotating its own signing key (proof with the old and the new key)
     ("POST", _P + r"/agents/\d+/signing-key/(?:challenge|rotate)/?$", _path_id, True),
     # an agent proving where it runs (services/attestation.py)

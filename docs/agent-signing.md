@@ -194,6 +194,28 @@ over only some tools adds `"delegated_tools":[<sorted, unique>]`; the key is
 present only when the request carries `delegated_tools`, so payloads of
 agents that do not delegate tools are unchanged.
 
+### Binding a chain to its first hop
+
+The hop that starts a chain is signed before the chain has an id, so it
+says `"chain_id":null`; every later hop and every action in the chain names
+the id. Right after that first hop, the root agent signs which chain it
+started, with the same key:
+
+```json
+{"agent_id":<root agent id>,"chain_id":<the new chain's id>,
+ "chain_root":"<SHA-256 hex of the first hop's canonical payload>",
+ "issued_at":<unix seconds>,"nonce":"<single-use>","type":"chain.bind"}
+```
+
+`POST /agents/{id}/delegation-chains/{chain_id}/bind` with `chain_root`,
+`nonce`, `issued_at`, `signature` (and `pq_signature`). The answer to the
+delegation carries `chain_root`; compute it yourself from what you signed
+and refuse an answer that names another. The SDKs do all of this inside
+`delegate()` and say `bound` in its answer. With the statement, a verifier
+follows any action back to the very hop that started its chain without the
+server's word (`provenza_audit.py authority`); without it - a chain from an
+older SDK - that link is named as resting on the server's word.
+
 ### What the server checks on every hop
 
 Rights are computed by the server, never taken from the request:

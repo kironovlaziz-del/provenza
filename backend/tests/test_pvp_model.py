@@ -96,7 +96,7 @@ class TestParse:
 
     def test_every_message_type_is_in_the_union(self):
         names = {m.model_fields["type"].default for m in pvp.MESSAGE_TYPES}
-        assert len(names) == len(pvp.MESSAGE_TYPES) == 11
+        assert len(names) == len(pvp.MESSAGE_TYPES) == 12
 
     def test_decisions_are_the_policy_engine_values(self):
         assert (pvp.ALLOWED, pvp.DENIED, pvp.PENDING_APPROVAL) == (
