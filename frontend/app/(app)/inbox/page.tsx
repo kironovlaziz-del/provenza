@@ -24,14 +24,11 @@ import {
 } from "@/lib/api";
 import { listAgentIncidents } from "@/lib/agent_api";
 import type { AgentIncidentT } from "@/lib/agent_types";
+import { agentIncidentLabel } from "@/lib/incident_labels";
 import { listFoundAgents, type FoundAgentT } from "@/lib/endpoints_api";
 import type { Incident, ShadowSighting } from "@/lib/types";
 
 type Filter = "all" | "approvals" | "incidents" | "new_ai";
-
-function humanize(k: string) {
-  return k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
-}
 
 export default function InboxPage() {
   const { t } = useTranslation();
@@ -147,9 +144,7 @@ export default function InboxPage() {
                     <Link key={`a${i.id}`} href="/incidents?tab=agents" className="inbox-row">
                       <RiskPill level={i.severity || "medium"} />
                       <span className="inbox-row-main">
-                        <b>{i.incident_type
-                          ? t(`agent_incidents.types.${i.incident_type}`, { defaultValue: humanize(i.incident_type) })
-                          : t("inbox.agent_incident")}</b>
+                        <b>{agentIncidentLabel(t, i.incident_type, i.details) ?? t("inbox.agent_incident")}</b>
                         <small>
                           {i.agent_id ? `${t("inbox.agent")} #${i.agent_id} · ` : ""}{new Date(i.created_at).toLocaleString()}
                         </small>

@@ -19,19 +19,22 @@ import type { Agent, AgentIncidentT, EscalationSummaryRow } from "@/lib/agent_ty
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/errors";
 import { downloadJson, getIncidentBundle } from "@/lib/gateways_api";
+import { agentIncidentLabel, incidentTypeLabel, SENSOR_INCIDENT, sensorIncidentFacts } from "@/lib/incident_labels";
 import { OVERSIGHT_ROLES } from "@/lib/types";
 
 const SEVERITIES = ["critical", "high", "medium", "low"];
-
-function humanize(type: string) {
-  return type.replace(/_/g, " ");
-}
 
 /** What matters in an incident's details, without dumping the whole object. */
 function DetailSummary({ inc }: { inc: AgentIncidentT }) {
   const { t } = useTranslation();
   const d = (inc.details || {}) as Record<string, unknown>;
   const list = (key: string) => (Array.isArray(d[key]) ? (d[key] as unknown[]).map(String) : []);
+  if (inc.incident_type === SENSOR_INCIDENT) {
+    const facts = sensorIncidentFacts(d);
+    if (facts.length) {
+      return <span className="u-mono" style={{ fontSize: 12 }}>{facts.join(" · ")}</span>;
+    }
+  }
   if (list("escalated").length) {
     return (
       <span>
@@ -92,7 +95,7 @@ export function AgentIncidents() {
 
   const agentName = useMemo(() => new Map(agents.map((a) => [a.id, a.name])), [agents]);
   const name = (id?: number | null) => (id ? agentName.get(id) ?? `#${id}` : "—");
-  const typeLabel = (k: string) => t(`agent_incidents.types.${k}`, { defaultValue: humanize(k) });
+  const typeLabel = (k: string) => incidentTypeLabel(t, k);
 
   async function investigate(inc: AgentIncidentT) {
     setBusyId(inc.id);
@@ -185,7 +188,7 @@ export function AgentIncidents() {
               {rows.map((inc) => (
                 <tr key={inc.id} style={inc.resolved ? { opacity: 0.6 } : undefined}>
                   <td>{inc.severity ? <RiskPill level={inc.severity} /> : "—"}</td>
-                  <td>{inc.incident_type ? typeLabel(inc.incident_type) : "—"}</td>
+                  <td>{agentIncidentLabel(t, inc.incident_type, inc.details) ?? "—"}</td>
                   <td>{name(inc.agent_id)}</td>
                   <td><DetailSummary inc={inc} /></td>
                   <td className="hint-text">{inc.chain_id ? `#${inc.chain_id}` : "—"}</td>
