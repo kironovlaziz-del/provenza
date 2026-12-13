@@ -101,6 +101,9 @@ type Daemon struct {
 	protectNotes  []string
 	fileRuleNotes []string
 
+	// when each agent run cgroup was made, under mu (runs.go)
+	runsMade map[string]time.Time
+
 	// Egress proxy run cgroups by cgroup id, under mu (proxyrun.go).
 	proxies   map[uint64]*proxyRun
 	proxyKick chan struct{}

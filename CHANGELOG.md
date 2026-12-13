@@ -27,6 +27,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Ended runs leave nothing behind** ([docs](docs/egress-lockdown.md#stopping-an-agents-processes)): a cgroup that `provenza-sensor run` made is removed once its command and everything it started have exited; they used to pile up, one per run. A stop no longer records `processes_frozen` and `processes_killed` for a cgroup with no process in it: it is frozen all the same, and recorded only once a process is found there.
 - **The egress sensor looks paths up as the host sees them** ([docs](docs/egress-lockdown.md#what-a-governed-process-may-not-touch)): the protected places and an agent's allowed directories are looked up from the host's root rather than the sensor service's own view, and the service may search every directory for them (`CAP_DAC_READ_SEARCH`; `ProtectHome=read-only` instead of `true`). A path it still cannot look up is no longer left out silently: the sensor logs it and the Runtime page lists it among the sensor's warnings. `upgrade.sh` installs the new service file on a host that runs the sensor.
 
 ### Security

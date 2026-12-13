@@ -150,8 +150,10 @@ func (d *Daemon) applyPolicy(ctx context.Context, server *config.Policy) error {
 }
 
 // resyncCgroups walks every cgroup and rewrites the governed set so it
-// matches the current patterns. Run cgroups (provenza-agent-N-*) are kept,
-// and so are egress proxy run cgroups (provenza-proxy-*, proxyrun.go).
+// matches the current patterns. Run cgroups (provenza-agent-N-*) are kept
+// while something runs in them - one whose command ended is removed
+// (runs.go) - and so are egress proxy run cgroups (provenza-proxy-*,
+// proxyrun.go).
 func (d *Daemon) resyncCgroups() error {
 	dirs, err := cgroups.Walk(d.cfg.CgroupRoot)
 	if err != nil {
@@ -163,12 +165,16 @@ func (d *Daemon) resyncCgroups() error {
 	old := d.cgWid
 	d.mu.Unlock()
 
+	ended := d.endedRuns(dirs, func(rel string) error { return cgroups.Remove(d.cfg.CgroupRoot, rel) })
 	keep := map[uint64]bool{}
 	newMap := map[uint64]uint32{}
 	newRel := map[uint64]string{}
 	for _, dir := range dirs {
 		var wid uint32
 		var ok bool
+		if ended[dir.ID] {
+			continue // removed: its kernel entry goes below
+		}
 		if agent, isRun := cgroups.RunAgent(dir.Rel, dir.UID); isRun {
 			wid, ok = d.workloadForAgent(agent)
 		} else if cgroups.RunProxy(dir.Rel, dir.UID) {

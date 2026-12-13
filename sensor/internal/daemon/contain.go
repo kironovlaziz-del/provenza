@@ -78,6 +78,9 @@ type containEntry struct {
 	Wid   uint32    `json:"wid"`
 	State string    `json:"state"` // frozen | killed
 	Since time.Time `json:"since"`
+	// frozen while nothing ran in it (an ended run): no event for it, nor
+	// for its kill or thaw, until a process is found there
+	Empty bool `json:"empty,omitempty"`
 }
 
 // a cgroup left alone, and why (for the heartbeat; an event goes once)
@@ -371,19 +374,29 @@ func (c *containment) apply(want map[uint32]string, governed map[uint32][]string
 				c.fail(t.wid, t.state, rel, "freeze", err)
 				continue
 			}
+			if n := c.count(rel); e.Empty && n > 0 {
+				// frozen empty, and now something is in it
+				e.Empty = false
+				c.cg[rel] = e
+				changed = true
+				c.event(t.wid, actFrozen, rel, n, "")
+				slog.Warn("processes frozen", "workload", t.wid, "cgroup", rel, "processes", n)
+			}
 		} else {
 			n := c.count(rel)
 			if err := c.write(rel, "cgroup.freeze", "1"); err != nil {
 				c.fail(t.wid, t.state, rel, "freeze", err)
 				continue
 			}
-			e = containEntry{Wid: t.wid, State: stateFrozen, Since: c.now().UTC()}
+			e = containEntry{Wid: t.wid, State: stateFrozen, Since: c.now().UTC(), Empty: n == 0}
 			c.cg[rel] = e
 			changed = true
-			c.event(t.wid, actFrozen, rel, n, "")
-			slog.Warn("processes frozen", "workload", t.wid, "cgroup", rel, "processes", n)
+			if n > 0 {
+				c.event(t.wid, actFrozen, rel, n, "")
+				slog.Warn("processes frozen", "workload", t.wid, "cgroup", rel, "processes", n)
+			}
 		}
-		if t.state == config.ProcessesKill && e.State != stateKilled {
+		if t.state == config.ProcessesKill && e.State != stateKilled && !e.Empty {
 			n := c.count(rel)
 			if err := c.write(rel, "cgroup.kill", "1"); err != nil {
 				c.fail(t.wid, t.state, rel, "kill", err)
@@ -417,6 +430,9 @@ func (c *containment) apply(want map[uint32]string, governed map[uint32][]string
 		delete(c.cg, rel)
 		delete(c.failed, rel)
 		changed = true
+		if e.Empty {
+			continue // nothing was frozen there
+		}
 		c.event(e.Wid, actThawed, rel, c.count(rel), "")
 		slog.Info("processes thawed", "workload", e.Wid, "cgroup", rel)
 	}
