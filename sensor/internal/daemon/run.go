@@ -221,6 +221,7 @@ func (s *runServer) handle(conn net.Conn) {
 		_ = json.NewEncoder(conn).Encode(runResponse{Error: err.Error()})
 		return
 	}
+	s.d.runMade(rel) // empty until the client is in it: not an ended run (runs.go)
 	fail := func(what string, err error) {
 		_ = cgroups.Remove(s.d.cfg.CgroupRoot, rel)
 		_ = json.NewEncoder(conn).Encode(runResponse{Error: fmt.Sprintf("%s: %v", what, err)})

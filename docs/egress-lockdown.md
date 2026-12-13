@@ -255,7 +255,12 @@ neither thaws an agent nor kills it twice.
 
 Every freeze, kill and thaw is in the organization's audit log (entity
 `egress_workload`; actions `processes_frozen`, `processes_killed`,
-`processes_thawed`, with the host, the cgroup and how many processes). A
+`processes_thawed`, with the host, the cgroup and how many processes) -
+for a cgroup with processes in it: one with none is frozen all the same, so
+whatever comes into it stays stopped, and recorded only once a process is
+found there. A cgroup that `provenza-sensor run` made is removed once its
+command and everything it started have exited (within about 30 seconds,
+not in its first minute), so ended runs do not pile up. A
 stop the sensor would not or could not carry out - a reserved cgroup, a
 kernel without `cgroup.kill` (Linux 5.14 or later; the processes then stay
 frozen) - is `processes_not_stopped` there and a high
