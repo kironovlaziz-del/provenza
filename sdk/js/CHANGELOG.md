@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-13)
 
 - `delegate()`: a delegation that starts a chain is then bound to it - the agent
   signs which chain its first hop started (`chain.bind`), after checking the
   server named the hash of exactly what it signed; `bound` in the answer. An
   answer naming another first hop is an error.
+- Needs a Provenza server with `chain.bind` (newer than 0.8.0). With an
+  older server a delegation works as before and nothing is bound.
 
 ## 0.3.0 (2026-12-06)
 
