@@ -13,7 +13,7 @@ from app.schemas.enrollment import AttestIn, RotateIn
 from app.schemas.agent import (
     AgentCreate, AgentUpdate, AgentOut, AgentCreated,
     AgentKillRequest, AgentKillResponse,
-    DelegateRequest, DelegateResponse, ChainOut, ChainDetail, HopOut,
+    DelegateRequest, DelegateResponse, ChainBindRequest, ChainBindResponse, ChainOut, ChainDetail, HopOut,
     ActionCheckRequest, ActionCheckResponse, ActionRecordRequest, ActionDenyRequest, ActionOut,
     AgentPolicyCreate, AgentPolicyOut, AgentIncidentOut,
     GovernanceGraph, KeyRevokeIn, SigningKeyIn, SigningKeyOut, AgentAssignment,
@@ -27,7 +27,7 @@ from app.models.agent import AgentPolicy
 from app.models.agent_action import AgentIncident
 from app.models.user import User, UserRole
 from app.api.deps import get_current_user, require_role
-from app.pvp.model import PVPActionRecord, PVPActionRequest, PVPDelegation
+from app.pvp.model import PVPActionRecord, PVPActionRequest, PVPChainBind, PVPDelegation
 from app.pvp.orchestrator import PVPOrchestrator
 from app.pvp import guard as pvp_guard
 
@@ -604,7 +604,31 @@ async def delegate(
         chain_id=out.chain.id, hop_id=out.hop.id, depth=out.hop.depth,
         max_depth_remaining=out.max_depth_remaining, verified=out.verified,
         effective_capabilities=out.effective_capabilities, effective_tools=out.effective_tools,
+        chain_root=out.chain.root_sha256,
     )
+
+
+@router.post("/{agent_id}/delegation-chains/{chain_id}/bind", response_model=ChainBindResponse)
+async def bind_chain(
+    agent_id: int,
+    chain_id: int,
+    data: ChainBindRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    The root agent's chain.bind statement: chain `chain_id` is the chain its
+    first hop, with SHA-256 `chain_root`, started - signed with the key that
+    signed that hop (app/pvp/chain_bind.py). The SDKs send it on their own
+    after a delegation that started a chain.
+    """
+    await pvp_guard.admit(request, db, current_user, protocol="rest", route="delegation",
+                          identifiers={}, values={})
+    b = _pvp(PVPChainBind, agent_id=agent_id, chain_id=chain_id, chain_root=data.chain_root, nonce=data.nonce,
+             issued_at=data.issued_at, signature=data.signature, pq_signature=data.pq_signature)
+    chain = await PVPOrchestrator(db).bind_chain(current_user.org_id, b)
+    return ChainBindResponse(chain_id=chain.id, chain_root=chain.root_sha256, bound_at=chain.bound_at)
 
 
 @router.get("/delegation-chains/", response_model=Page[ChainOut])

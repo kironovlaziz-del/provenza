@@ -62,6 +62,7 @@ class DelegationService:
         signer_pq_public_key: Optional[str] = None,
         delegated_tools: Optional[List[str]] = None,
         verified: bool = False,
+        payload: Optional[dict] = None,
     ) -> Tuple[DelegationChain, DelegationHop]:
         """
         Record one delegation hop, creating the chain if this is the root
@@ -80,6 +81,8 @@ class DelegationService:
           - TTL: never beyond the parent's own expiry -> ttl_escalation + 403.
 
         `verified` is the API layer's signature verdict, stored as is.
+        `payload`: the hop's canonical payload, signed or not - a new chain
+        keeps its SHA-256 as its identity (root_sha256, app/pvp/chain_bind.py).
         """
         from datetime import datetime, timezone
 
@@ -96,6 +99,8 @@ class DelegationService:
         now = datetime.now(timezone.utc)
 
         if chain_id is None:
+            from app.pvp.chain_bind import root_sha256
+
             chain = DelegationChain(
                 org_id=org_id,
                 root_agent_id=from_agent_id,
@@ -103,6 +108,7 @@ class DelegationService:
                 status="active",
                 total_hops=0,
                 max_depth_reached=0,
+                root_sha256=root_sha256(payload) if payload else None,
             )
             self.db.add(chain)
             await self.db.flush()

@@ -176,6 +176,20 @@ describe("governed tools", () => {
     assert.equal((await agent.delegate(7, "summarize", ["read"], { tools: ["db.read", "db.read"], expiresIn: 600 })).verified, true);
   });
 
+  test("a new chain is bound to its first hop; another first hop is refused", async () => {
+    const server = new FakeProvenza();
+    const { agent } = await connected(server);
+    const out = await agent.delegate(7, "summarize", ["read"]);
+    assert.equal(out.bound, true);
+    assert.equal(server.binds.length, 1);                  // the fake verified the statement's signature
+    assert.equal(server.binds[0].chain_root, out.chain_root);
+    await agent.delegate(8, "summarize", ["read"], { chainId: 5 });
+    assert.equal(server.binds.length, 1);                  // a hop in a chain that exists binds nothing
+    server.chainRoot = "ab".repeat(32);
+    await assert.rejects(agent.delegate(7, "summarize", ["read"]), /another first hop/);
+    assert.equal(server.binds.length, 1);
+  });
+
   test("waits for a person's decision", async () => {
     const server = new FakeProvenza();
     const { agent } = await connected(server);

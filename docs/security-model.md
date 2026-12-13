@@ -107,7 +107,10 @@ the server, and they are labelled so.
   delegated_capabilities, chain_id, expires_in, nonce, issued_at}` in a
   fixed canonical form ([spec](agent-signing.md)). Unsigned or tampered
   requests are rejected. The exact signed text is stored on the hop, so
-  anyone can re-verify it offline.
+  anyone can re-verify it offline. The hop that starts a chain is signed
+  before the chain has an id; the root agent then signs which chain it
+  started (`chain.bind`, with the hop's SHA-256), so that link too can be
+  checked without the server's word.
 - **No replay.** Each delegation nonce is single-use per agent (enforced
   by a database unique constraint). Requests older than 5 minutes are
   rejected, and the TTL counts from the signed `issued_at`, so a late

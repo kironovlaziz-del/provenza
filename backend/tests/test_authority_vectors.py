@@ -35,7 +35,7 @@ from app.pvp import seal as seals
 from app.pvp import signed_policy
 from tests import forgery
 from tests.conftest import auth_headers
-from tests.delegation_helpers import delegation_body
+from tests.delegation_helpers import chain_bind_body, delegation_body
 from tests.test_audit_vectors import runner
 from tests.test_mcp_gateway import _call, _ready, fake  # noqa: F401  (fake: the fixture)
 from tests.test_policy_release import _release
@@ -324,11 +324,23 @@ async def test_generate(seeded_keys, client, admin_token, approver_token, db_ses
     approved = await _authority(client, admin_token,
                                 (await _record(client, admin_token, payer, chk["check_id"], inp))["id"])
 
-    # -- 3. a delegated action
+    # -- 3. a delegated action, its chain bound to its first hop by the delegating agent
     r = await client.post(f"/api/v1/agents/{lead['id']}/delegate",
                           json=delegation_body(lead, helper["id"], "read the invoices table", ["read"],
                                                tools=["db.read"]), headers=auth_headers(admin_token))
     assert r.status_code == 200, r.text
+    b = await client.post(f"/api/v1/agents/{lead['id']}/delegation-chains/{r.json()['chain_id']}/bind",
+                          json=chain_bind_body(lead, r.json()["chain_id"], r.json()["chain_root"]),
+                          headers=auth_headers(admin_token))
+    assert b.status_code == 200, b.text
+    # another chain the same two agents started: its genuine first hop, to show in place of this one
+    o = await client.post(f"/api/v1/agents/{lead['id']}/delegate",
+                          json=delegation_body(lead, helper["id"], "drop the invoices table", ["read"],
+                                               tools=["db.read"]), headers=auth_headers(admin_token))
+    assert o.status_code == 200, o.text
+    from app.models.delegation import DelegationHop
+    other_hop = (await db_session.execute(select(DelegationHop).where(
+        DelegationHop.chain_id == o.json()["chain_id"]))).scalar_one()
     delegated = await _authority(client, admin_token, await _act(client, admin_token, helper,
                                                                  inp={"q": "select * from invoices"},
                                                                  chain_id=r.json()["chain_id"]))
@@ -409,7 +421,8 @@ async def test_generate(seeded_keys, client, admin_token, approver_token, db_ses
                   "the argument rules checked (amount, currency), without the values"),
         _case("authority/delegated", "authority", {**trust, "require_full": True}, delegated,
               why="an agent acting in a delegation chain: the hop is signed by the delegating agent's key, "
-                  "listed in the signed manifest"),
+                  "listed in the signed manifest; which chain that first hop started, the delegating agent "
+                  "signed itself (chain.bind)"),
         _case("receipt/proxy-witness", "receipt", {**trust, "proxy_fingerprint": [proxy_fp]}, witnessed,
               why="an egress proxy sent the call with the credential it holds; its own signed receipt names "
                   "exactly the recorded action (assurance: the executor's witness)"),
@@ -494,12 +507,32 @@ async def test_generate(seeded_keys, client, admin_token, approver_token, db_ses
         lambda d: None, "a quorum of two administrators met with one passkey listed for both: it counts once")
     bad("authority/file-names-another-organization", full, put(["org_id"], 99),
         "the file claims another organization than the one whose signed audit log holds the action")
-    bad("authority/delegation-hop-unsigned", delegated, lambda d: d["delegation"]["hops"][-1].update(
-        signed_by=None, signed_payload=None),
+    def hop_unsigned(doc):
+        doc["delegation"]["hops"][-1].update(signed_by=None, signed_payload=None)
+        doc["delegation"].pop("bind", None)   # nothing signed is left to bind
+
+    bad("authority/delegation-hop-unsigned", delegated, hop_unsigned,
         "the hop's signature was taken off: with --require-full a failure, as the signed manifest lists a key for "
         "the delegating agent", args={**trust, "require_full": True})
     bad("authority/delegation-hop-other-chain", delegated, put(["delegation", "hops", -1, "chain_id"], 99),
         "a hop shown in the action's chain that belongs to another chain")
+
+    def another_first_hop(doc):
+        hop = doc["delegation"]["hops"][0]
+        hop["signed_payload"] = other_hop.signed_payload
+        hop["signed_by"] = dict(hop["signed_by"], signature=other_hop.signature,
+                                pq_signature=other_hop.pq_signature)
+        doc["delegation"].pop("root_sha256", None)
+
+    bad("authority/delegation-first-hop-of-another-chain", delegated, another_first_hop,
+        "the genuine first hop of another chain the same two agents started, shown as this chain's: the "
+        "delegating agent bound this chain to another first hop (chain.bind)")
+    bad("authority/delegation-chain-unbound", delegated, put(["delegation", "bind"], DELETE),
+        "the chain.bind statement taken off: which chain the first hop started then rests on the server's word - "
+        "with --require-full a failure", args={**trust, "require_full": True})
+    bad("authority/delegation-bind-other-chain", delegated,
+        put(["delegation", "bind", "statement", "chain_id"], lambda v: v + 1),
+        "the chain.bind statement names another chain than the one the action is in")
     bad("authority/unsigned-call-require-full", unsigned, lambda d: None,
         "the same file with --require-full: a link that rests on the server's word is a failure",
         args={**trust, "require_full": True})

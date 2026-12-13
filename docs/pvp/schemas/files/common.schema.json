@@ -377,6 +377,54 @@
       ],
       "type": "object"
     },
+    "chain_bind": {
+      "additionalProperties": false,
+      "description": "the root agent's signed statement naming which chain its first hop started (spec section 3.3, chain.bind)",
+      "properties": {
+        "signed_by": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/agent_signature"
+        },
+        "statement": {
+          "additionalProperties": false,
+          "properties": {
+            "agent_id": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "chain_id": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "chain_root": {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            "issued_at": {
+              "type": "integer"
+            },
+            "nonce": {
+              "type": "string"
+            },
+            "type": {
+              "const": "chain.bind"
+            }
+          },
+          "required": [
+            "agent_id",
+            "chain_id",
+            "chain_root",
+            "issued_at",
+            "nonce",
+            "type"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "signed_by",
+        "statement"
+      ],
+      "type": "object"
+    },
     "checkpoint": {
       "additionalProperties": false,
       "description": "a signed checkpoint of the audit log (docs/audit-proofs.md)",
@@ -460,6 +508,16 @@
     "delegation": {
       "additionalProperties": false,
       "properties": {
+        "bind": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/chain_bind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "chain_id": {
           "minimum": 1,
           "type": "integer"
@@ -473,6 +531,17 @@
         "root_agent_id": {
           "minimum": 1,
           "type": "integer"
+        },
+        "root_sha256": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "SHA-256 of the chain's first hop's signed payload; null when that hop is unsigned"
         }
       },
       "required": [

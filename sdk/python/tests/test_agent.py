@@ -15,7 +15,7 @@ import stat
 import httpx
 import pytest
 
-from provenza import (Agent, ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied, ProvenzaUnavailable,
+from provenza import (Agent, ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied, ProvenzaError, ProvenzaUnavailable,
                       ProvenzaWarning)
 from provenza import identity as ids
 from provenza.audit_log import verify
@@ -197,6 +197,21 @@ class TestTools:
     def test_delegation_is_signed(self, agent, server):
         out = agent.delegate(7, "summarize", ["read"], tools=["db.read", "db.read"], expires_in=600)
         assert out["verified"] is True     # the fake verified the payload signature
+
+    def test_a_new_chain_is_bound_to_its_first_hop(self, agent, server):
+        out = agent.delegate(7, "summarize", ["read"])
+        assert out["bound"] is True
+        [st] = server.binds        # the fake verified the signature over the statement
+        assert st["chain_id"] == 5 and st["chain_root"] == out["chain_root"]
+        # a hop in a chain that exists binds nothing
+        agent.delegate(8, "summarize", ["read"], chain_id=5)
+        assert len(server.binds) == 1
+
+    def test_a_server_naming_another_first_hop_is_refused(self, agent, server):
+        server.chain_root = "ab" * 32
+        with pytest.raises(ProvenzaError, match="another first hop"):
+            agent.delegate(7, "summarize", ["read"])
+        assert server.binds == []
 
     async def test_async_tools(self, agent, server):
         server.verdicts["web.fetch"] = "denied"

@@ -25,12 +25,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 
 import { AuditLog } from "./auditLog.js";
-import { Json, toJson } from "./canonical.js";
+import { canonical, Json, toJson } from "./canonical.js";
 import { Client, Fetch } from "./client.js";
 import { contentHash, Keys } from "./crypto.js";
 import { createHash } from "node:crypto";
 import { beacon as egressBeacon, connect as egressConnect, egressPayload } from "./egressCheck.js";
-import { ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied, ProvenzaRequestError, ProvenzaUnavailable } from "./errors.js";
+import { ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied, ProvenzaError, ProvenzaRequestError, ProvenzaUnavailable } from "./errors.js";
 import * as ids from "./identity.js";
 import { PROXY_ACTION_TYPE, PROXY_REQUEST_HEADER, proxyDescriptor, proxyHeaders, RawBytes } from "./proxy.js";
 import { trimEnd } from "./text.js";
@@ -438,7 +438,9 @@ export class Agent {
     }
   }
 
-  /** Hand a task and a subset of this agent's rights to another agent (signed, single-use nonce). */
+  /** Hand a task and a subset of this agent's rights to another agent (signed, single-use nonce).
+   * A delegation that starts a chain is then bound to it: this agent signs which chain its first hop
+   * started (chain.bind) - `bound` in the answer. */
   async delegate(toAgentId: number, task: string, capabilities: string[] = [],
                  opts: { tools?: string[]; expiresIn?: number; chainId?: number | null } = {}): Promise<any> {
     const chainId = opts.chainId !== undefined ? opts.chainId : chainStore.getStore() ?? null;
@@ -449,11 +451,42 @@ export class Agent {
     };
     if (opts.tools !== undefined) payload.delegated_tools = [...new Set(opts.tools)].sort();
     const [signature, pqSignature] = this.identity.keys.sign(payload);
-    return this.connected().post(`/agents/${this.agentId}/delegate`, {
+    const client = this.connected();
+    const res = await client.post(`/agents/${this.agentId}/delegate`, {
       to_agent_id: toAgentId, task, delegated_capabilities: capabilities, delegated_tools: opts.tools ?? null,
       chain_id: chainId, nonce: payload.nonce, issued_at: payload.issued_at, expires_in: payload.expires_in,
       signature, pq_signature: pqSignature,
     });
+    const bind = this.chainBind(res, payload);
+    if (bind !== null) {
+      try {
+        await client.post(`/agents/${this.agentId}/delegation-chains/${res.chain_id}/bind`, bind);
+        res.bound = true;
+      } catch (exc) {
+        if (!(exc instanceof ProvenzaError)) throw exc;
+        res.bound = false;
+        process.emitWarning(`chain ${res.chain_id} was not bound to its first hop: ${exc.message}`, "ProvenzaWarning");
+      }
+    }
+    return res;
+  }
+
+  /** The chain.bind statement for a delegation that started a chain, or null (a hop in a chain that
+   * exists, or a server that names no chain root). The first hop is signed before the chain has an
+   * id; this binds the two (docs/agent-signing.md). Its SHA-256 is computed here: a server that names
+   * another one is refused. */
+  private chainBind(res: any, payload: Record<string, unknown>): Record<string, unknown> | null {
+    if (payload.chain_id !== null || !res?.chain_root) return null;
+    const root = createHash("sha256").update(canonical(payload), "ascii").digest("hex");
+    if (res.chain_root !== root) {
+      throw new ProvenzaError(`the server names another first hop for chain ${res.chain_id} ` +
+                              `(${String(res.chain_root).slice(0, 16)}, not ${root.slice(0, 16)})`);
+    }
+    const statement = { type: "chain.bind", agent_id: this.agentId, chain_id: res.chain_id, chain_root: root,
+                        nonce: randomBytes(16).toString("hex"), issued_at: Math.floor(Date.now() / 1000) };
+    const [signature, pqSignature] = this.identity.keys.sign(statement);
+    return { chain_root: root, nonce: statement.nonce, issued_at: statement.issued_at, signature,
+             pq_signature: pqSignature };
   }
 
   // ------------------------------------------------------------------ tools

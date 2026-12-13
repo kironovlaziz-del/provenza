@@ -7,6 +7,7 @@ package provenza
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -573,10 +574,64 @@ func (a *Agent) Delegate(ctx context.Context, toAgentID int64, task string, capa
 	if err != nil {
 		return nil, err
 	}
-	return c.post(ctx, fmt.Sprintf("/agents/%d/delegate", *a.AgentID()), map[string]any{
+	res, err := c.post(ctx, fmt.Sprintf("/agents/%d/delegate", *a.AgentID()), map[string]any{
 		"to_agent_id": toAgentID, "task": task, "delegated_capabilities": caps, "delegated_tools": delegatedTools,
 		"chain_id": payload["chain_id"], "nonce": payload["nonce"], "issued_at": payload["issued_at"],
 		"expires_in": exp, "signature": sig, "pq_signature": nilIfEmpty(pq)}, true)
+	if err != nil {
+		return nil, err
+	}
+	// a delegation that started a chain: this agent signs which chain its first hop started
+	if chainOf(ctx) == nil {
+		bind, err := a.chainBind(res, payload)
+		if err != nil {
+			return nil, err
+		}
+		if bind != nil {
+			if _, err := c.post(ctx, fmt.Sprintf("/agents/%d/delegation-chains/%d/bind", *a.AgentID(),
+				*optInt(res, "chain_id")), bind, true); err != nil {
+				res["bound"] = false
+				a.logger.Warn("provenza: the chain was not bound to its first hop", "chain_id", res["chain_id"], "err", err)
+			} else {
+				res["bound"] = true
+			}
+		}
+	}
+	return res, nil
+}
+
+// chainBind: the chain.bind statement for a delegation that started a chain, or
+// nil when the server names no chain root (an older server). The first hop is
+// signed before the chain has an id; this binds the two (docs/agent-signing.md).
+// Its SHA-256 is computed here: a server that names another one is refused.
+func (a *Agent) chainBind(res, payload map[string]any) (map[string]any, error) {
+	named, _ := res["chain_root"].(string)
+	chainID := optInt(res, "chain_id")
+	if named == "" || chainID == nil {
+		return nil, nil
+	}
+	msg, err := Canonical(payload)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(msg))
+	root := hex.EncodeToString(sum[:])
+	if named != root {
+		return nil, fmt.Errorf("provenza: the server names another first hop for chain %d (%.16s, not %.16s)",
+			*chainID, named, root)
+	}
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	statement := map[string]any{"type": "chain.bind", "agent_id": a.AgentID(), "chain_id": *chainID,
+		"chain_root": root, "nonce": hex.EncodeToString(nonce), "issued_at": time.Now().Unix()}
+	sig, pq, err := a.identity.Keys.Sign(statement)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"chain_root": root, "nonce": statement["nonce"], "issued_at": statement["issued_at"],
+		"signature": sig, "pq_signature": nilIfEmpty(pq)}, nil
 }
 
 // --- the governed path ------------------------------------------------------------

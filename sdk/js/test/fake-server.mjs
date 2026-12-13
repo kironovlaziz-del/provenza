@@ -4,7 +4,7 @@
 
 // An in-memory Provenza behind a fetch function - it verifies signatures for real.
 
-import { createPublicKey, verify } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 
 import { canonical, contentHash, fingerprint } from "../dist/index.js";
 
@@ -30,6 +30,8 @@ export class FakeProvenza {
   nonces = new Set();
   n = 0;
   decisions = new Map();  // action id -> states answered in turn (the last one repeats)
+  chainRoot = null;       // set: the chain root a lying server names for a new chain
+  binds = [];             // chain.bind statements received
 
   fetch = async (url, init = {}) => {
     const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
@@ -134,7 +136,20 @@ export class FakeProvenza {
                         nonce: body.nonce, issued_at: body.issued_at, expires_in: body.expires_in };
       if (body.delegated_tools !== null) payload.delegated_tools = [...new Set(body.delegated_tools)].sort();
       verifyEd25519(this.publicKey, body.signature, payload);
-      return ok(200, { chain_id: 5, hop_id: 1, verified: true });
+      const out = { chain_id: body.chain_id ?? 5, hop_id: 1, verified: true };
+      // a new chain: its identity is the first hop's hash (a lying server names another)
+      if (body.chain_id === null) {
+        out.chain_root = this.chainRoot ?? createHash("sha256").update(canonical(payload), "ascii").digest("hex");
+      }
+      return ok(200, out);
+    }
+    const bind = path.match(/^\/agents\/42\/delegation-chains\/(\d+)\/bind$/);
+    if (bind) {
+      const statement = { type: "chain.bind", agent_id: 42, chain_id: Number(bind[1]), chain_root: body.chain_root,
+                          nonce: body.nonce, issued_at: body.issued_at };
+      verifyEd25519(this.publicKey, body.signature, statement);
+      this.binds.push(statement);
+      return ok(200, { chain_id: Number(bind[1]), chain_root: body.chain_root, bound_at: "2026-12-13T00:00:00Z" });
     }
     return ok(404, { detail: "not found" });
   };

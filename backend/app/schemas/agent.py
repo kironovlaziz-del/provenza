@@ -164,9 +164,28 @@ class DelegateResponse(BaseModel):
     depth: int
     max_depth_remaining: int
     verified: bool
+    # the chain's identity: SHA-256 of its first hop's canonical payload. After
+    # a delegation that started the chain, the root agent signs it with the
+    # chain id (POST /agents/{id}/delegation-chains/{chain_id}/bind)
+    chain_root: Optional[str] = None
     # what the receiving agent may actually use: the grant narrowed to its registration
     effective_capabilities: List[str] = Field(default_factory=list)
     effective_tools: List[str] = Field(default_factory=list)
+
+
+class ChainBindRequest(BaseModel):
+    """The root agent's chain.bind statement (docs/agent-signing.md)."""
+    chain_root: str = Field(min_length=64, max_length=64)
+    nonce: str = Field(min_length=16, max_length=128)
+    issued_at: int
+    signature: str = Field(max_length=6000)
+    pq_signature: Optional[str] = Field(default=None, max_length=6000)
+
+
+class ChainBindResponse(BaseModel):
+    chain_id: int
+    chain_root: str
+    bound_at: datetime
 
 
 class HopOut(BaseModel):
@@ -198,6 +217,10 @@ class ChainOut(BaseModel):
     breaker_tripped_at: Optional[datetime] = None
     breaker_reset_at: Optional[datetime] = None
     breaker_details: Optional[Dict[str, Any]] = None
+    # bound to its first hop (app/pvp/chain_bind.py): root_sha256, and when the
+    # root agent signed the chain.bind statement
+    root_sha256: Optional[str] = None
+    bound_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

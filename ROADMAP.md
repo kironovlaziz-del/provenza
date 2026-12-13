@@ -4,11 +4,6 @@ What is planned for the next year, in order. There are no dates: each item
 ships when it is done and tested. Ideas and questions are welcome in
 [issues](https://github.com/kironovlaziz-del/provenza/issues).
 
-## Before 1.0
-
-- **Delegation chains bound to their first hop.** A delegation chain's
-  identifier is bound to its first signed delegation.
-
 ## 1.0
 
 Version 1.0 marks what Provenza commits to keep compatible within the 1.x

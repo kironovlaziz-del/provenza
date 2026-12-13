@@ -31,6 +31,18 @@ class DelegationChain(Base):
     breaker_tripped_at = Column(DateTime(timezone=True))
     breaker_reset_at = Column(DateTime(timezone=True))
     breaker_details = Column(JSONB)
+    # The chain's identity, fixed by its first hop: SHA-256 (hex) of the first
+    # hop's canonical payload. That hop is signed before the chain has an id,
+    # so right after it the root agent signs a chain.bind statement naming
+    # both (app/pvp/chain_bind.py); with it, everything signed later under
+    # this chain id leads back to that very hop. NULL: a chain from before.
+    root_sha256 = Column(String(64))
+    bind_statement = Column(JSONB)        # the canonical statement the root agent signed
+    bind_signature = Column(Text)
+    bind_pq_signature = Column(Text)
+    bind_public_key = Column(Text)        # the keys that verified it (the first hop's signer)
+    bind_pq_public_key = Column(Text)
+    bound_at = Column(DateTime(timezone=True))
 
 
 class DelegationHop(Base):

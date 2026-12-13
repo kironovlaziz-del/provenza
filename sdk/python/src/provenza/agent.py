@@ -50,8 +50,8 @@ from provenza import proxy as egress_proxy
 from provenza.client import Client
 from provenza.crypto import Keys, canonical, content_hash
 from provenza.permit import HEADER as PERMIT_HEADER
-from provenza.errors import (ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied, ProvenzaRequestError,
-                             ProvenzaUnavailable)
+from provenza.errors import (ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied, ProvenzaError,
+                             ProvenzaRequestError, ProvenzaUnavailable)
 
 F = TypeVar("F", bound=Callable[..., Any])
 _chain: contextvars.ContextVar = contextvars.ContextVar("provenza_chain_id", default=None)
@@ -581,18 +581,40 @@ class Agent:
                  tools: Optional[Iterable[str]] = None, expires_in: Optional[int] = None,
                  chain_id: Optional[int] = None) -> Dict[str, Any]:
         """Hand a task and a subset of this agent's rights to another agent
-        (signed, single-use nonce). Returns the server's answer with chain_id."""
-        return self._connected().post(f"/agents/{self.agent_id}/delegate",
-                                      self._delegation_body(to_agent_id, task, capabilities, tools, expires_in, chain_id))
+        (signed, single-use nonce). Returns the server's answer with chain_id.
+        A delegation that starts a chain is then bound to it: this agent signs
+        which chain its first hop started (chain.bind) - "bound" in the answer."""
+        client = self._connected()
+        body, payload = self._delegation(to_agent_id, task, capabilities, tools, expires_in, chain_id)
+        res = client.post(f"/agents/{self.agent_id}/delegate", body)
+        bind = self._chain_bind(res, payload)
+        if bind is not None:
+            try:
+                client.post(f"/agents/{self.agent_id}/delegation-chains/{res['chain_id']}/bind", bind)
+                res["bound"] = True
+            except ProvenzaError as exc:
+                res["bound"] = False
+                warnings.warn(f"chain {res['chain_id']} was not bound to its first hop: {exc}", stacklevel=2)
+        return res
 
     async def adelegate(self, to_agent_id: int, task: str, capabilities: Iterable[str] = (), *,
                         tools: Optional[Iterable[str]] = None, expires_in: Optional[int] = None,
                         chain_id: Optional[int] = None) -> Dict[str, Any]:
-        return await self._connected().apost(f"/agents/{self.agent_id}/delegate",
-                                             self._delegation_body(to_agent_id, task, capabilities, tools, expires_in,
-                                                                   chain_id))
+        client = self._connected()
+        body, payload = self._delegation(to_agent_id, task, capabilities, tools, expires_in, chain_id)
+        res = await client.apost(f"/agents/{self.agent_id}/delegate", body)
+        bind = self._chain_bind(res, payload)
+        if bind is not None:
+            try:
+                await client.apost(f"/agents/{self.agent_id}/delegation-chains/{res['chain_id']}/bind", bind)
+                res["bound"] = True
+            except ProvenzaError as exc:
+                res["bound"] = False
+                warnings.warn(f"chain {res['chain_id']} was not bound to its first hop: {exc}", stacklevel=2)
+        return res
 
-    def _delegation_body(self, to_agent_id, task, capabilities, tools, expires_in, chain_id) -> Dict[str, Any]:
+    def _delegation(self, to_agent_id, task, capabilities, tools, expires_in, chain_id):
+        """(the request body, the payload it signs)."""
         caps = list(capabilities)
         tools = list(tools) if tools is not None else None
         cid = chain_id if chain_id is not None else _chain.get()
@@ -604,7 +626,25 @@ class Agent:
         sig, pq = self.identity.keys.sign(payload)
         body = {k: payload[k] for k in ("to_agent_id", "task", "chain_id", "nonce", "issued_at", "expires_in")}
         body.update(delegated_capabilities=caps, delegated_tools=tools, signature=sig, pq_signature=pq)
-        return body
+        return body, payload
+
+    def _chain_bind(self, res: Dict[str, Any], payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The chain.bind statement for a delegation that started a chain - or
+        None (a hop in a chain that exists, or a server that names no chain
+        root). The first hop is signed before the chain has an id; this binds
+        the two (docs/agent-signing.md). Its SHA-256 is computed here: a server
+        that names another one is refused."""
+        if payload["chain_id"] is not None or not res.get("chain_root"):
+            return None
+        root = hashlib.sha256(canonical(payload)).hexdigest()
+        if res["chain_root"] != root:
+            raise ProvenzaError(f"the server names another first hop for chain {res.get('chain_id')} "
+                                f"({res['chain_root'][:16]}, not {root[:16]})")
+        statement = {"type": "chain.bind", "agent_id": self.agent_id, "chain_id": res["chain_id"],
+                     "chain_root": root, "nonce": secrets.token_hex(16), "issued_at": int(time.time())}
+        sig, pq = self.identity.keys.sign(statement)
+        return {"chain_root": root, "nonce": statement["nonce"], "issued_at": statement["issued_at"],
+                "signature": sig, "pq_signature": pq}
 
     # ------------------------------------------------------------------ tools
 

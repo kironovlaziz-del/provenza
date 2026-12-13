@@ -11,6 +11,8 @@ cross-language proof as tests/test_sdk_js.py:
      and signs is accepted by THIS server (Unicode, astral characters and floats
      like 1e-7 in input and output).
   2. A Go standalone audit log verifies with the Python SDK's verifier.
+  3. A chain the Go Agent starts is bound to its first hop by THIS server
+     (chain.bind; Ed25519 and hybrid keys).
 
 Needs the go command (Go >= 1.27, or a Go that downloads it); skipped otherwise.
 """
@@ -81,3 +83,15 @@ def test_a_go_audit_log_verifies_with_the_python_sdk(tmp_path, xlang):
     out = json.loads(_run(xlang, "standalone", str(tmp_path / "go-solo.json")))
     assert verify(Path(out["log"]), out["pub"]) == []
     assert len(Path(out["log"]).read_text().splitlines()) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hybrid", [False, True], ids=["ed25519", "hybrid"])
+async def test_the_go_sdk_binds_its_chain(client, admin_token, db_session, tmp_path, xlang, hybrid):
+    from tests.test_sdk_chain_bind import assert_bound_by_the_sdk, bound, bridged, pair
+
+    lead, helper, identity = await pair(client, admin_token, tmp_path, "go-bind", hybrid)
+    paths, out = await bridged(client, [str(xlang), "delegate", json.dumps(
+        {"server": "http://test", "identity": str(identity), "to": helper["id"]})])
+    assert_bound_by_the_sdk(paths, out, lead)
+    await bound(db_session, out["chain_id"], lead)
