@@ -177,7 +177,7 @@ All fields have sensible defaults. `PROVENZA_URL` and
 | `ring_bytes` | Ring buffer size (power of two). 0 = object's default. |
 | `signing_key_file` | The organization's public key that signs commands (written by `enroll`). |
 | `sensor_id_file` | This sensor's id, which signed commands must name (written by `enroll`). |
-| `policy.pin` | The SHA-256 of a signed key manifest you trust (**Policies → Signed policy**), or `"tofu"` to trust the first release the server shows. Empty: the signed policy is not followed. `enroll --policy-pin` (or `install.sh --policy-pin`) writes it, and a re-enroll keeps it (and `proxy_binaries`, `proxy_configs`, `proxy_users`). |
+| `policy.pin` | The SHA-256 of a signed key manifest you trust (**Policies → Signed policy**), or `"tofu"` to trust the first release the server shows. Empty: the signed policy is not followed. `enroll --policy-pin` (or `install.sh --policy-pin`) writes it, and a re-enroll keeps it (and `proxy_binaries`, `proxy_configs`, `proxy_users`). For a sensor already enrolled, the Runtime page shows the command under **How to turn it on**. |
 | `proxy_binaries` | SHA-256 of the egress proxy binaries `--proxy run` lets out, when there is no `policy.pin` (with one, the signed manifest's list counts). |
 | `proxy_configs` | SHA-256 of the configuration files (`sha256sum proxy.json`) the proxy may run with, the same way. |
 | `proxy_users` | Who may start `--proxy run` besides root (names or uids): the proxy's own user. Anyone else could run the pinned binary with a configuration of their own. |

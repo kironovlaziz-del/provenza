@@ -11,6 +11,8 @@ import { confirmDialog } from "@/components/Dialog";
 import { errorMessage as apiError } from "@/lib/errors";
 import { SensorActivity } from "@/components/SensorActivity";
 import { BpfLsmButton, BpfLsmHint } from "./BpfLsm";
+import { PolicyPinHelp } from "./PolicyPin";
+import { getReleaseState } from "@/lib/policy_release_api";
 import { usePollWhileVisible } from "@/lib/use_poll";
 import { listAgents } from "@/lib/agent_api";
 import type { Agent } from "@/lib/agent_types";
@@ -154,6 +156,8 @@ export default function RuntimePage() {
 
   // Egress sensors: hosts whose daemon enforces the policy above.
   const [sensors, setSensors] = useState<SensorT[]>([]);
+  // the manifest of the signed release in force, for a sensor's policy.pin (PolicyPin.tsx)
+  const [pinManifest, setPinManifest] = useState<string | null>(null);
   const [showRevokedSensors, setShowRevokedSensors] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
   const [sensorName, setSensorName] = useState("");
@@ -229,6 +233,9 @@ export default function RuntimePage() {
   useEffect(loadSensors, [loadSensors]);
   useEffect(loadSettings, [loadSettings]);
   useEffect(loadSigningKey, [loadSigningKey]);
+  useEffect(() => {
+    getReleaseState().then((st) => setPinManifest(st.in_force?.manifest.sha256 ?? null)).catch(() => setPinManifest(null));
+  }, []);
 
   // A sensor's state arrives with its heartbeat (last seen, hooks, warnings,
   // BPF LSM after a command): keep the list current while the page is open,
@@ -990,6 +997,9 @@ export default function RuntimePage() {
                                   </span>
                                 )}
                               </div>
+                              {!s.trust?.signed_policy && (
+                                <PolicyPinHelp url={typeof window === "undefined" ? "" : window.location.origin} manifestSha256={pinManifest} />
+                              )}
                               {(s.trust?.proxy_runs ?? []).map((r) => (
                                 <div key={r.cgroup} className="mono" style={{ fontSize: 12, marginTop: 4 }}>
                                   <span className={`pill ${r.state === "verified" ? "pill-low" : "pill-medium"}`}>
@@ -1326,7 +1336,7 @@ export default function RuntimePage() {
               <button className="btn btn-sm" onClick={loadViolations}>{t("rt.refresh")}</button>
             </div>
           </div>
-          <div className="ag-table-wrap">
+          <div className="ag-table-wrap scroll-box">
             <table className="table-cards">
               <thead>
                 <tr>
