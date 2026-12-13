@@ -3614,7 +3614,14 @@
       "retention_forever": "Doimiy",
       "set_violation_retention": "Qoidabuzarliklarni saqlash",
       "set_violation_retention_hint": "Qoidabuzarlik hodisalari Qoidabuzarliklar jadvalida qancha saqlanadi. \"Forever\" tozalashni o'chiradi.",
-      "proxy_config": "konfiguratsiya"
+      "proxy_config": "konfiguratsiya",
+      "pin_how": "Qanday yoqiladi",
+      "pin_what": "policy.pin bilan sensor imzolangan siyosat relizlarini o'zi tekshiradi: server ish yuklamasini darhol qattiqlashtirishi mumkin, lekin yumshatishi faqat administratorlar kvorumi imzolagandan keyin, va sensor buyruqni faqat administrator passkey bilan imzolagan bo'lsa bajaradi. Odatda o'chirilgan. Uni faqat sensor xostida root huquqi bor odam yoqa oladi - bu yerdagi hech qanday tugma yoqmaydi, shunda server uni o'chira ham olmaydi.",
+      "pin_run": "Sensor xostida ishga tushiring (sensor kaliti va sozlamalari saqlanadi, sensor qayta ishga tushadi):",
+      "pin_check": "Ishga tushirishdan oldin xeshni amaldagi reliz manifesti bilan solishtiring:",
+      "pin_check_link": "Qoidalar → Siyosatlar ierarxiyasi → Imzolangan siyosat",
+      "pin_notes": "Boshqa parametrlar bilan o'rnatilganmi (cgroup root, holat papkasi, run guruhi)? Ularni buyruqqa qo'shing. Qaytadan olib tashlash uchun: --policy-pin none.",
+      "pin_no_release": "Hali birorta imzolangan reliz amalda emas: avval uni imzolang, shunda uning manifest xeshi shu yerda ko'rinadi."
     },
     "load_failed": "Runtime ma'lumotlarini yuklab bo'lmadi.",
     "save_failed": "Ish yukini saqlab bo'lmadi.",

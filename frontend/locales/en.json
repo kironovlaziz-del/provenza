@@ -3614,7 +3614,14 @@
       "retention_forever": "Forever",
       "set_violation_retention": "Violation retention",
       "set_violation_retention_hint": "How long violation events stay in the Violations table. Forever disables pruning.",
-      "proxy_config": "config"
+      "proxy_config": "config",
+      "pin_how": "How to turn it on",
+      "pin_what": "With policy.pin the sensor verifies the signed policy releases itself: the server can tighten a workload at once, but loosen it only after the administrators' quorum has signed, and the sensor runs a command only if an administrator signed it with a passkey. Off by default. Only someone with root on the sensor's host can turn it on - no button here does, so that the server cannot turn it off either.",
+      "pin_run": "On the sensor's host, run (it keeps the sensor's key and settings, and restarts it):",
+      "pin_check": "Before you run it, compare the hash with the manifest of the release in force:",
+      "pin_check_link": "Rules → Policy hierarchy → Signed policy",
+      "pin_notes": "Installed with other options (cgroup root, state directory, run group)? Add them to the command. To take it out again: --policy-pin none.",
+      "pin_no_release": "No signed release is in force yet: sign one first, then its manifest's hash is shown here."
     },
     "load_failed": "Could not load runtime data.",
     "save_failed": "Could not save the workload.",
