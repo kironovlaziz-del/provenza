@@ -1851,11 +1851,24 @@
       "ai_provider_not_self_hosted": "Bulutli AI xizmati (faqat o'z serverlarimiz)",
       "attestation_workload_changed": "Agent kaliti boshqa ish yuklamasi tomonidan ishlatilgan",
       "egress_unconfined": "Agent xosti egress proksi bilan cheklanmagan",
-      "agent_processes_not_stopped": "Agent jarayonlari to'xtatilmadi (sensor)"
+      "agent_processes_not_stopped": "Agent jarayonlari to'xtatilmadi (sensor)",
+      "egress_violation": "Egress sensor: agent qoidalaridan tashqari"
     },
     "bundle": "Tergov fayli",
     "bundle_hint": "Shu hodisa atrofidagi agent harakatlari (ularning hammasi ekani isbotlangan), agentning o'zi imzolagan so'rovlari, audit yozuvlari va odamlar imzolagan narsalar bitta faylda - tools/provenza_audit.py incident bilan oflayn tekshiriladi.",
-    "bundle_failed": "Tergov faylini tuzib bo'lmadi."
+    "bundle_failed": "Tergov faylini tuzib bo'lmadi.",
+    "sensor_kinds": {
+      "network": "Agent qoidalaridan tashqari tarmoq ulanishi",
+      "dns": "Agent qoidalaridan tashqari DNS nomi",
+      "ingress": "Agent qoidalaridan tashqari kiruvchi ulanish",
+      "write": "Ruxsat etilgan papkalardan tashqarida fayl o'zgarishi",
+      "exec": "Agent ro'yxatida yo'q dastur",
+      "secret_read": "Himoyalangan maxfiy ma'lumotni o'qishga urinish",
+      "protected_write": "Himoyalangan joyni o'zgartirishga urinish",
+      "control_socket": "Xostning boshqaruv soketidan foydalanishga urinish",
+      "mount": "Fayl tizimini ulashga (mount) urinish",
+      "escape": "Sensorni chetlab o'tishga urinish"
+    }
   },
   "inventory": {
     "roles": {

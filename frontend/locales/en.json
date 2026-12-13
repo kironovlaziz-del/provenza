@@ -1851,11 +1851,24 @@
       "ai_provider_not_self_hosted": "Cloud AI service (self-hosted only)",
       "attestation_workload_changed": "Agent key used by another workload",
       "egress_unconfined": "Agent host not confined to the egress proxy",
-      "agent_processes_not_stopped": "Agent's processes not stopped (sensor)"
+      "agent_processes_not_stopped": "Agent's processes not stopped (sensor)",
+      "egress_violation": "Egress sensor: outside the agent's rules"
     },
     "bundle": "Investigation file",
     "bundle_hint": "One file with the agent's actions around this incident (shown to be all of them), its own signed requests, the audit records and what people signed - checked offline with tools/provenza_audit.py incident.",
-    "bundle_failed": "Could not build the investigation file."
+    "bundle_failed": "Could not build the investigation file.",
+    "sensor_kinds": {
+      "network": "Network connection outside the agent's rules",
+      "dns": "DNS name outside the agent's rules",
+      "ingress": "Incoming connection outside the agent's rules",
+      "write": "File change outside the allowed directories",
+      "exec": "Program not on the agent's list",
+      "secret_read": "Attempt to read a protected secret",
+      "protected_write": "Attempt to change a protected place",
+      "control_socket": "Attempt to use the host's control socket",
+      "mount": "Attempt to mount a file system",
+      "escape": "Attempt to get around the sensor"
+    }
   },
   "inventory": {
     "roles": {
