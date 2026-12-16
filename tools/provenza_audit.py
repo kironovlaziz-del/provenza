@@ -1532,6 +1532,13 @@ def cmd_receipt(args) -> int:
            if action.get("signed_by") else f"{did} and witnessed by the Provenza {action['executed_by']}")
     print(f"VERIFIED  action {action['action_id']} ({action['tool_name']}, {action['decision']}) of agent "
           f"{action['agent_id']}: {who}")
+    # the decision in plain words, as the sealed record holds it (part of what was verified)
+    why = action.get("reason") or "no reason recorded"
+    code = f" ({action['reason_code']})" if action.get("reason_code") else ""
+    rel = action.get("release")
+    under = (f"; policy release #{rel['number']} (its signatures: 'authority')"
+             if isinstance(rel, dict) and rel.get("number") else "")
+    print(f"          decided: {action['decision']} - {why}{code}{under}")
     print(f"          sealed in seal {doc['seal']['seal_id']}, audit record of organization {cp['org_id']}, "
           f"checkpoint of {cp['tree_size']} records signed by {fp}")
     if action.get("witness"):

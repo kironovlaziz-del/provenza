@@ -62,6 +62,22 @@ client. Everything else: **[what Provenza does](docs/features.md)**.
 **In the browser:** [stickstock.lol](https://stickstock.lol) → **Try the demo**
 (read-only).
 
+**Check a proof, no server** (Python and `cryptography`): a sample receipt of a
+call Provenza refused, verified offline against the audit key alone.
+
+```bash
+python3 tools/provenza_audit.py receipt sdk/testdata/authority/receipt-denied.json \
+  --fingerprint SHA256:eGqZEV9vETiYd0NBuV+b83UmkBsS7Zet6FclYaVINss
+```
+
+```
+VERIFIED  action 9 (files.read, denied) of agent 6: refused and witnessed by the Provenza mcp_gateway
+          decided: denied - Blocked by policy 'no secrets': argument 'path' must satisfy not_matches '^secrets/' (argument.pattern_matched); policy release #1 (its signatures: 'authority')
+```
+
+The same call allowed, and one refused for missing authority, are next to it:
+[the samples](sdk/testdata/authority/README.md).
+
 **On your computer** (about a minute, Docker or Podman):
 
 ```bash

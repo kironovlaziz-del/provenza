@@ -56,7 +56,9 @@ generated once); checked by the server's code and `tools/provenza_audit.py`
 a checkpoint of Provenza's own server published in the public Sigstore Rekor.
 
 `authority-vectors.json` and `authority/`: sample Proof of Authority files,
-a completeness report and an egress proxy's witnessed receipt, made by the
+a completeness report, receipts of a call allowed, denied and refused for
+missing authority ([authority/README.md](authority/README.md)) and an egress
+proxy's witnessed receipt, made by the
 server with test keys, and copies with one thing changed, each with the
 verdict a verifier must reach and why
 ([docs](../../docs/proof-of-authority.md#samples-and-test-vectors)). `keys`

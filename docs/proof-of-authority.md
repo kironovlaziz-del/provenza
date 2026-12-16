@@ -174,16 +174,29 @@ all the actions Provenza recorded for it in that stretch.
 A report covers at most 20,000 actions; choose a shorter period for a busy
 organization.
 
+**Read by AMEP.** A verified completeness report can be imported beside an
+[AMEP](https://github.com/stafordtituss/amep) evidence packet through the
+informative profile `provenza-completeness/1`
+([PROFILE.md](https://github.com/stafordtituss/amep/blob/main/interop/provenza/import/PROFILE.md)),
+which AMEP maintains and checks against reports from a live Provenza
+deployment. It reads the report as this section does: only the stretch the
+seals prove counts, and only an allowed action is an effect a host could
+leave out.
+
 ## Samples and test vectors
 
 `sdk/testdata/authority/` holds sample files made by a Provenza server with
-test keys, the way it makes them for an organization:
+test keys, the way it makes them for an organization (what each shows, and
+the command to check it: [its README](../sdk/testdata/authority/README.md)):
 
 | File | What it shows |
 |---|---|
 | `proof-of-authority-mcp-task.json` | every link: a task an administrator signed, the signed release, the agent's rights and key in it, the MCP tool's definition the gateway hashed against the pin in the release, the agent's signed request, the sealed record |
 | `proof-of-authority-approved.json` | a payment held for a person and approved with the approver's passkey |
 | `proof-of-authority-delegated.json` | an action in a delegation chain, the hop signed by the delegating agent |
+| `receipt-allowed.json` | **allowed**: an MCP call within the agent's rights and its argument rules, sent on by the gateway |
+| `receipt-denied.json` | **denied**: the same agent and tool, an argument its rule forbids (a path under `secrets/`); refused, never sent on |
+| `receipt-missing-authority.json` | **missing authority**: an agent whose rights in the signed policy do not include the tool; refused, never sent on |
 | `receipt-proxy-witness.json` | a call the egress proxy sent with the credential it holds, with the proxy's own signed receipt (`witness`) |
 | `proof-of-authority-proxy-witness.json` | the same call's Proof of Authority: the proxy's key is the one the signed manifest lists |
 | `completeness.json` | every action of one agent over a period |
