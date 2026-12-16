@@ -196,6 +196,7 @@ On Windows, use `curl.exe` and `py` in place of `curl` and `python3`.
 
 ```
 VERIFIED  action 2 (deepwiki.ask_wiki_question, denied) of agent 1: refused and witnessed by the Provenza mcp_gateway
+          decided: denied - Blocked by policy 'organization policy' (policy.tool_denied)
           sealed in seal 1, audit record of organization 1, checkpoint of 7 records signed by SHA256:…
 ```
 

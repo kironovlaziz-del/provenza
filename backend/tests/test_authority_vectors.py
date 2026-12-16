@@ -37,6 +37,7 @@ from tests import forgery
 from tests.conftest import auth_headers
 from tests.delegation_helpers import chain_bind_body, delegation_body
 from tests.test_audit_vectors import runner
+from tests.test_mcp_gateway import _agent as _mcp_agent
 from tests.test_mcp_gateway import _call, _ready, fake  # noqa: F401  (fake: the fixture)
 from tests.test_policy_release import _release
 from tests.test_proof_of_authority import _authority
@@ -56,6 +57,9 @@ SAMPLE_FILES = {
     "authority/proxy-witness": "proof-of-authority-proxy-witness.json",
     "completeness/agent-period": "completeness.json",
     "authority/two-releases": "proof-of-authority-two-releases.json",
+    "receipt/allowed": "receipt-allowed.json",
+    "receipt/denied": "receipt-denied.json",
+    "receipt/missing-authority": "receipt-missing-authority.json",
 }
 # every key the samples are made with comes from a published seed:
 # seed = SHA-256(SEED_PREFIX + "/" + kind + "/" + n), the n-th key of its kind
@@ -118,6 +122,32 @@ def test_every_valid_sample_verifies_fully_and_names_its_links():
     assert [(c["arg"], c["outcome"]) for c in paid["checked"]] == [("amount", "held"), ("currency", "held")]
     witness = CASES["receipt/proxy-witness"]["document"]["action"]["witness"]
     assert witness["statement"]["type"] == "provenza.proxy.receipt"
+
+
+@pytest.mark.skipif(WRITE, reason="generating")
+def test_the_samples_readme_shows_what_the_verifier_says():
+    """sdk/testdata/authority/README.md quotes the audit key and the first two
+    lines the verifier prints for the allowed, denied and missing-authority
+    receipts: both must stay true when the samples are made again."""
+    import subprocess
+    import sys
+    readme = (SAMPLES / "README.md").read_text(encoding="utf-8")
+    assert V["keys"]["audit"] in readme
+    for name in ("receipt/allowed", "receipt/denied", "receipt/missing-authority"):
+        done = subprocess.run([sys.executable, str(ROOT / "tools" / "provenza_audit.py"), "receipt",
+                               str(SAMPLES / SAMPLE_FILES[name]), "--fingerprint", V["keys"]["audit"]],
+                              capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stdout + done.stderr
+        head = "\n".join(done.stdout.splitlines()[:2])
+        assert head in readme, head
+        if name == "receipt/denied":     # the main README shows this one
+            main = (ROOT / "README.md").read_text(encoding="utf-8")
+            assert head in main and V["keys"]["audit"] in main, head
+    allowed, denied, refused = (CASES[n]["document"]["action"] for n in
+                                ("receipt/allowed", "receipt/denied", "receipt/missing-authority"))
+    assert (allowed["decision"], denied["reason_code"], refused["reason_code"]) == \
+        ("allowed", "argument.pattern_matched", "tool.not_allowed")
+    assert allowed["tool_name"] == denied["tool_name"] == refused["tool_name"]
 
 
 @pytest.mark.skipif(WRITE, reason="generating")
@@ -295,6 +325,15 @@ async def test_generate(seeded_keys, client, admin_token, approver_token, db_ses
     _, proxy, billing = await _setup(client, admin_token)              # egress route stripe, a proxy
     proxy_key = await _registered(client, proxy)
     await signer.signer(client, approver_token)                        # in the manifest: admin and approver
+    # two more agents of the MCP server: a clerk that may read files, but not under secrets/, and one with
+    # no right to read files at all - three receipts side by side: allowed, denied, no authority
+    clerk = await _mcp_agent(client, admin_token)
+    stranger = await _mcp_agent(client, admin_token, tools=("db.read",))
+    r = await client.post("/api/v1/agents/policies/", json={
+        "name": "no secrets", "agent_id": clerk["id"], "priority": 100, "rules": {"argument_rules": [
+            {"tool": "files.*", "arg": "path", "op": "not_matches", "value": "^secrets/", "effect": "deny"}]}},
+        headers=auth_headers(admin_token))
+    assert r.status_code == 200, r.text
     await _release(client, admin_token)
 
     # -- 1. a task a person gave, an MCP call the agent signed for it, through the gateway
@@ -366,6 +405,20 @@ async def test_generate(seeded_keys, client, admin_token, approver_token, db_ses
     assert r.status_code == 200, r.text
     complete = r.json()
 
+    # -- 5b. the same MCP server, three calls: within the rules, against a rule, outside the agent's rights
+    async def _gateway_receipt(agent, args):
+        r = await _call(client, agent, "tools/call", {"name": "files.read", "arguments": args})
+        assert r.status_code == 200, r.text
+        action = await _last(db_session, agent)
+        await seals.seal_org(db_session, org_id)
+        doc = (await client.get(f"/api/v1/pvp/receipts/{action.id}", headers=auth_headers(admin_token))).json()
+        return doc
+    allowed_rcpt = await _gateway_receipt(clerk, {"path": "reports/q3.txt"})
+    denied_rcpt = await _gateway_receipt(clerk, {"path": "secrets/payroll.csv"})
+    no_authority_rcpt = await _gateway_receipt(stranger, {"path": "reports/q3.txt"})
+    assert [d["action"]["decision"] for d in (allowed_rcpt, denied_rcpt, no_authority_rcpt)] == \
+        ["allowed", "denied", "denied"], (allowed_rcpt["action"], denied_rcpt["action"], no_authority_rcpt["action"])
+
     # -- 6. a second release: it adds an administrator's passkey, and is signed by the one release #1 lists
     admin2_token = await _second_admin(client, db_session, org_and_users)
     newcomer = await signer.signer(client, admin2_token)
@@ -391,7 +444,9 @@ async def test_generate(seeded_keys, client, admin_token, approver_token, db_ses
     cp = full["receipt"]["checkpoint"]
     roles = {cp["public_key"]: "audit key (Ed25519 half)", cp.get("pq_public_key"): "audit key (ML-DSA-65 half)",
              proxy_key.public: "egress proxy key"}
-    for name, a in (("agent (MCP, task)", worker), ("agent (payments)", payer), ("agent (delegating)", lead),
+    for name, a in (("agent (MCP, task)", worker), ("agent (MCP, clerk)", clerk),
+                    ("agent (MCP, no right to read files)", stranger), ("agent (payments)", payer),
+                    ("agent (delegating)", lead),
                     ("agent (delegated)", helper), ("agent (calls through the egress proxy)", billing)):
         roles[a["public_key"]] = name
         if a.get("pq_public_key"):
@@ -426,6 +481,15 @@ async def test_generate(seeded_keys, client, admin_token, approver_token, db_ses
         _case("receipt/proxy-witness", "receipt", {**trust, "proxy_fingerprint": [proxy_fp]}, witnessed,
               why="an egress proxy sent the call with the credential it holds; its own signed receipt names "
                   "exactly the recorded action (assurance: the executor's witness)"),
+        _case("receipt/allowed", "receipt", dict(trust), allowed_rcpt,
+              why="ALLOWED: an MCP call within the agent's rights and its argument rules, sent on by the "
+                  "gateway; the decision, the reason and the policy that decided are in the sealed record"),
+        _case("receipt/denied", "receipt", dict(trust), denied_rcpt,
+              why="DENIED: the same agent, the same tool, an argument its rule forbids (a path under secrets/): "
+                  "refused by the gateway and never sent on; the record names the rule that refused it"),
+        _case("receipt/missing-authority", "receipt", dict(trust), no_authority_rcpt,
+              why="MISSING AUTHORITY: an agent whose rights in the signed policy do not include the tool calls "
+                  "it: refused by the gateway and never sent on; the record says no grant covers the call"),
         _case("completeness/agent-period", "completeness", {**trust, "require_full": True}, complete,
               why="every action of one agent over a period: chained seals, each in the signed audit log"),
         _case("authority/unsigned-call-has-gaps", "authority", dict(trust), unsigned,
