@@ -88,3 +88,47 @@ export async function liftStop(id: number, reason?: string) {
   const { data } = await api.post<KillEventT>(base, { ...body, statement: st.statement, signature });
   return data;
 }
+
+// ---------------------------------------------------------------- stop receipts (services/stop_receipt.py)
+
+export type AckStatus = "expected" | "acknowledged" | "late" | "no_key";
+
+export interface StopAckT {
+  point: "egress_sensor" | "egress_proxy";
+  point_id: number;
+  name: string | null;
+  status: AckStatus;
+  key_fingerprint: string | null;
+  received_at: string | null;
+  acknowledged_at: number | null;
+  holds: Record<string, unknown> | null;
+}
+
+export interface StopReceiptT {
+  stop_id: number;
+  /** null until made: when every point answered, or ack_seconds after the stop */
+  receipt: {
+    made_at: string;
+    ack_seconds: number;
+    server: { agents_suspended: number[]; chains_terminated: number[]; approvals_closed: number[];
+      approvals_voided: number[] };
+    policy_release: { number: number; manifest_sha256: string } | null;
+    points: { point: string; point_id: number; result: "acknowledged" | "not_reached" | "no_key" }[];
+  } | null;
+  audit_id: number | null;
+  due_at: string | null;
+  acknowledgements: StopAckT[];
+}
+
+export async function stopReceipt(id: number) {
+  const { data } = await api.get<StopReceiptT>(`/kill-switch/events/${id}/receipt`);
+  return data;
+}
+
+/** The sealed receipt with its audit proof and the signed release that lists
+ *  the points' keys - for tools/provenza_audit.py stop. 409 until a
+ *  checkpoint covers the receipt. */
+export async function stopProof(id: number) {
+  const { data } = await api.get<Record<string, unknown>>(`/kill-switch/events/${id}/proof`);
+  return data;
+}

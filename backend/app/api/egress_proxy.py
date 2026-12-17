@@ -23,10 +23,12 @@ Proxies, with their key in X-Proxy-Key (/api/v1/egress-proxy):
   POST /complete   record what it did
 """
 
+import asyncio
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -604,6 +606,63 @@ async def register_proxy_key(data: KeyIn, db: AsyncSession = Depends(get_db),
     # org_id and proxy_id: what the proxy expects in the context of an envelope sealed to it
     return {"proxy_id": proxy_id, "org_id": org_id, "key_fingerprint": key_fingerprint(key),
             "encryption_key_fingerprint": key_fingerprint(enc) if enc else None}
+
+
+# A long poll (GET /stops?wait=N) looks for a new stop this often.
+STOPS_POLL_STEP = 1.0
+
+
+@proxy_router.get("/stops")
+async def proxy_stops(request: Request, wait: int = Query(0, ge=0, le=25), db: AsyncSession = Depends(get_db),
+                      proxy: EgressProxy = Depends(current_proxy)):
+    """The organization's active stops (app/services/stop_receipt.py): for each,
+    every request refused, or those of the agents it names. The proxy holds
+    them itself - also when it cannot reach Provenza - and acknowledges each,
+    signed with its own key (POST /stop-acks). With If-None-Match and wait,
+    the answer waits up to wait seconds for a change (304 when none), so a
+    proxy learns of a stop within about a second. No database connection is
+    held while waiting."""
+    from fastapi.responses import JSONResponse, Response
+
+    from app.services import stop_receipt
+
+    org_id = proxy.org_id
+    etag = (request.headers.get("if-none-match") or "").strip().strip('"')
+
+    async def current():
+        stops = stop_receipt.proxy_stops(await stop_receipt.stops_for(db, org_id))
+        return stops, stop_receipt.stops_etag(stops)
+
+    stops, tag = await current()
+    if etag and etag == tag and wait:
+        deadline = time.monotonic() + wait
+        while etag == tag and time.monotonic() < deadline:
+            await db.commit()  # the connection goes back to the pool while waiting
+            await asyncio.sleep(STOPS_POLL_STEP)
+            if await request.is_disconnected():
+                break
+            stops, tag = await current()
+    if etag and etag == tag:
+        return Response(status_code=304)
+    return JSONResponse({"org_id": org_id, "proxy_id": proxy.id, "stops": stops}, headers={"ETag": f'"{tag}"'})
+
+
+class StopAckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    statement: Dict[str, Any]
+    signature: str = Field(min_length=80, max_length=100)
+
+
+@proxy_router.post("/stop-acks")
+async def proxy_stop_ack(data: StopAckIn, db: AsyncSession = Depends(get_db),
+                         proxy: EgressProxy = Depends(current_proxy)):
+    """The proxy acknowledges a stop it holds, signed with its own key."""
+    from app.services import stop_receipt
+
+    try:
+        return await stop_receipt.acknowledge(db, "egress_proxy", proxy, data.statement, data.signature)
+    except stop_receipt.AckError as e:
+        raise api_error(e.status, e.code)
 
 
 @proxy_router.get("/credentials")

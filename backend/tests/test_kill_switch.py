@@ -127,7 +127,8 @@ async def test_agent_stop_and_undo(client, admin_token, approver_token, db_sessi
     actions = {x.action for x in (await db_session.execute(
         select(AIAuditLog).where(AIAuditLog.entity_type == "kill_switch", AIAuditLog.entity_id == ev["id"])
     )).scalars()}
-    assert actions == {"engaged", "lifted"}
+    # and its receipt, at once when no enforcement point is waited for (tests/test_stop_receipt.py)
+    assert actions - {"stop_receipt"} == {"engaged", "lifted"}
 
 
 async def test_undo_gives_back_only_what_it_stopped(client, admin_token, db_session):

@@ -260,6 +260,10 @@ func (p *Proxy) serveOffline(w http.ResponseWriter, r *http.Request, route Route
 		}
 		refuse(w, http.StatusForbidden, "provenza_denied", "Refused by the signed policy (Provenza is unreachable): "+why)
 	}
+	if why := p.stops.refuses(chk.AgentID); why != "" {
+		deny(why + " (kill switch)")
+		return
+	}
 	if chk.ChainID != nil {
 		deny("a delegation chain is checked by Provenza: it is unreachable")
 		return

@@ -61,6 +61,11 @@ class EgressSensor(Base):
     # next silence produces a new warning.
     offline_notified_at = Column(DateTime(timezone=True))
 
+    # the sensor's own Ed25519 key, generated on its host: it signs that a stop
+    # reached it (services/stop_receipt.py); registered once, never replaced
+    # (a new key is a new sensor: enroll again)
+    public_key = Column(Text)
+    key_registered_at = Column(DateTime(timezone=True))
     created_by = Column(Integer, ForeignKey("users.id"))
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

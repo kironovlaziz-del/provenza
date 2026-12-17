@@ -137,6 +137,8 @@ type Proxy struct {
 	// (killswitch.go, offline.go)
 	ks      *killSwitch
 	offline *offlineLog
+	// the organization's stops, held here and acknowledged (stops.go)
+	stops   *stopSet
 	probeMu sync.Mutex
 	probed  time.Time
 }
@@ -153,7 +155,7 @@ func New(cfg *Config, proxyKey string, logger *slog.Logger) *Proxy {
 	}
 	p := &Proxy{cfg: cfg, srv: srv, log: logger,
 		enf: newEnforcer(cfg.Policy, cfg.StateDir), now: time.Now,
-		ks: newKillSwitch(cfg.StateDir), offline: newOfflineLog(cfg.StateDir),
+		ks: newKillSwitch(cfg.StateDir), offline: newOfflineLog(cfg.StateDir), stops: newStopSet(),
 		// a redirect goes back to the agent: following it here would carry the credential elsewhere
 		upstream: &http.Client{Timeout: cfg.UpstreamTimeout.Duration, CheckRedirect: noRedirect}}
 	if cfg.RelayProvenza {
@@ -289,6 +291,7 @@ func (p *Proxy) Start(ctx context.Context) error {
 		}
 	}()
 	go p.guard(ctx)
+	go p.stopsLoop(ctx)
 	return nil
 }
 
@@ -434,6 +437,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"switch ("+why+"); administrators lift it after the reconciliation (Gateways -> External APIs -> Proxies)")
 		return
 	}
+	if p.stops.refusesAll() && !relay {
+		refuse(w, http.StatusForbidden, "provenza_stopped", "every agent of the organization is stopped (kill "+
+			"switch); nothing goes out until an administrator lifts the stop")
+		return
+	}
 	// the gateways' protocols (act.go): no route slug starts with "_"
 	if handler, ok := p.adapter(raw); ok {
 		if r, ok = p.signedAdapterRequest(w, r); ok {
@@ -523,6 +531,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		checkID = chk.CheckID
 		chk.Tool, chk.InputSHA = tool, inputSHA
+		if why := p.stops.refuses(chk.AgentID); why != "" {
+			refuse(w, http.StatusForbidden, "provenza_stopped", why+" (kill switch)")
+			return
+		}
 		if signedHeader != "" {
 			sr, err := trust.ParseSignedRequest(signedHeader)
 			var fp string
@@ -547,6 +559,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if chk, err = p.srv.checkInfo(ctx, checkID); err != nil {
 			p.serverFailure(w, err)
+			return
+		}
+		if why := p.stops.refuses(chk.AgentID); why != "" {
+			refuse(w, http.StatusForbidden, "provenza_stopped", why+" (kill switch)")
 			return
 		}
 		if signedHeader != "" && chk.Tool == tool && chk.InputSHA == inputSHA {

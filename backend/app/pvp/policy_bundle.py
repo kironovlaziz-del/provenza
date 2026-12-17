@@ -238,7 +238,10 @@ async def manifest_content(db: AsyncSession, org_id: int, quorum: int,
                                        "encryption_key_fingerprint":
                                            key_fingerprint(p.encryption_key) if p.encryption_key else None}
                            for p in proxies},
-        "egress_sensors": {str(s.id): {"name": s.name, "key_hash": s.key_hash, "enabled": bool(s.enabled)}
+        # the key each sensor signs that a stop reached it with (generated on its
+        # host); absent for a sensor without one, so a manifest made before is unchanged
+        "egress_sensors": {str(s.id): {"name": s.name, "key_hash": s.key_hash, "enabled": bool(s.enabled),
+                                       **({"key_fingerprint": key_fingerprint(s.public_key)} if s.public_key else {})}
                            for s in sensors},
         "sensor_command_key": skey.fingerprint if skey else None,
         # the WebAuthn relying party the passkeys above were made for: a verifier

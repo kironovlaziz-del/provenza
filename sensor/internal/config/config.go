@@ -190,6 +190,16 @@ type Policy struct {
 	RefreshSeconds   int        `json:"refresh_seconds"`
 	HeartbeatSeconds int        `json:"heartbeat_seconds"`
 	Workloads        []Workload `json:"workloads"`
+	// Stops: the active stops the sensor acknowledges, signed with its own
+	// key (daemon/stopack.go), each with the workloads it covers. Absent
+	// from a control plane that does not ask for acknowledgements.
+	Stops []Stop `json:"stops,omitempty"`
+}
+
+// Stop is one stop to acknowledge (backend/app/services/stop_receipt.py).
+type Stop struct {
+	ID        int64    `json:"id"`
+	Workloads []uint32 `json:"workloads"`
 }
 
 type Workload struct {

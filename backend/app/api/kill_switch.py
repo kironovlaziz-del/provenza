@@ -10,6 +10,9 @@ Kill switch (services/kill_switch.py).
     POST /kill-switch/events       stop: scope agent|team|all_agents|org_traffic (admin)
     POST /kill-switch/events/{id}/lift/statement   what the session key signs to undo it (admin)
     POST /kill-switch/events/{id}/lift   undo that stop, signed (admin)
+    GET  /kill-switch/events/{id}/receipt   what the stop reached, and who acknowledged it
+    GET  /kill-switch/events/{id}/proof     the sealed receipt, verifiable offline
+                                            (tools/provenza_audit.py stop)
 
 Organization-wide stops must repeat the scope in `confirm`, so a stray
 call cannot stop the whole organization. Lifting is signed with the
@@ -27,7 +30,7 @@ from app.core.agent_signing import content_hash
 from app.core.database import get_db
 from app.core.errors import api_error
 from app.models.user import User, UserRole
-from app.services import kill_switch
+from app.services import kill_switch, stop_receipt
 from app.services.audit_service import AuditService
 
 router = APIRouter()
@@ -80,6 +83,8 @@ async def stop(data: StopIn, db: AsyncSession = Depends(get_db), current_user: U
         "scope": event.scope, "target_id": data.target_id, "target_name": event.target_name, "reason": event.reason,
         "agents": [a["id"] for a in s.get("agents") or []], "chains": s.get("chains") or [],
     })  # commits the stop with its record
+    # no point to wait for (none, or none with a key): the receipt now
+    await stop_receipt.finalize(db, event.id, only_if_complete=True)
     await kill_switch.notify(db, event, lifted=False)
     return kill_switch.event_out(event, {current_user.id: current_user.email})
 
@@ -107,3 +112,35 @@ async def lift(event_id: int, data: LiftIn, db: AsyncSession = Depends(get_db),
     await kill_switch.notify(db, event, lifted=True)
     users = await kill_switch.emails(db, [event.created_by, event.lifted_by])
     return kill_switch.event_out(event, users)
+
+
+@router.get("/events/{event_id}/receipt")
+async def receipt(event_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(_reviewer)):
+    """The stop's receipt once made (null before, and for stops made before
+    receipts), and each enforcement point it waits for or heard from."""
+    event = await kill_switch.get_event(db, current_user.org_id, event_id)
+    return {"stop_id": event.id, "receipt": event.receipt, "audit_id": event.receipt_audit_id,
+            "due_at": stop_receipt._iso(event.receipt_due_at),
+            "acknowledgements": [stop_receipt.ack_out(a) for a in await stop_receipt.acks_of(db, event.id)]}
+
+
+@router.get("/events/{event_id}/proof")
+async def proof(event_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(_reviewer)):
+    """The receipt as sealed in the audit log, with its path to a signed
+    checkpoint, and the signed policy release whose manifest lists the
+    points' keys: tools/provenza_audit.py stop checks it without this
+    server. 409 until the receipt is made and a checkpoint covers it."""
+    from app.services import audit_proofs
+    from app.services import policy_release as pr
+    from app.services.audit_proofs import ProofError
+
+    event = await kill_switch.get_event(db, current_user.org_id, event_id)
+    if event.receipt is None or event.receipt_audit_id is None:
+        raise api_error(409, "kill_switch.receipt_not_made")
+    try:
+        record = await audit_proofs.inclusion_proof(db, current_user.org_id, event.receipt_audit_id)
+    except ProofError as e:
+        raise api_error(409, f"kill_switch.receipt_{e.code}")
+    rel = (event.receipt or {}).get("policy_release")
+    return {"format": stop_receipt.PROOF_FORMAT, "record": record,
+            "release": await pr.document(db, current_user.org_id, rel["id"]) if rel else None}

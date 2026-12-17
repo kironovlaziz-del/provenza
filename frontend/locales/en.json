@@ -3120,7 +3120,33 @@
     "result": "Back on: {{restored}} · still held: {{kept}} · left: {{skipped}}",
     "details": "details",
     "kept_by": "still held by stop #{{id}}",
-    "skipped_status": "left as it is ({{status}})"
+    "skipped_status": "left as it is ({{status}})",
+    "rc": {
+      "title": "Stop receipt",
+      "none": "This stop was made before stop receipts.",
+      "waiting": "Waiting for the enforcement points: {{answered}} of {{total}} answered. The receipt is made at {{when}}, or as soon as every point answers.",
+      "made": "Receipt sealed in the audit log ({{when}}): {{answered}} of {{total}} enforcement points acknowledged the stop, each signed with its own key.",
+      "server": "The server closed {{closed}} waiting call(s) and voided {{voided}} unused approval(s).",
+      "keys_signed": "The points' keys are the ones signed policy release #{{n}} lists.",
+      "keys_unsigned": "No signed policy is in force: the points' keys are as registered with the server.",
+      "status": {
+        "acknowledged": "acknowledged",
+        "late": "acknowledged late",
+        "expected": "waiting",
+        "no_key": "no key of its own"
+      },
+      "point": {
+        "egress_sensor": "Sensor",
+        "egress_proxy": "Egress proxy"
+      },
+      "holds_all": "refuses every request",
+      "holds_agents": "refuses the requests of {{count}} agent(s)",
+      "holds_none_here": "none of the stopped workloads runs on this host",
+      "holds_workloads": "{{count}} workload(s) cut off; processes killed: {{killed}}, frozen: {{frozen}}, not stopped: {{not_stopped}}",
+      "download": "Download the proof",
+      "verify_hint": "Check it without this server: python3 tools/provenza_audit.py stop stop-{{id}}.json --fingerprint <audit key>",
+      "proof_later": "The proof is ready once the next audit checkpoint covers the receipt (within 5 minutes)."
+    }
   },
   "risk": {
     "low": "Low",

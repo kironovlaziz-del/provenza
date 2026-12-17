@@ -272,10 +272,30 @@ async def engage(db: AsyncSession, org_id: int, user_id: Optional[int], scope: s
             c.completed_at = _now()
             stopped["chains"].append(c.id)
 
+    from app.services import stop_receipt
+
+    covered = [a.id for a in agents]
+    approvals = await stop_receipt.close_approvals(db, org_id, covered)
+    stopped["approvals_closed"], stopped["approvals_voided"] = approvals["closed"], approvals["voided"]
     event.stopped = stopped
     db.add(event)
     await db.flush()
+    # which enforcement points must acknowledge it (services/stop_receipt.py)
+    await stop_receipt.expect(db, event, covered)
     return event
+
+
+async def last_stop_at(db: AsyncSession, org_id: int, agent_id: int) -> Optional[datetime]:
+    """When a stop last covered the agent (stops made since receipts note
+    whom they covered): an approval decided before it releases nothing."""
+    import json
+
+    from sqlalchemy import func
+
+    return (await db.execute(select(func.max(KillSwitchEvent.created_at)).where(
+        KillSwitchEvent.org_id == org_id,
+        text("kill_switch_events.stopped -> 'covered' -> 'agents' @> CAST(:agents AS jsonb)")
+        .bindparams(agents=json.dumps([int(agent_id)]))))).scalar_one_or_none()
 
 
 async def get_event(db: AsyncSession, org_id: int, event_id: int, for_update: bool = False) -> KillSwitchEvent:

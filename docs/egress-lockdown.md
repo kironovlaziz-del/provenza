@@ -268,6 +268,13 @@ frozen) - is `processes_not_stopped` there and a high
 heartbeat says it on the Runtime page. `provenza-sensor status` shows each
 workload's `processes=` and `stopped=`.
 
+For a kill-switch stop the sensor also says what it did, signed with a key of
+its own (`sensor-ed25519.key` in its state directory, made on first start,
+never sent anywhere; its public half is registered once and listed in the
+signed policy): each covered workload it governs, its network cut and its
+processes killed, frozen or not stopped. The stop's receipt carries that
+statement ([kill-switch.md](kill-switch.md#the-stop-receipt)).
+
 What this does not stop:
 
 - what the agent asked another program to do: a `DROP DATABASE` run by

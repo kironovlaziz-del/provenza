@@ -19,6 +19,13 @@ Agents already suspended or quarantined ([automatic containment](containment.md)
 are left out - they were not stopped by this decision. With *End their delegation chains* (default) the active
 and tripped chains the stopped agents root are terminated.
 
+A stop also closes what waits on a person for the agents it covers: their
+calls pending approval are denied, and approvals given but not used yet are
+void - an approval decided before the agent's last stop releases nothing,
+also after the stop is lifted (the agent asks again). Every stop gets a
+[receipt](#the-stop-receipt) that says what it reached, signed by the
+enforcement points themselves.
+
 ## Engaging
 
 `POST /api/v1/kill-switch/events` (admin):
@@ -98,13 +105,101 @@ stop of a team or of every agent holds others too and stays in force.
 The stops in force and the history scroll in place once there are many; a stop
 in force is never hidden.
 
+## The stop receipt
+
+A stop is only as good as what it reached. When a stop is engaged, Provenza
+notes the enforcement points of the organization it must reach - every
+enabled [egress proxy](pvp/edge.md#4-enforcement-points), and every enabled
+[egress sensor](egress-lockdown.md) when the stop covers a workload - with
+the key each has at that moment. Each point learns of the stop within about
+a second (a sensor in its policy, a proxy at `GET /api/v1/egress-proxy/stops`,
+both long polls), holds it, and answers with a statement signed by **its own
+Ed25519 key**, generated on its host and never sent anywhere:
+
+```json
+{"type": "provenza.stop.ack", "v": 1, "org_id": 7, "stop_id": 41,
+ "point": "egress_sensor", "point_id": 3, "acknowledged_at": 1796500003,
+ "holds": {"workloads": [{"id": 12, "network": "isolated", "processes": "killed"}]}}
+```
+
+A sensor says, for each covered workload it governs on its host, whether its
+network is cut and what became of its processes (`killed`, `frozen`,
+`not_stopped` - refused, failed, or governed by user only - or `not_touched`
+for a workload that is not an agent's); it answers once the containment pass
+after the stop has run, so the statement is what is true on the host. A proxy
+says whom it refuses (`{"refuses": "all"}`, or `{"refuses": "agents",
+"agents": [12]}`) - itself, also when it can no longer reach Provenza.
+
+The receipt is made when every point answered, or **60 seconds** after the
+stop, whichever comes first, and sealed in the audit log (entity
+`kill_switch`, action `stop_receipt`), so it is checkpointed and published
+like every record:
+
+- who stopped what, when, and why;
+- what the server did itself: the agents suspended, the chains terminated,
+  the calls waiting for a person closed (`approvals_closed`) and the
+  approvals not used yet voided (`approvals_voided`) - the gateways and the
+  SDK checks refuse the agents on the server from the stop on; they have no
+  key of their own, so this part is the server's own record;
+- per point, its signed acknowledgement, or `not_reached` (no answer within
+  60 seconds), or `no_key` (a point without a key of its own cannot
+  acknowledge);
+- the signed policy release in force (`policy_release`).
+
+An answer after the receipt is recorded on its own (`stop_acknowledged_late`
+under the point); the receipt stays as made. Stops made before receipts have
+none.
+
+**The keys are anchored outside the server.** A sensor registers its key once
+(`POST /api/v1/egress-sensor/key`; a different key later is refused - a new
+key is a new sensor, enroll it again), as a proxy does. The signed policy's
+manifest lists each proxy's and each sensor's key fingerprint
+(`egress_proxies` / `egress_sensors`, `key_fingerprint`), so a verifier checks
+each acknowledgement against a key the administrators signed for - the server
+cannot write an acknowledgement in a point's name. A sensor enrolled after
+the last release acknowledges with a key no release lists yet: the receipt
+verifies, marked not anchored, until the next release. Before signing, compare
+the fingerprint the release lists with the one the host printed when it
+registered its key (`journalctl -u provenzasensor | grep "sensor key registered"`;
+a proxy prints `keys registered ... key_fingerprint=`).
+
+```text
+GET /api/v1/kill-switch/events/{id}/receipt   the receipt (null until made) and each point's answer
+GET /api/v1/kill-switch/events/{id}/proof     the sealed receipt with its audit proof and the signed release
+```
+
+Both admin and approver. The proof is ready once a checkpoint covers the
+receipt (409 before). Check it without the server:
+
+```bash
+python3 tools/provenza_audit.py stop stop-41.json --fingerprint SHA256:... [--passkey SHA256:...] [--require-all]
+```
+
+```text
+VERIFIED  stop 41 (team 'Billing') by user 3 at 2026-12-17T10:02:11.000000Z: 2 of 3 enforcement point(s) acknowledged it, each signed with its own key
+          ...
+          egress proxy 2 (edge-2): not reached within 60s
+```
+
+It checks that the receipt is in the signed audit log, that each
+acknowledgement names exactly this stop and point and verifies with its key,
+and - with the release in the file - that the release's quorum signed it and
+its manifest lists that very key for that point. `--require-all` fails unless
+every point acknowledged. On the page, each stop has **Stop receipt**: who
+answered, the download, and the command.
+
+What it does not prove: an action already running at an outside service when
+the stop came is not aborted, and a point that acknowledged can be lying only
+if its host - and its key - is compromised.
+
 ## Records
 
 - [Agent Manifests](agent-manifest.md#revocation): every unexpired manifest of
   the agents a stop suspends is revoked (`POLICY_VIOLATION`) with the stop's
   audit record; once the stop is lifted, the next download issues a new one.
-- Audit log: entity `kill_switch`, actions `engaged` and `lifted` (with the
-  agent and chain ids); `agent` / `killed` for the agent-page Kill, and
+- Audit log: entity `kill_switch`, actions `engaged`, `stop_receipt` and
+  `lifted` (with the agent and chain ids); `stop_acknowledged_late` under the
+  sensor or proxy, and `key_registered` when a sensor registers its key; `agent` / `killed` for the agent-page Kill, and
   `assignment_changed` carries `kill_switch_event_id` when a move into a
   stopped team suspended the agent.
 - Notifications: event type `kill_switch` (engaged and lifted).

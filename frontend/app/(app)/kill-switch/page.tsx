@@ -18,6 +18,7 @@ import {
   type KillEventT, type KillOverviewT, type KillScope, type StoppedAgent,
 } from "@/lib/kill_switch_api";
 import { confirmDialog } from "@/components/Dialog";
+import { StopReceiptDetails } from "@/components/StopReceipt";
 
 const CONFIRM_WORD = "STOP";
 
@@ -179,6 +180,7 @@ export default function KillSwitchPage() {
                   {ev.agents.length > 0 && <>: {names(ev.agents)}</>}
                 </div>
                 {ev.scope === "org_traffic" && <div className="ks-names hint-text">{t("ks.traffic_note")}</div>}
+                <StopReceiptDetails stopId={ev.id} />
                 {liftFor === ev.id && (
                   <div className="ag-stack" style={{ gap: 8 }}>
                     <p className="hint-text ag-small">{t("ks.lift_explain", { count: ev.agents.length })}</p>
@@ -304,6 +306,7 @@ export default function KillSwitchPage() {
                         {ev.agents.length > 0 && (
                           <details className="ag-details"><summary>{t("ks.show_agents")}</summary>{names(ev.agents, 50)}</details>
                         )}
+                        <StopReceiptDetails stopId={ev.id} />
                       </td>
                       <td data-label={t("ks.undo_col")} className="ks-names">
                         {ev.active ? <span className="pill pill-critical">{t("ks.in_force")}</span> : (
