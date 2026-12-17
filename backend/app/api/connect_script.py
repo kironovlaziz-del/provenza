@@ -117,7 +117,8 @@ switch ($arch) {
   'ARM64' { $Arch = 'arm64' }
   default { throw "this command supports Windows on amd64 and arm64 for now ($arch)" }
 }
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 }
+catch { Say "! could not turn on TLS 1.2 for this session ($($_.Exception.Message)); the downloads below may fail" }
 
 $Tmp = Join-Path ([IO.Path]::GetTempPath()) ('provenza-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $Tmp | Out-Null

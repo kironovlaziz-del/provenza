@@ -13,7 +13,7 @@
   <a href="https://github.com/kironovlaziz-del/provenza/actions/workflows/ci.yml"><img src="https://github.com/kironovlaziz-del/provenza/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.bestpractices.dev/projects/16963"><img src="https://www.bestpractices.dev/projects/16963/badge" alt="OpenSSF Best Practices"></a>
   <a href="https://www.bestpractices.dev/projects/16963"><img src="https://www.bestpractices.dev/projects/16963/baseline" alt="OpenSSF Baseline"></a>
-  <a href="https://scorecard.dev/viewer/?uri=github.com/kironovlaziz-del/provenza"><img src="https://api.scorecard.dev/projects/github.com/kironovlaziz-del/provenza/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/kironovlaziz-del/provenza"><img src="https://img.shields.io/ossf-scorecard/github.com/kironovlaziz-del/provenza?label=openssf%20scorecard" alt="OpenSSF Scorecard"></a>
   <a href="https://pypi.org/project/provenza/"><img src="https://img.shields.io/pypi/v/provenza?label=PyPI&color=blue" alt="PyPI"></a>
   <a href="https://doi.org/10.5281/zenodo.24883899"><img src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24883899-blue" alt="DOI"></a>
 </p>

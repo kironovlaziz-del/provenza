@@ -45,7 +45,7 @@ def test_an_intact_log_exits_0(solo, capsys):
     assert main([log, "--agent", "solo"]) == 0
     assert main([log, "--public-key", solo.identity.keys.public_key]) == 0
     out, err = capsys.readouterr()
-    assert out.splitlines() == [f"{log}: intact"] * 2 and err == ""
+    assert out.splitlines() == [f"{log}: intact (3 entries)"] * 2 and err == ""
 
 
 def test_an_edited_entry_exits_1_and_names_the_line(solo, capsys):
@@ -64,6 +64,16 @@ def test_a_removed_line_exits_1(solo, capsys):
     assert main([str(solo.audit_log.path), "--public-key", solo.identity.keys.public_key]) == 1
     assert capsys.readouterr().out.splitlines() == [
         "line 2: chain broken (an entry was removed, inserted or reordered)"]
+
+
+def test_the_count_shows_an_empty_or_one_entry_log(solo, capsys):
+    log = solo.audit_log.path
+    lines = log.read_text(encoding="utf-8").splitlines()
+    _rewrite(solo, lines[:1])
+    assert main([str(log), "--agent", "solo"]) == 0
+    log.write_text("", encoding="utf-8")
+    assert main([str(log), "--agent", "solo"]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{log}: intact (1 entry)", f"{log}: intact (0 entries)"]
 
 
 def test_a_hybrid_agent_is_checked_with_both_of_its_keys(tmp_path, monkeypatch, capsys):
@@ -119,7 +129,8 @@ def test_python_dash_m(solo):
                               capture_output=True, text=True, timeout=60)
 
     p = run()
-    assert (p.returncode, p.stdout) == (0, f"{log}: intact\n") and "RuntimeWarning" not in p.stderr, p.stderr
+    assert (p.returncode, p.stdout) == (0, f"{log}: intact (3 entries)\n") and "RuntimeWarning" not in p.stderr, \
+        p.stderr
     lines = solo.audit_log.path.read_text(encoding="utf-8").splitlines()
     _rewrite(solo, [lines[0], lines[2]])
     p = run()

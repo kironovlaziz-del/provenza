@@ -64,6 +64,19 @@ call above (your keys, hashes and timestamps differ):
 the result - the text never reaches the file. Each entry signs the previous
 one's `hash`, and the first one points at 64 zeros.
 
+`status` says what happened to the call:
+
+| `status` | Mode | What it means |
+|---|---|---|
+| `recorded` | standalone | The call ran and was written here; no policy was checked. |
+| `denied` | standalone | Refused: the tool is not in `allowed_tools` (step 5). It did not run. |
+| `unchecked` | connected, `fail_open=True` | The server was unreachable, so the call ran without a check. |
+| `unrecorded` | connected | The server checked and allowed the call (`check_id`) and it ran, but recording it on the server failed. |
+
+In standalone mode you will only see `recorded` and `denied`. The other two
+are written once the agent is connected, for calls the server's own record
+does not cover.
+
 ## 4. Verify it
 
 `provenza.audit_log.verify(path, public_key)` returns the problems it found,
@@ -84,6 +97,15 @@ print(problems or "verified")
 Change one character of the file, drop a line, or reorder two, and the
 answer names the line instead: `line 1: hash does not match the entry
 (altered)`, `chain broken (an entry was removed, inserted or reordered)`.
+
+From a shell, the same check prints each problem, or the number of entries
+it verified (so an empty log does not pass for a full check):
+
+```bash
+python -m provenza.audit_log ~/.config/provenza/agents/my-agent.audit.jsonl --agent my-agent
+# /home/you/.config/provenza/agents/my-agent.audit.jsonl: intact (1 entry)
+```
+
 Give whoever checks later the file and the public key (or
 `agent.fingerprint`, the `SHA256:…` short form of it, to compare over a
 channel the agent cannot change).

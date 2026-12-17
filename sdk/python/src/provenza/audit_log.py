@@ -10,11 +10,19 @@ writes a gap: an action that ran but that the server did not record.
 Each line is one entry:
 
     {"v": 1, "seq": n, "prev_hash": <hash of entry n-1, or 64 zeros>,
-     "ts": <unix seconds>, "agent": <name>, "status": "recorded" | "unrecorded" | "denied",
+     "ts": <unix seconds>, "agent": <name>, "status": "recorded" | "denied" | "unchecked" | "unrecorded",
      "tool": ..., "action_type": ..., "input_sha256": ..., "output_sha256": ...,
      "duration_ms": ..., "reason": ..., "check_id": ...,
      "signature": <Ed25519 over the canonical entry without signature/pq_signature/hash>,
      "pq_signature": <ML-DSA-65, hybrid keys>, "hash": <SHA-256 of the canonical entry with signatures>}
+
+status says what happened to the call:
+
+    recorded     standalone mode: the call ran; no policy was checked
+    denied       standalone mode: refused, the tool is not in allowed_tools; it did not run
+    unchecked    connected mode, fail_open: the server was unreachable, so the call ran unchecked
+    unrecorded   connected mode: the server checked and allowed the call (check_id), it ran,
+                 but recording it on the server failed
 
 Only hashes of inputs and outputs are written, never the content. Change,
 drop or reorder a line and verify() names it. Like any log the agent writes
@@ -23,7 +31,8 @@ the key - not that the agent wrote down everything it did.
 
 From a shell: python -m provenza.audit_log PATH --agent NAME (the public key
 from that agent's identity file) or --public-key KEY. It prints each problem
-and exits 0 when the log is intact, 1 otherwise.
+and exits 0 when the log is intact, 1 otherwise; an intact log is reported
+with its number of entries, so an empty one does not pass for a full check.
 """
 
 import json
@@ -184,7 +193,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(problem)
     if problems:
         return 1
-    print(f"{args.path}: intact")
+    with open(args.path, encoding="utf-8") as f:
+        count = sum(1 for line in f if line.strip())
+    print(f"{args.path}: intact ({count} {'entry' if count == 1 else 'entries'})")
     return 0
 
 
