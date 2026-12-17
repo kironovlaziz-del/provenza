@@ -1,6 +1,6 @@
 # Core web framework
 fastapi==0.168.0
-starlette==1.7.0
+starlette==1.10.0
 uvicorn[standard]==0.32.1
 
 # Database
