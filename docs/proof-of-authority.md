@@ -83,6 +83,10 @@ python3 tools/provenza_audit.py authority authority-41.json \
     --agent-fingerprint SHA256:…  # the agent's key, from its owner
 ```
 
+Or without Python: open the [offline verifier](offline-verifier.md), one HTML
+page, drop the file on it and give the same fingerprints under *What you
+trust*.
+
 ```
 VERIFIED  proof of authority for action 41 (db.read, allowed) of agent 2
           task:       task #9 given by approver 3 with passkey SHA256:Q2xk… (listed in the signed manifest) to agent 1 for 8 h (db.read): Reconcile the October invoices

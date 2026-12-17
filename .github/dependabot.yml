@@ -28,6 +28,19 @@ updates:
       i18next:
         patterns: ["i18next", "react-i18next"]
 
+  # the offline verifier page: a bump changes the page, so the PR must also
+  # carry tools/verifier/dist rebuilt (CI's offline-verifier job says so)
+  - package-ecosystem: npm
+    directory: /tools/verifier
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    labels:
+      - dependencies
+    groups:
+      noble:
+        patterns: ["@noble/*"]
+
   # Go modules with third-party dependencies (proxy and sdk/go use the
   # standard library only)
   - package-ecosystem: gomod

@@ -1,0 +1,350 @@
+// Copyright (c) 2026 Laziz Kironov
+// Licensed under the Apache License, Version 2.0.
+// Part of Provenza — https://github.com/kironovlaziz-del/provenza
+
+// One entry point for every kind of file: what it is, and what checking it
+// gives - the lines tools/provenza_audit.py prints for it, as data.
+//
+//   verify(text, options) -> {kind, status, headline, lines, gaps, notes, trust}
+//     status   "verified" | "gaps" (verified, with links that rest on the
+//              server's word) | "failed" | "unreadable"
+//     options  {fingerprints: [audit keys you trust], passkeys: [...],
+//               agentFingerprint, nonce, requireAll}
+
+import {
+  checkAuthority, checkCompleteness, checkStop, checkStopCheck, firstIsGenesis, pointName, when,
+} from "./authority.mjs";
+import {
+  Fail, Trust, TrustFail, checkCheckpoint, checkConsistency, checkProof, checkReceipt, checkRelease, fingerprint,
+  handoverLinks, passkeyFingerprint, requireTrust, signerOf, trustReport,
+} from "./core.mjs";
+import { JsonError, canonical, get, numValue, parse, show } from "./json.mjs";
+
+export const KINDS = {
+  receipt: "Receipt of an agent's action",
+  authority: "Proof of Authority",
+  completeness: "Completeness report",
+  release: "Signed policy release",
+  audit_proof: "Audit log record",
+  checkpoint: "Audit log checkpoint",
+  consistency: "Audit log consistency proof",
+  stop: "Stop receipt (kill switch)",
+  stop_check: "Stop check (is it still stopped?)",
+};
+
+export function detect(doc) {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
+  const fmt = get(doc, "format"), type = get(doc, "type");
+  if (get(doc, "pvp") === "pvp/1") {
+    if (type === "receipt") return "receipt";
+    if (type === "authority") return "authority";
+    if (type === "completeness") return "completeness";
+    if (type === "incident") return "incident";
+  }
+  if (fmt === "provenza.audit.proof/1") return "audit_proof";
+  if (fmt === "provenza.audit.consistency/1") return "consistency";
+  if (fmt === "provenza.stop.proof/1") return "stop";
+  if (fmt === "provenza.stop.check/1") return "stop_check";
+  if (fmt === "provenza.manifest-revocations/1") return "revocations";
+  if (fmt === "provenza.trace-export/1") return "trace";
+  if (get(doc, "release") && get(doc, "bundle") && get(doc, "manifest")) return "release";
+  if (typeof get(doc, "statement") === "string" && get(doc, "root_hash") && get(doc, "tree_size") !== null) return "checkpoint";
+  return null;
+}
+
+const NOTE_NO_PIN = "no audit key fingerprint given - this proves integrity, not whose key signed it";
+
+function chainLines(target, doc, trust, orgId) {
+  const links = handoverLinks(doc, orgId);
+  return links.size ? trustReport(target, links, trust)[1] : [];
+}
+
+const RUN = {
+  audit_proof(doc, o) {
+    const [payload, cp, fp] = checkProof(doc, o.trust);
+    return {
+      headline: `record seq ${show(payload.seq)} (${show(payload.entity_type)} ${show(payload.action)}, `
+        + `${show(payload.created_at)}) is in the audit log of organization ${show(cp.org_id)}`,
+      lines: [`checkpoint: ${show(cp.tree_size)} records, root ${cp.root_hash}, issued ${show(cp.issued_at)}`,
+        `signed by ${fp} (${show(cp.algorithm)})`, ...chainLines(fp, doc, o.trust, cp.org_id)],
+      notes: o.trust.size ? [] : [NOTE_NO_PIN],
+    };
+  },
+
+  checkpoint(doc, o) {
+    if (o.trust.size) requireTrust(signerOf(doc), new Map(), o.trust, "the checkpoint");
+    const fp = checkCheckpoint(doc);
+    const notes = [];
+    if ((get(doc, "publications") || []).length) {
+      notes.push("its publications in Sigstore Rekor are not checked here - tools/provenza_audit.py checkpoint does");
+    }
+    if ((get(doc, "timestamps") || []).length) {
+      notes.push("its RFC 3161 time-stamps are not checked here - tools/provenza_audit.py checkpoint --tsa-ca does");
+    }
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
+    return {
+      headline: `checkpoint of organization ${show(doc.org_id)}: ${show(doc.tree_size)} records, root ${doc.root_hash}`,
+      lines: [`signed by ${fp} (${show(doc.algorithm)})`], notes,
+    };
+  },
+
+  consistency(doc, o) {
+    const [old, neu, fpOld, fp] = checkConsistency(doc, null, o.trust);
+    return {
+      headline: `the log of organization ${show(neu.org_id)} at ${show(neu.tree_size)} records extends the one at `
+        + `${show(old.tree_size)}: nothing in the first ${show(old.tree_size)} was changed or removed`,
+      lines: [`signed by ${fp}` + (fp !== fpOld ? ` (key changed from ${fpOld})` : "")],
+      notes: o.trust.size ? [] : [NOTE_NO_PIN],
+    };
+  },
+
+  release(doc, o) {
+    const [rel, signed] = checkRelease(doc, o.passkeys);
+    return {
+      headline: `policy release #${show(rel.number)}: bundle v${show(rel.bundle.version)} ${rel.bundle.sha256.slice(0, 16)}, `
+        + `manifest v${show(rel.manifest.version)} ${rel.manifest.sha256.slice(0, 16)}`,
+      lines: [...signed.entries()].sort((a, b) => Number(a[0]) - Number(b[0]))
+        .map(([uid, fp]) => `signed by administrator ${uid} with passkey ${fp}`),
+      notes: o.passkeys.length ? [] : ["no administrator passkey given - this proves the quorum of the manifest it "
+        + "names signed, not that the manifest's passkeys are the ones you trust"],
+    };
+  },
+
+  receipt(doc, o) {
+    const [action, cp, fp] = checkReceipt(doc, o.trust, o.agentFingerprint, o.passkeys, o.proxyFingerprints);
+    const did = { allowed: "executed", denied: "refused" }[get(action, "decision")] || "recorded";
+    const who = get(action, "signed_by")
+      ? `signed by agent key ${fingerprintOf(action.signed_by)}`
+      : `${did} and witnessed by the Provenza ${show(get(action, "executed_by"))}`;
+    const lines = [];
+    const why = get(action, "reason") || "no reason recorded";
+    const code = get(action, "reason_code") ? ` (${action.reason_code})` : "";
+    const rel = get(action, "release");
+    const under = rel && typeof rel === "object" && get(rel, "number")
+      ? `; policy release #${show(rel.number)} (its signatures: check the Proof of Authority)` : "";
+    lines.push(`decided: ${show(get(action, "decision"))} - ${why}${code}${under}`);
+    lines.push(`sealed in seal ${show(doc.seal.seal_id)}, audit record of organization ${show(cp.org_id)}, `
+      + `checkpoint of ${show(cp.tree_size)} records signed by ${fp}`);
+    if (get(action, "witness")) {
+      const w = action.witness.statement;
+      lines.push(`witnessed by egress proxy key ${action.witness.key_fingerprint} (agent signature `
+        + `${show(get(w, "agent_signature"))}; signed policy `
+        + `${get(w, "policy") ? "release #" + show(get(w.policy, "release")) : "none"})`);
+    }
+    if (get(action, "tool_definition")) {
+      const td = action.tool_definition;
+      lines.push(`tool definition ${(get(td, "digest") || "none").slice(0, 16)} (${show(get(td, "form"))}, by `
+        + `${show(get(td, "by"))}); pinned ${(get(td, "pinned") || "none").slice(0, 16)} - checked against the signed `
+        + "release by the Proof of Authority");
+    }
+    const notes = [];
+    if (get(doc, "approval")) {
+      const ap = doc.approval;
+      lines.push(`approved by user ${show(ap.statement.user_id)} (approval ${show(ap.approval_id)}): signed with their `
+        + `session key, certified by passkey ${passkeyFingerprint(ap.passkey.public_key)}`);
+      if (!o.passkeys.length) notes.push("no approver passkey given - this proves a passkey approved it, not whose");
+    }
+    if (get(doc, "current_decision") && get(doc, "current_decision") !== get(action, "decision")) {
+      lines.push(`decided later: ${doc.current_decision} (a human approval; not part of the proof)`);
+    }
+    if (!o.agentFingerprint && get(action, "signed_by")) {
+      notes.push("no agent fingerprint given - this proves the action was signed, not by whose key");
+    }
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
+    return {
+      headline: `action ${show(action.action_id)} (${show(action.tool_name)}, ${show(action.decision)}) of agent `
+        + `${show(action.agent_id)}: ${who}`,
+      lines, notes,
+    };
+  },
+
+  authority(doc, o) {
+    const [action, lines, gaps] = checkAuthority(doc, o.trust, o.agentFingerprint, o.passkeys);
+    const notes = [];
+    if (!o.passkeys.length && get(action, "release")) {
+      notes.push("no administrator passkey given - this proves the policy's quorum signed, not that those passkeys "
+        + "are the ones you trust");
+    }
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
+    return {
+      headline: `proof of authority for action ${show(action.action_id)} (${show(action.tool_name)}, `
+        + `${show(action.decision)}) of agent ${show(action.agent_id)}`,
+      lines, gaps, notes,
+    };
+  },
+
+  completeness(doc, o) {
+    const [members, mine, first, last, fps] = checkCompleteness(doc, o.trust);
+    const times = members.map((m) => numValue(m.recorded_at));
+    const span = [Math.min(...times), Math.max(...times)];
+    const period = get(doc, "period") || {};
+    const since = get(period, "since") !== null ? numValue(period.since) : span[0];
+    const until = get(period, "until") !== null ? numValue(period.until) : span[1];
+    const inside = mine.filter((m) => since <= numValue(m.recorded_at) && numValue(m.recorded_at) <= until);
+    const lines = [`agent ${show(get(doc, "agent_id"))}: ${inside.length} action(s) in the period ${when(since)} - `
+      + `${when(until)}, and no other in these seals`];
+    const by = {};
+    for (const m of inside) by[m.decision] = (by[m.decision] || 0) + 1;
+    if (Object.keys(by).length) lines.push(Object.keys(by).sort().map((d) => `${by[d]} ${d}`).join(", "));
+    for (const m of inside.slice(0, 20)) {
+      lines.push(`#${show(m.action_id)}  ${when(m.recorded_at)}  ${show(m.tool_name)}  ${show(m.decision)}`);
+    }
+    const gaps = [], notes = [];
+    if (span[0] > since && !firstIsGenesis(doc)) {
+      gaps.push(`the seals start at ${when(span[0])}, after the period's start - an earlier seal may hold actions `
+        + "of the period");
+    }
+    if (span[1] < until) {
+      const issued = get(doc, "issued_at");
+      notes.push(`the last sealed action is at ${when(span[1])}; for the rest of the period the report rests on the `
+        + `server's word that nothing more was recorded${issued !== null ? " before it was issued at " + when(issued) : ""}`);
+    }
+    notes.push("actions Provenza never saw (a tool called directly, without the egress lockdown or the sensor) cannot "
+      + "be in any report");
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
+    return {
+      headline: `seals ${show(first)}..${show(last)} are unbroken: ${members.length} action(s) recorded between `
+        + `${when(span[0])} and ${when(span[1])}, signed by ${[...fps].sort().join(", ")}`,
+      lines, gaps, notes,
+    };
+  },
+
+  stop(doc, o) {
+    const [receipt, cp, fp, anchored] = checkStop(doc, o.trust, o.passkeys);
+    const points = get(receipt, "points") || [];
+    const acked = points.filter((p) => p.result === "acknowledged");
+    const target = get(receipt, "target") || {};
+    const what = receipt.scope + (get(target, "name") ? ` '${target.name}'` : "");
+    const srv = get(receipt, "server") || {};
+    const lines = [`the server: ${(get(srv, "agents_suspended") || []).length} agent(s) suspended, `
+      + `${(get(srv, "chains_terminated") || []).length} chain(s) terminated, `
+      + `${(get(srv, "approvals_closed") || []).length} waiting call(s) closed, `
+      + `${(get(srv, "approvals_voided") || []).length} unused approval(s) voided - its gateways and SDK checks refuse `
+      + "from the stop on (the server's own record: no key of their own)"];
+    for (const p of acked) {
+      lines.push(`acknowledged: ${pointName(p)}, key ${p.key_fingerprint}, at ${when(p.statement.acknowledged_at)}; `
+        + `holds ${canonical(get(p.statement, "holds"))}`);
+    }
+    for (const p of points) {
+      if (p.result !== "acknowledged") {
+        lines.push(`${pointName(p)}: ` + (p.result === "not_reached"
+          ? `not reached within ${show(get(receipt, "ack_seconds"))}s` : "has no key of its own: cannot acknowledge"));
+      }
+    }
+    const notes = [];
+    const rel = get(receipt, "policy_release");
+    if (anchored) lines.push(`keys: as signed policy release #${show(rel.number)} lists them (its signatures verified)`);
+    else if (acked.length) {
+      notes.push("the acknowledging keys are not anchored in a signed policy release "
+        + (!rel ? "(none in force)" : "(release not in the file, or a point enrolled after it)")
+        + " - this proves each point signed, not that the key is the point's");
+    }
+    lines.push(`sealed in audit record ${show(numValue(doc.record.leaf_index) + 1)} of organization ${show(cp.org_id)}, `
+      + `checkpoint of ${show(cp.tree_size)} records signed by ${fp}`);
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
+    const gaps = o.requireAll && acked.length !== points.length
+      ? [`${points.length - acked.length} point(s) did not acknowledge`] : [];
+    return {
+      headline: `stop ${show(receipt.stop_id)} (${what}) by user ${show(get(receipt, "engaged_by"))} at `
+        + `${show(get(receipt, "engaged_at"))}: ${acked.length} of ${points.length} enforcement point(s) acknowledged it, `
+        + "each signed with its own key",
+      lines, gaps, notes, failIfGaps: o.requireAll,
+    };
+  },
+
+  stop_check(doc, o) {
+    const [result, anchored, sealed] = checkStopCheck(doc, o.nonce || null, o.trust, o.passkeys);
+    const points = get(result, "points") || [];
+    const answered = points.filter((p) => p.result === "answered");
+    const lines = [];
+    for (const p of answered) {
+      lines.push(`still holds: ${pointName(p)}, key ${p.key_fingerprint}, at ${when(p.statement.attested_at)}; `
+        + `holds ${canonical(get(p.statement, "holds"))}`);
+    }
+    for (const p of points) {
+      if (p.result !== "answered") {
+        lines.push(`${pointName(p)}: no answer within ${show(get(result, "check_seconds"))}s - not proven either way`);
+      }
+    }
+    const notes = [];
+    const rel = get(result, "policy_release");
+    if (anchored) lines.push(`keys: as signed policy release #${show(rel.number)} lists them (its signatures verified)`);
+    else if (answered.length) {
+      notes.push("the answering keys are not anchored in a signed policy release - this proves each point signed, "
+        + "not that the key is the point's");
+    }
+    if (sealed) {
+      const [cp, fp] = sealed;
+      lines.push(`sealed in audit record ${show(numValue(doc.record.leaf_index) + 1)} of organization ${show(cp.org_id)}, `
+        + `checkpoint of ${show(cp.tree_size)} records signed by ${fp}`);
+    } else {
+      notes.push("not in a signed checkpoint yet - the answers still prove freshness against the nonce");
+    }
+    if (!o.nonce) {
+      notes.push(`no nonce given - this proves the points answered nonce ${show(get(result, "nonce"))}, not that it is `
+        + "one you chose");
+    }
+    if (sealed && !o.trust.size) notes.push(NOTE_NO_PIN);
+    const gaps = o.requireAll && answered.length !== points.length
+      ? [`${points.length - answered.length} point(s) did not answer`] : [];
+    return {
+      headline: `check ${show(result.check_id)} of stop ${show(result.stop_id)}, asked by user `
+        + `${show(get(result, "requested_by"))} at ${show(get(result, "requested_at"))}: ${answered.length} of `
+        + `${points.length} enforcement point(s) answered that they still hold it, each signed with its own key over the nonce`,
+      lines, gaps, notes, failIfGaps: o.requireAll,
+    };
+  },
+};
+
+function fingerprintOf(sb) {
+  return fingerprint(sb.public_key, get(sb, "pq_public_key"));
+}
+
+function options(opts) {
+  const list = (v) => (Array.isArray(v) ? v : (v ? String(v).split(/[\s,]+/) : [])).map((x) => x.trim()).filter(Boolean);
+  return {
+    trust: new Trust(list(opts.fingerprints)),
+    passkeys: list(opts.passkeys),
+    proxyFingerprints: list(opts.proxyFingerprints),
+    agentFingerprint: (opts.agentFingerprint || "").trim() || null,
+    nonce: (opts.nonce || "").trim() || null,
+    requireAll: !!opts.requireAll,
+  };
+}
+
+/** Check one file. Never throws: every outcome is in the result. */
+export function verify(text, opts = {}) {
+  let doc;
+  try {
+    doc = parse(typeof text === "string" ? text.replace(/^\uFEFF/, "") : "");
+  } catch (e) {
+    return { kind: null, status: "unreadable", headline: `not a JSON file (${e instanceof JsonError ? e.message : "cannot read"})`,
+      lines: [], gaps: [], notes: [], trust: [] };
+  }
+  const kind = detect(doc);
+  if (kind === null) {
+    return { kind: null, status: "unreadable", headline: "not a Provenza evidence file this page knows",
+      lines: [], gaps: [], notes: [], trust: [] };
+  }
+  if (!RUN[kind]) {
+    return { kind, status: "unreadable", headline: `${kind}: checked by tools/provenza_audit.py; not yet on this page`,
+      lines: [], gaps: [], notes: [], trust: [] };
+  }
+  const o = options(opts);
+  try {
+    const r = RUN[kind](doc, o);
+    const gaps = r.gaps || [];
+    const failed = gaps.length > 0 && (r.failIfGaps || !!opts.requireFull);
+    const notes = r.notes || [];
+    return { kind, status: failed ? "failed" : (gaps.length ? "gaps" : "verified"), headline: r.headline,
+      lines: r.lines || [], gaps, notes, trust: [], unpinned: notes.includes(NOTE_NO_PIN) };
+  } catch (e) {
+    if (e instanceof TrustFail) {
+      return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: e.lines };
+    }
+    if (e instanceof Fail) return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: [] };
+    // what the Python tool reports as a malformed file
+    return { kind, status: "failed", headline: `malformed file: ${e && e.message ? e.message : String(e)}`,
+      lines: [], gaps: [], notes: [], trust: [] };
+  }
+}

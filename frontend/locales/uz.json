@@ -3154,7 +3154,7 @@
       "done": "{{when}} da tekshirildi: {{total}} ta nazorat nuqtasidan {{answered}} tasi to'xtatishni hali ham ushlab turganini javob berdi.",
       "holds": "hali ham ushlab turibdi",
       "no_answer": "javob yo'q - ikkalasi ham isbotlanmagan",
-      "verify_hint": "Uni bu serversiz tekshiring: python3 tools/provenza_audit.py stop-check stop-{{id}}-check-{{check}}.json --nonce {{nonce}}"
+      "verify_hint": "Uni bu serversiz tekshiring: python3 tools/provenza_audit.py stop-check stop-{{id}}-check-{{check}}.json --nonce={{nonce}}"
     }
   },
   "risk": {

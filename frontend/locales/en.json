@@ -3154,7 +3154,7 @@
       "done": "Checked at {{when}}: {{answered}} of {{total}} enforcement points answered that they still hold the stop.",
       "holds": "still holds",
       "no_answer": "no answer - not proven either way",
-      "verify_hint": "Check it without this server: python3 tools/provenza_audit.py stop-check stop-{{id}}-check-{{check}}.json --nonce {{nonce}}"
+      "verify_hint": "Check it without this server: python3 tools/provenza_audit.py stop-check stop-{{id}}-check-{{check}}.json --nonce={{nonce}}"
     }
   },
   "risk": {

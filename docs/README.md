@@ -45,6 +45,7 @@
 - [Tamper-evident audit log](audit-proofs.md): hash chain, signed checkpoints, RFC 3161 time-stamps, offline proofs, publication to Sigstore Rekor and S3, [public test vectors](audit-proofs.md#test-vectors)
 - [Incident bundle](incident-bundle.md): one file to investigate an agent incident - what the agent did, asked for and was refused, and who vouches for each line
 - [Proof of Authority](proof-of-authority.md): who allowed an agent action, every link signed, checked offline; completeness of an agent's actions
+- [Offline verifier](offline-verifier.md): one HTML page that checks receipts, Proofs of Authority and stop receipts in the browser, with no install and no network
 - [Security model](security-model.md): what is guaranteed, and what is not
 - [Assurance case](assurance-case.md): threat model, trust boundaries, design principles, and how common weaknesses are countered
 - [Limits](limits.md): what Provenza does not cover

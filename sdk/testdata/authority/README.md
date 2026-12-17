@@ -7,6 +7,8 @@ only Python and `cryptography`. The audit key to give it is
 `keys.audit` in [`../authority-vectors.json`](../authority-vectors.json):
 `SHA256:eGqZEV9vETiYd0NBuV+b83UmkBsS7Zet6FclYaVINss`. In real use the key comes
 from outside the file ([Check it](../../../docs/proof-of-authority.md#check-it)).
+Or drop any of them on the [offline verifier](../../../docs/offline-verifier.md)
+page, with the same key under *What you trust*.
 
 ## Allowed, denied, missing authority
 

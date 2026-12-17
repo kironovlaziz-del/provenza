@@ -175,6 +175,9 @@ receipt (409 before). Check it without the server:
 python3 tools/provenza_audit.py stop stop-41.json --fingerprint SHA256:... [--passkey SHA256:...] [--require-all]
 ```
 
+The [offline verifier](offline-verifier.md) page checks the same file in a
+browser, as it checks a stop check below.
+
 ```text
 VERIFIED  stop 41 (team 'Billing') by user 3 at 2026-12-17T10:02:11.000000Z: 2 of 3 enforcement point(s) acknowledged it, each signed with its own key
           ...
@@ -227,8 +230,11 @@ once per stop. On the page, **Check that it still holds** under a stop's
 receipt makes the nonce in your browser and shows the answers. Offline:
 
 ```bash
-python3 tools/provenza_audit.py stop-check stop-41-check-5.json --nonce q3Wk... [--fingerprint SHA256:...] [--require-all]
+python3 tools/provenza_audit.py stop-check stop-41-check-5.json --nonce=q3Wk... [--fingerprint SHA256:...] [--require-all]
 ```
+
+Give the nonce with `=`, as above: a nonce can start with `-`, which a shell
+command would otherwise read as an option.
 
 It checks that every answer names your nonce, this stop and this check, and
 verifies with the point's key - with the signed release in the file, the key

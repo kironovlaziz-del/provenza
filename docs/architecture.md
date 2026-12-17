@@ -17,7 +17,7 @@ is guaranteed and what is not is in the [security model](security-model.md).
 | **Endpoint agent** (`agent/`) | employees' computers | Reports which AI tools and services a computer uses (Shadow AI discovery). |
 | **Browser extension** (`extension/`) | employees' browsers | Reports which AI sites are used; can block them by policy. |
 | **SDKs** (`sdk/python`, `sdk/js`, `sdk/go`) | inside an agent | Sign and send the agent's checks and records; verify evidence. |
-| **Offline verifier** (`tools/provenza_audit.py`) | anywhere | Checks an exported audit log, a proof or a Proof of Authority without trusting the server. |
+| **Offline verifier** (`tools/provenza_audit.py`, and [`provenza-verify.html`](offline-verifier.md) in a browser) | anywhere | Checks an exported audit log, a proof or a Proof of Authority without trusting the server. |
 
 ## Actors
 

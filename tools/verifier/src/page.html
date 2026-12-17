@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<!-- Provenza offline verifier - built from tools/verifier/ (npm run build); do not edit the built file. -->
+<!-- Copyright (c) 2026 Laziz Kironov. Licensed under the Apache License, Version 2.0. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Provenza offline verifier</title>
+<style>
+:root { color-scheme: light dark; --bg: #fff; --fg: #111; --muted: #666; --line: #ddd; --ok: #0a7a3b; --warn: #9a6400; --bad: #b3261e; --card: #f7f7f8; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111; --fg: #eee; --muted: #aaa; --line: #333; --ok: #4cc38a; --warn: #f0b429; --bad: #ff6b60; --card: #1a1a1c; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 880px; margin: 0 auto; padding: 24px 20px 64px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+h1 { font-size: 24px; margin: 0 0 8px; }
+h3 { font-size: 15px; margin: 16px 0 6px; }
+.lead, .muted { color: var(--muted); }
+button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+#drop { border: 2px dashed var(--line); border-radius: 12px; padding: 28px; text-align: center; margin: 20px 0 8px; }
+#drop.over { border-color: var(--fg); }
+#drop label.btn { display: inline-block; margin-top: 10px; padding: 8px 14px; border-radius: 8px; background: var(--fg); color: var(--bg); cursor: pointer; }
+#file { position: absolute; left: -9999px; }
+textarea, input[type=text] { width: 100%; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+textarea#paste { height: 90px; }
+details { margin: 16px 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+summary { cursor: pointer; font-weight: 600; }
+.field { margin: 12px 0; }
+.field label { font-weight: 600; display: block; }
+.help { font-size: 13px; color: var(--muted); margin: 2px 0 6px; }
+.result { margin-top: 24px; border-radius: 12px; padding: 18px 20px; background: var(--card); border-left: 6px solid var(--line); }
+.result.verified { border-color: var(--ok); } .result.gaps { border-color: var(--warn); } .result.failed, .result.unreadable { border-color: var(--bad); }
+.badge { font-size: 26px; font-weight: 800; letter-spacing: .02em; }
+.verified .badge { color: var(--ok); } .gaps .badge { color: var(--warn); } .failed .badge, .unreadable .badge { color: var(--bad); }
+.summary { font-size: 17px; margin: 4px 0 12px; }
+.headline { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; word-break: break-word; }
+.result ul { margin: 0; padding-left: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; word-break: break-word; }
+.gaps h3 { color: var(--warn); }
+footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 data-t="title">Provenza offline verifier</h1>
+    <button id="lang" type="button">O'zbekcha</button>
+  </header>
+  <p class="lead" data-t="lead"></p>
+  <div id="drop">
+    <div data-t="drop"></div>
+    <input id="file" type="file" accept=".json,application/json">
+    <label for="file" class="btn" data-t="choose"></label>
+    <div id="file-name" class="muted"></div>
+  </div>
+  <textarea id="paste" aria-label="paste" placeholder="{ ... }"></textarea>
+  <div class="help" data-t="paste"></div>
+  <details>
+    <summary data-t="pinsTitle"></summary>
+    <div class="field"><label for="pin-audit" data-t="audit"></label><div class="help" data-t="auditHelp"></div><textarea id="pin-audit" rows="2"></textarea></div>
+    <div class="field"><label for="pin-passkeys" data-t="passkeys"></label><div class="help" data-t="passkeysHelp"></div><textarea id="pin-passkeys" rows="2"></textarea></div>
+    <div class="field"><label for="pin-agent" data-t="agent"></label><div class="help" data-t="agentHelp"></div><input id="pin-agent" type="text"></div>
+    <div class="field"><label for="pin-nonce" data-t="nonce"></label><div class="help" data-t="nonceHelp"></div><input id="pin-nonce" type="text"></div>
+    <div class="field"><label><input id="require-all" type="checkbox"> <span data-t="requireAll"></span></label></div>
+  </details>
+  <button id="check" class="primary" type="button" data-t="check"></button>
+  <div id="result" class="result" hidden aria-live="polite"></div>
+  <footer><div data-t="offline"></div><div data-t="privacy"></div><div>Source: tools/verifier in github.com/kironovlaziz-del/provenza - the same checks as tools/provenza_audit.py.</div></footer>
+</main>
+<script>@SCRIPT@</script>
+</body>
+</html>
