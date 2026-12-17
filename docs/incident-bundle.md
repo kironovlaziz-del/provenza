@@ -43,7 +43,8 @@ server's.
         --passkey SHA256:<a person's passkey> [--list N] [--require-full]
 
 It checks every signed piece offline (no code shared with the server) and
-prints one timeline:
+prints one timeline. Without Python, the [offline verifier](offline-verifier.md)
+page checks the same file in a browser and shows the same timeline:
 
     VERIFIED  incident #42 (rogue_agent_quarantined, critical) of agent 7 "billing-bot"
               window 2026-11-16 09:40:00 UTC - 2026-11-16 10:55:00 UTC

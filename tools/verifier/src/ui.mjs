@@ -25,7 +25,14 @@ const T = {
     agentHelp: "From the agent's page, to check the agent signed with its own key.",
     nonce: "Your nonce (for a stop check)",
     nonceHelp: "The nonce you asked with: the answers must name it, so they cannot be older than your question.",
-    requireAll: "Fail unless every link is proven (every enforcement point answered, nothing rests on the server's word)",
+    publishing: "The organization's publishing key fingerprints (Sigstore Rekor)",
+    publishingHelp: "From its Audit Log page: the key that publishes its checkpoints in Rekor. One per line.",
+    pinned: "A checkpoint you saved earlier (for a consistency proof)",
+    pinnedHelp: "Your own copy: the proof must extend exactly that checkpoint, so the server cannot choose the older end.",
+    rekor: "Another Rekor log's public key (PEM)",
+    rekorHelp: "Only for an organization that publishes to its own Rekor log; the public Sigstore log is built in.",
+    requireAll: "Fail unless every link is proven (every enforcement point answered, a checkpoint published in Rekor, nothing rests on the server's word)",
+    timeline: "Timeline (who vouches for each line)",
     verified: "VERIFIED",
     gaps: "VERIFIED, WITH GAPS",
     failed: "NOT VERIFIED",
@@ -61,7 +68,14 @@ const T = {
     agentHelp: "Agent sahifasidan - agent o'z kaliti bilan imzolaganini tekshirish uchun.",
     nonce: "Sizning nonce (to'xtatishni tekshirish uchun)",
     nonceHelp: "Siz so'ragan nonce: javoblar uni ko'rsatishi shart, shuning uchun ular savolingizdan eski bo'lolmaydi.",
-    requireAll: "Har bir bog'lanish isbotlanmasa, rad etilsin (har bir nazorat nuqtasi javob bergan, hech narsa serverning so'ziga tayanmaydi)",
+    publishing: "Tashkilotning e'lon qilish kaliti barmoq izlari (Sigstore Rekor)",
+    publishingHelp: "Uning Audit jurnali sahifasidan: nazorat nuqtalarini Rekor'da e'lon qiladigan kalit. Har biri alohida qatorda.",
+    pinned: "Avval saqlab qo'ygan nazorat nuqtangiz (izchillik isboti uchun)",
+    pinnedHelp: "O'z nusxangiz: isbot aynan shu nazorat nuqtasini davom ettirishi shart, shunda eski uchini server tanlay olmaydi.",
+    rekor: "Boshqa Rekor jurnalining ochiq kaliti (PEM)",
+    rekorHelp: "Faqat o'z Rekor jurnalida e'lon qiladigan tashkilot uchun; ommaviy Sigstore jurnali ichida bor.",
+    requireAll: "Har bir bog'lanish isbotlanmasa, rad etilsin (har bir nazorat nuqtasi javob bergan, nazorat nuqtasi Rekor'da e'lon qilingan, hech narsa serverning so'ziga tayanmaydi)",
+    timeline: "Vaqt chizig'i (har bir qatorga kim kafolat beradi)",
     verified: "TASDIQLANDI",
     gaps: "TASDIQLANDI, BO'SHLIQLAR BILAN",
     failed: "TASDIQLANMADI",
@@ -92,10 +106,14 @@ const KINDS_UZ = {
   consistency: "Audit jurnali izchillik isboti",
   stop: "To'xtatish kvitansiyasi (kill switch)",
   stop_check: "To'xtatishni tekshirish (hali ham to'xtatilganmi?)",
+  incident: "Hodisa to'plami (incident bundle)",
+  revocations: "Agent Manifest bekor qilishlar ro'yxati",
+  trace: "TRACE ishonch yozuvi",
 };
 
 let lang = (navigator.language || "en").toLowerCase().startsWith("uz") ? "uz" : "en";
 let lastText = null;
+let pinnedText = "";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -129,7 +147,7 @@ function check(text) {
   const opts = {
     fingerprints: $("pin-audit").value, passkeys: $("pin-passkeys").value,
     agentFingerprint: $("pin-agent").value, nonce: $("pin-nonce").value, requireAll: $("require-all").checked,
-    requireFull: $("require-all").checked,
+    publishingKeys: $("pin-publishing").value, rekorKeys: $("pin-rekor").value, pinned: pinnedText,
   };
   const r = verify(text, opts);
   const out = $("result");
@@ -150,6 +168,7 @@ function check(text) {
   }
   out.append(el("p", "headline", r.headline));
   if (r.lines.length) out.append(section(t.details, r.lines, "lines"));
+  if (r.timeline && r.timeline.length) out.append(section(t.timeline, r.timeline, "timeline"));
   if (r.gaps.length) out.append(section(t.notProven, r.gaps, "gaps"));
   if (r.trust.length) out.append(section(t.trustChain, r.trust, "trust"));
   if (r.notes.length) out.append(section(t.notes, r.notes, "notes"));
@@ -181,7 +200,18 @@ function init() {
     const text = $("paste").value.trim() ? $("paste").value : lastText;
     if (text) check(text);
   });
-  for (const id of ["pin-audit", "pin-passkeys", "pin-agent", "pin-nonce", "require-all"]) {
+  $("pinned-file").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      pinnedText = String(reader.result);
+      $("pinned-name").textContent = file.name;
+      if (lastText !== null) check(lastText);
+    };
+    reader.readAsText(file);
+  });
+  for (const id of ["pin-audit", "pin-passkeys", "pin-agent", "pin-nonce", "pin-publishing", "pin-rekor", "require-all"]) {
     $(id).addEventListener("change", () => { if (lastText !== null) check(lastText); });
   }
   applyLang();

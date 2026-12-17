@@ -39,6 +39,7 @@ summary { cursor: pointer; font-weight: 600; }
 .headline { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; word-break: break-word; }
 .result ul { margin: 0; padding-left: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; word-break: break-word; }
 .gaps h3 { color: var(--warn); }
+.timeline ul { list-style: none; padding-left: 0; }
 footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
 </style>
 </head>
@@ -63,6 +64,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     <div class="field"><label for="pin-passkeys" data-t="passkeys"></label><div class="help" data-t="passkeysHelp"></div><textarea id="pin-passkeys" rows="2"></textarea></div>
     <div class="field"><label for="pin-agent" data-t="agent"></label><div class="help" data-t="agentHelp"></div><input id="pin-agent" type="text"></div>
     <div class="field"><label for="pin-nonce" data-t="nonce"></label><div class="help" data-t="nonceHelp"></div><input id="pin-nonce" type="text"></div>
+    <div class="field"><label for="pin-publishing" data-t="publishing"></label><div class="help" data-t="publishingHelp"></div><textarea id="pin-publishing" rows="2"></textarea></div>
+    <div class="field"><label for="pinned-file" data-t="pinned"></label><div class="help" data-t="pinnedHelp"></div><input id="pinned-file" type="file" accept=".json,application/json"> <span id="pinned-name" class="muted"></span></div>
+    <div class="field"><label for="pin-rekor" data-t="rekor"></label><div class="help" data-t="rekorHelp"></div><textarea id="pin-rekor" rows="3" placeholder="-----BEGIN PUBLIC KEY-----"></textarea></div>
     <div class="field"><label><input id="require-all" type="checkbox"> <span data-t="requireAll"></span></label></div>
   </details>
   <button id="check" class="primary" type="button" data-t="check"></button>

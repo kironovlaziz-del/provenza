@@ -152,7 +152,8 @@ python3 tools/provenza_audit.py revocations revocations.json --fingerprint SHA25
 checks that the list runs from the first revocation to the newest it names
 with none missing, removed, renumbered or altered, that each is in the signed
 log, and that each record verifies as the SDK checks it; `--crl` writes the
-verified records for `FileCRL`. What it cannot show: a revocation made after
+verified records for `FileCRL`. The [offline verifier](offline-verifier.md)
+page checks the same list in a browser. What it cannot show: a revocation made after
 the list was issued. A newer list must still begin with every revocation an
 older one held.
 

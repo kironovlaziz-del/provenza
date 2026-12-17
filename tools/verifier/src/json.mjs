@@ -52,7 +52,10 @@ export function strict(obj) {
 }
 
 /** Parse JSON text into the values above. */
-export function parse(text) {
+/** JSON as Python's json reads it. A key given twice is refused, as the
+ *  audit tool's loader refuses it; with lastWins, the last one is kept, as
+ *  a bare json.loads keeps it (what the tool uses inside signed blobs). */
+export function parse(text, { lastWins = false } = {}) {
   let i = 0;
   const ws = () => { while (i < text.length && " \t\n\r".includes(text[i])) i++; };
   const fail = (what) => { throw new JsonError(`${what} at character ${i}`); };
@@ -69,7 +72,7 @@ export function parse(text) {
         ws();
         if (text[i] !== '"') fail("expected a key");
         const k = string();
-        if (seen.has(k)) fail(`duplicate key ${JSON.stringify(k)}`);
+        if (seen.has(k) && !lastWins) fail(`duplicate key ${JSON.stringify(k)}`);
         seen.add(k);
         ws();
         if (text[i] !== ":") fail("expected ':'");
@@ -283,4 +286,51 @@ export function int(v) {
   if (typeof v === "number") return v;
   if (v instanceof PyNum) return v.value;
   return v;
+}
+
+/** Python's bool(v) for a JSON value: empty containers, "", 0, 0.0 and None
+ *  are false. */
+export function truthy(v) {
+  if (v === null || v === undefined || v === false) return false;
+  if (v === true) return true;
+  if (typeof v === "string") return v.length > 0;
+  if (typeof v === "number") return v !== 0;
+  if (v instanceof PyNum) return v.value !== 0;
+  if (Array.isArray(v)) return v.length > 0;
+  return Object.keys(v).length > 0;
+}
+
+/** Python's d[k]: a missing key, or a value that cannot be indexed so, is an
+ *  error (what the audit tool reports as a malformed file). */
+export function at(d, k) {
+  if (Array.isArray(d)) {
+    if (!Number.isInteger(k)) throw new TypeError("list indices must be integers");
+    const i = k < 0 ? d.length + k : k;
+    if (i < 0 || i >= d.length) throw new RangeError("list index out of range");
+    return d[i];
+  }
+  if (d === null || typeof d !== "object" || d instanceof PyNum) throw new TypeError(`cannot read ${String(k)} of ${show(d)}`);
+  if (!Object.prototype.hasOwnProperty.call(d, k)) throw new KeyMissing(k);
+  return d[k];
+}
+
+/** Python's d.get(k), on a value that must be a dict. */
+export function pget(d, k) {
+  if (d === null || typeof d !== "object" || Array.isArray(d) || d instanceof PyNum) {
+    throw new TypeError(`${show(d)} has no attribute 'get'`);
+  }
+  return get(d, k);
+}
+
+/** A key for a Python dict or set: 1, 1.0 and True are one key. */
+export function pyKey(v) {
+  if (typeof v === "string") return "s" + v;
+  if (v === null) return "N";
+  if (typeof v === "boolean") return "n" + (v ? 1 : 0);
+  if (v instanceof PyNum) {
+    if (v.int) return "n" + v.text;
+    return Number.isInteger(v.value) ? "n" + BigInt(v.value).toString() : "n" + String(v.value);
+  }
+  if (typeof v === "number") return "n" + (Number.isInteger(v) ? BigInt(v).toString() : String(v));
+  throw new TypeError("unhashable type");
 }

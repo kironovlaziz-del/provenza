@@ -36,7 +36,10 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None or not (VER / "node
 # the Python command for each kind, and how each option is spelled there
 COMMAND = {"receipt": "receipt", "authority": "authority", "completeness": "completeness", "release": "release",
            "audit_proof": "verify", "checkpoint": "checkpoint", "consistency": "consistency", "stop": "stop",
-           "stop_check": "stop-check"}
+           "stop_check": "stop-check", "incident": "incident", "revocations": "revocations", "trace": "trace"}
+REQUIRE = {"stop": "--require-all", "stop_check": "--require-all", "authority": "--require-full",
+           "completeness": "--require-full", "incident": "--require-full", "revocations": "--require-full",
+           "checkpoint": "--require-rekor", "consistency": "--require-rekor"}
 
 
 def _argv(kind, path, opts):
@@ -44,15 +47,26 @@ def _argv(kind, path, opts):
     if kind != "release":
         for fp in opts.get("fingerprints") or []:
             argv += ["--fingerprint", fp]
-    for fp in opts.get("passkeys") or []:
-        argv += ["--approver-passkey" if kind == "receipt" else "--passkey", fp]
-    if opts.get("agentFingerprint") and kind in ("receipt", "authority"):
+    if kind in ("receipt", "release", "authority", "incident", "stop", "stop_check"):
+        for fp in opts.get("passkeys") or []:
+            argv += ["--approver-passkey" if kind == "receipt" else "--passkey", fp]
+    if opts.get("agentFingerprint") and kind in ("receipt", "authority", "incident"):
         argv += ["--agent-fingerprint", opts["agentFingerprint"]]
     if opts.get("nonce") and kind == "stop_check":
         argv += [f"--nonce={opts['nonce']}"]   # a nonce may start with "-"
-    if opts.get("requireAll"):
-        argv += ["--require-all"] if kind in ("stop", "stop_check") else (
-            ["--require-full"] if kind in ("authority", "completeness") else [])
+    if kind in ("checkpoint", "consistency"):
+        for fp in opts.get("publishingKeys") or []:
+            argv += ["--publishing-key", fp]
+        for i, pem in enumerate(opts.get("rekorKeys") or []):
+            key = path.with_suffix(f".rekor{i}.pem")
+            key.write_text(pem)
+            argv += ["--rekor-key", str(key)]
+        if opts.get("pinned") and kind == "consistency":
+            pinned = path.with_suffix(".pinned.json")
+            pinned.write_text(opts["pinned"])
+            argv += ["--pinned", str(pinned)]
+    if opts.get("requireAll") and kind in REQUIRE:
+        argv += [REQUIRE[kind]]
     return argv
 
 
@@ -191,24 +205,50 @@ def test_pins_given_or_wrong(tmp_path):
 
 # ---------------------------------------------------------------------------- the audit vectors
 
+def _vector_options(a):
+    o = {"fingerprints": a.get("fingerprint") or [], "publishingKeys": a.get("publishing_key") or [],
+         "requireAll": bool(a.get("require_rekor"))}
+    if a.get("rekor_key"):
+        o["rekorKeys"] = [a["rekor_key"]]
+    if a.get("pinned"):
+        o["pinned"] = json.dumps(a["pinned"])
+    return o
+
+
+KIND = {"verify": "audit_proof", "checkpoint": "checkpoint", "consistency": "consistency"}
+
+
 def test_the_audit_vectors(tmp_path):
     """sdk/testdata/audit-vectors.json, as the page reads them: the expected
-    verdict of every proof, checkpoint, consistency and key-rotation case."""
+    verdict of every proof, checkpoint, consistency, key-rotation and Rekor
+    case (a real Sigstore entry among them). RFC 3161 time-stamps are left to
+    the command line, which needs the authority's certificate."""
     vec = json.loads(VECTORS.read_text())
     runs = []
     for c in vec["cases"]:
-        a = c["args"]
-        if c["command"] not in ("verify", "checkpoint", "consistency") or "tsa_ca" in a or "rekor_key" in a \
-                or "require_rekor" in a or "pinned" in a:
-            continue                                     # time-stamps, Rekor and pinned files: the CLI's
+        if "tsa_ca" in c["args"]:
+            continue
         path = tmp_path / (c["name"].replace("/", "_") + ".json")
         path.write_text(json.dumps(c["document"]))
-        runs.append((c, path, {"fingerprints": a.get("fingerprint") or []}))
+        runs.append((c, path, _vector_options(c["args"])))
     results = _js([{"file": str(p), "options": o} for _, p, o in runs])
-    wrong = [f"{c['name']}: expected {c['expect']}, page {r['status']} ({r['headline'][:120]})"
+    wrong = [f"{c['name']}: expected {c['expect']}, page {r['status']} ({r['headline'][:160]})"
              for (c, _, _), r in zip(runs, results) if _ok(r) != (c["expect"] == "verified")]
     assert not wrong, "\n".join(wrong)
-    assert len(runs) >= 25
+    assert len(runs) >= 38
+
+
+def test_rekor_and_pinned_vectors_altered(tmp_path):
+    vec = {c["name"]: c for c in json.loads(VECTORS.read_text())["cases"]}
+    cases = []
+    for name in ("rekor/valid", "sigstore/valid", "consistency/valid-pinned", "rotation/valid", "consistency/valid"):
+        c = vec[name]
+        cases.append((name, KIND[c["command"]], c["document"], _vector_options(c["args"])))
+        if c["args"].get("require_rekor"):
+            o = dict(_vector_options(c["args"]), requireAll=False, publishingKeys=[])
+            cases.append((name + " (Rekor not required)", KIND[c["command"]], c["document"], o))
+    n, ok = _cross(tmp_path, cases, mutants=60, seed=5)
+    assert ok >= len(cases) and n > 400
 
 
 # ---------------------------------------------------------------------------- stops, releases (made here)
@@ -262,3 +302,98 @@ async def test_stops_and_releases(client, admin_token, db_session, tmp_path):
     ]
     n, ok = _cross(tmp_path, cases, mutants=40, seed=11)
     assert ok >= 5 and n > 250
+
+
+# ---------------------------------------------------------------------------- incidents, revocations, TRACE (made here)
+
+async def test_incident_bundles(client, admin_token, db_session, tmp_path):
+    from app.services import audit_proofs
+    from tests.conftest import auth_headers
+    from tests.test_incident_bundle import _bundle, _story
+    from tests.test_stop_receipt import K, P, Asked, _nonce, _only_proxy, _stop
+
+    agent, incident_id = await _story(client, admin_token, db_session)
+    plain = await _bundle(client, admin_token, incident_id)
+    pk, proxy, preg = await _only_proxy(client, admin_token, db_session)
+    stop = await _stop(client, admin_token, "agent", agent["id"])
+    await client.post(f"{P}/stop-acks", json=pk.ack(preg["org_id"], stop["id"], "egress_proxy", preg["proxy_id"],
+                                                    {"refuses": "agents", "agents": [agent["id"]]}), headers=proxy)
+    nonce = _nonce()
+    check = (await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": nonce},
+                               headers=auth_headers(admin_token))).json()
+    me = Asked(pk, preg["org_id"], stop["id"], "egress_proxy", preg["proxy_id"])
+    await client.post(f"{P}/stop-attestations", json=me.answer(check["id"], nonce), headers=proxy)
+    await audit_proofs.checkpoint(db_session, preg["org_id"])
+    with_stops = await _bundle(client, admin_token, incident_id)
+    assert any(s["receipt"] for s in with_stops["stops"])
+
+    unsigned = copy.deepcopy(plain)               # what rests on the server's word
+    for c in unsigned["checks"]:
+        c["requested"] = None
+    unsigned["audit"] = [p for p in unsigned["audit"] if p["record"]["payload"]["action"] != "quarantined"]
+    afp = plain["agent"]["key_fingerprint"]
+    cases = [
+        ("incident", "incident", plain, {"agentFingerprint": afp}),
+        ("incident, require full", "incident", plain, {"requireAll": True}),
+        ("incident, another agent key", "incident", plain, {"agentFingerprint": "SHA256:" + "D" * 43}),
+        ("incident with stops", "incident", with_stops, {}),
+        ("incident with stops, require full", "incident", with_stops, {"requireAll": True}),
+        ("incident, unsigned checks", "incident", unsigned, {}),
+        ("incident, unsigned checks, require full", "incident", unsigned, {"requireAll": True}),
+    ]
+    n, ok = _cross(tmp_path, cases, mutants=50, seed=13)
+    assert ok >= 4 and n > 300
+
+
+async def test_revocation_lists(client, admin_token, db_session, tmp_path):
+    from app.services import audit_proofs
+    from tests.conftest import auth_headers
+    from tests.test_kill_switch import _agent, _stop
+    from tests.test_manifest_revocation import M, _manifest
+
+    agents = [await _agent(client, admin_token) for _ in range(3)]
+    for a in agents:
+        await _manifest(client, admin_token, a["id"])
+        await _stop(client, admin_token, "agent", a["id"])
+    from app.models.agent import Agent
+    org_id = (await db_session.get(Agent, agents[0]["id"])).org_id
+    await audit_proofs.checkpoint(db_session, org_id)
+    inv = (await client.get(f"{M}/revocations", headers=auth_headers(admin_token))).json()
+    assert len(inv["revocations"]) >= 3 and all(e["audit_proof"] for e in inv["revocations"])
+    fp = inv["key"]["fingerprint"]
+    empty = dict(inv, revocations=[])
+    cases = [
+        ("revocations", "revocations", inv, {"fingerprints": [fp]}),
+        ("revocations, nothing pinned", "revocations", inv, {}),
+        ("revocations, another key pinned", "revocations", inv, {"fingerprints": ["SHA256:" + "E" * 43]}),
+        ("revocations, empty", "revocations", empty, {}),
+        ("revocations, empty, require full", "revocations", empty, {"requireAll": True}),
+    ]
+    n, ok = _cross(tmp_path, cases, mutants=50, seed=17)
+    assert ok >= 3 and n > 200
+
+
+async def test_trace_records(client, admin_token, tmp_path):
+    from tests.conftest import auth_headers
+    from tests.delegation_helpers import delegation_body
+    from tests.test_pvp_receipts import _act, _agent
+
+    h = auth_headers(admin_token)
+    agent = await _agent(client, admin_token)
+    action_id = await _act(client, admin_token, agent)
+    one = (await client.get(f"/api/v1/pvp/receipts/{action_id}/trace", headers=h)).json()
+    root, worker = await _agent(client, admin_token), await _agent(client, admin_token)
+    d = await client.post(f"/api/v1/agents/{root['id']}/delegate",
+                          json=delegation_body(root, worker["id"], "report", ["read"], tools=["db.read"]), headers=h)
+    chain_id = d.json()["chain_id"]
+    for i in range(2):
+        await _act(client, admin_token, worker, inp={"q": i}, chain_id=chain_id)
+    chain = (await client.get(f"/api/v1/pvp/chains/{chain_id}/trace", headers=h)).json()
+    cases = [
+        ("trace, one action", "trace", one, {}),
+        ("trace, its key pinned", "trace", one, {"fingerprints": [tool.check_trace(one, tool.Trust())[1]]}),
+        ("trace, another key pinned", "trace", one, {"fingerprints": ["SHA256:" + "F" * 43]}),
+        ("trace, a chain", "trace", chain, {}),
+    ]
+    n, ok = _cross(tmp_path, cases, mutants=60, seed=19)
+    assert ok >= 3 and n > 200

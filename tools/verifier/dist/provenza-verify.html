@@ -39,6 +39,7 @@ summary { cursor: pointer; font-weight: 600; }
 .headline { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; word-break: break-word; }
 .result ul { margin: 0; padding-left: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; word-break: break-word; }
 .gaps h3 { color: var(--warn); }
+.timeline ul { list-style: none; padding-left: 0; }
 footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
 </style>
 </head>
@@ -63,6 +64,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     <div class="field"><label for="pin-passkeys" data-t="passkeys"></label><div class="help" data-t="passkeysHelp"></div><textarea id="pin-passkeys" rows="2"></textarea></div>
     <div class="field"><label for="pin-agent" data-t="agent"></label><div class="help" data-t="agentHelp"></div><input id="pin-agent" type="text"></div>
     <div class="field"><label for="pin-nonce" data-t="nonce"></label><div class="help" data-t="nonceHelp"></div><input id="pin-nonce" type="text"></div>
+    <div class="field"><label for="pin-publishing" data-t="publishing"></label><div class="help" data-t="publishingHelp"></div><textarea id="pin-publishing" rows="2"></textarea></div>
+    <div class="field"><label for="pinned-file" data-t="pinned"></label><div class="help" data-t="pinnedHelp"></div><input id="pinned-file" type="file" accept=".json,application/json"> <span id="pinned-name" class="muted"></span></div>
+    <div class="field"><label for="pin-rekor" data-t="rekor"></label><div class="help" data-t="rekorHelp"></div><textarea id="pin-rekor" rows="3" placeholder="-----BEGIN PUBLIC KEY-----"></textarea></div>
     <div class="field"><label><input id="require-all" type="checkbox"> <span data-t="requireAll"></span></label></div>
   </details>
   <button id="check" class="primary" type="button" data-t="check"></button>
@@ -2965,7 +2969,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       double() {
         const { X: X1, Y: Y1, Z: Z1 } = this;
         let X3 = Fp2.ZERO, Y3 = Fp2.ZERO, Z3 = Fp2.ZERO;
-        let t0 = Fp2.mul(X1, X1);
+        let t02 = Fp2.mul(X1, X1);
         let t1 = Fp2.mul(Y1, Y1);
         let t2 = Fp2.mul(Z1, Z1);
         let t3 = Fp2.mul(X1, Y1);
@@ -2981,18 +2985,18 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         X3 = Fp2.mul(t3, X3);
         Z3 = Fp2.mul(b3, Z3);
         t2 = mulA(t2);
-        t3 = Fp2.sub(t0, t2);
+        t3 = Fp2.sub(t02, t2);
         t3 = mulA(t3);
         t3 = Fp2.add(t3, Z3);
-        Z3 = Fp2.add(t0, t0);
-        t0 = Fp2.add(Z3, t0);
-        t0 = Fp2.add(t0, t2);
-        t0 = Fp2.mul(t0, t3);
-        Y3 = Fp2.add(Y3, t0);
+        Z3 = Fp2.add(t02, t02);
+        t02 = Fp2.add(Z3, t02);
+        t02 = Fp2.add(t02, t2);
+        t02 = Fp2.mul(t02, t3);
+        Y3 = Fp2.add(Y3, t02);
         t2 = Fp2.mul(Y1, Z1);
         t2 = Fp2.add(t2, t2);
-        t0 = Fp2.mul(t2, t3);
-        X3 = Fp2.sub(X3, t0);
+        t02 = Fp2.mul(t2, t3);
+        X3 = Fp2.sub(X3, t02);
         Z3 = Fp2.mul(t2, t1);
         Z3 = Fp2.add(Z3, Z3);
         Z3 = Fp2.add(Z3, Z3);
@@ -3007,18 +3011,18 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         const { X: X1, Y: Y1, Z: Z1 } = this;
         const { X: X2, Y: Y2, Z: Z2 } = other;
         let X3 = Fp2.ZERO, Y3 = Fp2.ZERO, Z3 = Fp2.ZERO;
-        let t0 = Fp2.mul(X1, X2);
+        let t02 = Fp2.mul(X1, X2);
         let t1 = Fp2.mul(Y1, Y2);
         let t2 = Fp2.mul(Z1, Z2);
         let t3 = Fp2.add(X1, Y1);
         let t4 = Fp2.add(X2, Y2);
         t3 = Fp2.mul(t3, t4);
-        t4 = Fp2.add(t0, t1);
+        t4 = Fp2.add(t02, t1);
         t3 = Fp2.sub(t3, t4);
         t4 = Fp2.add(X1, Z1);
         let t5 = Fp2.add(X2, Z2);
         t4 = Fp2.mul(t4, t5);
-        t5 = Fp2.add(t0, t2);
+        t5 = Fp2.add(t02, t2);
         t4 = Fp2.sub(t4, t5);
         t5 = Fp2.add(Y1, Z1);
         X3 = Fp2.add(Y2, Z2);
@@ -3031,22 +3035,22 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         X3 = Fp2.sub(t1, Z3);
         Z3 = Fp2.add(t1, Z3);
         Y3 = Fp2.mul(X3, Z3);
-        t1 = Fp2.add(t0, t0);
-        t1 = Fp2.add(t1, t0);
+        t1 = Fp2.add(t02, t02);
+        t1 = Fp2.add(t1, t02);
         t2 = mulA(t2);
         t4 = Fp2.mul(b3, t4);
         t1 = Fp2.add(t1, t2);
-        t2 = Fp2.sub(t0, t2);
+        t2 = Fp2.sub(t02, t2);
         t2 = mulA(t2);
         t4 = Fp2.add(t4, t2);
-        t0 = Fp2.mul(t1, t4);
-        Y3 = Fp2.add(Y3, t0);
-        t0 = Fp2.mul(t5, t4);
+        t02 = Fp2.mul(t1, t4);
+        Y3 = Fp2.add(Y3, t02);
+        t02 = Fp2.mul(t5, t4);
         X3 = Fp2.mul(t3, X3);
-        X3 = Fp2.sub(X3, t0);
-        t0 = Fp2.mul(t3, t1);
+        X3 = Fp2.sub(X3, t02);
+        t02 = Fp2.mul(t3, t1);
         Z3 = Fp2.mul(t5, Z3);
-        Z3 = Fp2.add(Z3, t0);
+        Z3 = Fp2.add(Z3, t02);
         return new _Point(X3, Y3, Z3);
       }
       subtract(other) {
@@ -3895,8 +3899,8 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       }
     };
   }
-  function cleanBytes(...list) {
-    for (const t of list) {
+  function cleanBytes(...list2) {
+    for (const t of list2) {
       if (Array.isArray(t))
         for (const b of t)
           b.fill(0);
@@ -4397,7 +4401,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         for (let i = L; i < L + K; i++)
           s2.push(RejBoundedPoly(xofPrime.get(i & 255, i >> 8 & 255)));
         const s1Hat = s1.map((i) => crystals.NTT.encode(i.slice()));
-        const t0 = [];
+        const t02 = [];
         const t1 = [];
         const xof = XOF1282(rho);
         const t = newPoly(N);
@@ -4409,15 +4413,15 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
           }
           crystals.NTT.decode(t);
           const { r0, r1 } = polyPowerRound(polyAdd(t, s2[i]));
-          t0.push(r0);
+          t02.push(r0);
           t1.push(r1);
         }
         const publicKey = publicCoder.encode([rho, t1]);
         const tr = shake256(publicKey, { dkLen: TR_BYTES });
-        const secretKey = secretCoder.encode([rho, K_, tr, s1, s2, t0]);
+        const secretKey = secretCoder.encode([rho, K_, tr, s1, s2, t02]);
         xof.clean();
         xofPrime.clean();
-        cleanBytes(rho, rhoPrime, K_, s1, s2, s1Hat, t, t0, t1, tr, seedDst);
+        cleanBytes(rho, rhoPrime, K_, s1, s2, s1Hat, t, t02, t1, tr, seedDst);
         return {
           publicKey,
           secretKey
@@ -4463,7 +4467,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
             throw error;
           }
         })();
-        const [rho, _K, tr, s1, s2, t0] = decoded;
+        const [rho, _K, tr, s1, s2, t02] = decoded;
         const A = [];
         const xof = XOF1282(rho);
         for (let i = 0; i < K; i++) {
@@ -4477,7 +4481,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
           crystals.NTT.encode(s1[i]);
         for (let i = 0; i < K; i++) {
           crystals.NTT.encode(s2[i]);
-          crystals.NTT.encode(t0[i]);
+          crystals.NTT.encode(t02[i]);
         }
         const mu = externalMu ? msg : (
           // 6: µ ← H(tr||M, 512)
@@ -4522,7 +4526,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
               cleanBytes(cTilde, cs1, cHat, w1, w, z, y, h, cs2, r0);
               continue main_loop;
             }
-            const ct0 = crystals.NTT.decode(MultiplyNTTs(t0[i], cHat));
+            const ct0 = crystals.NTT.decode(MultiplyNTTs(t02[i], cHat));
             if (polyChknorm(ct0, GAMMA2)) {
               cleanBytes(cTilde, cs1, cHat, w1, w, z, y, h, cs2, r0, ct0);
               continue main_loop;
@@ -4538,7 +4542,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
           }
           x256.clean();
           const res = sigCoder.encode([cTilde, cs1, h]);
-          cleanBytes(cTilde, cs1, h, cHat, w1, w, z, y, rhoprime, s1, s2, t0, ...A);
+          cleanBytes(cTilde, cs1, h, cHat, w1, w, z, y, rhoprime, s1, s2, t02, ...A);
           if (!externalMu)
             cleanBytes(mu);
           return res;
@@ -4755,9 +4759,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       return false;
     }
   }
-  function derRead(buf, at) {
-    const tag = buf[at];
-    let len = buf[at + 1], off = at + 2;
+  function derRead(buf, at2) {
+    const tag = buf[at2];
+    let len = buf[at2 + 1], off = at2 + 2;
     if (len === void 0) throw new Error("DER: truncated");
     if (len & 128) {
       const n = len & 127;
@@ -4771,10 +4775,10 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
   }
   function derChildren(buf, node2) {
     const out = [];
-    for (let at = node2.start; at < node2.end; ) {
-      const c = derRead(buf, at);
+    for (let at2 = node2.start; at2 < node2.end; ) {
+      const c = derRead(buf, at2);
       out.push(c);
-      at = c.end;
+      at2 = c.end;
     }
     return out;
   }
@@ -4856,6 +4860,15 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     }
     return false;
   }
+  function verifyP256Der(spkiDer, sig, msg) {
+    try {
+      const key = parseSpki(spkiDer);
+      if (key.kind !== "p256") return false;
+      return p256.verify(sig, msg, key.point, { prehash: true, format: "der", lowS: false });
+    } catch {
+      return false;
+    }
+  }
 
   // src/json.mjs
   var PyNum = class {
@@ -4897,7 +4910,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
   function strict(obj) {
     return new Proxy(obj, STRICT);
   }
-  function parse(text) {
+  function parse(text, { lastWins = false } = {}) {
     let i = 0;
     const ws = () => {
       while (i < text.length && " 	\n\r".includes(text[i])) i++;
@@ -4921,7 +4934,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
           ws();
           if (text[i] !== '"') fail("expected a key");
           const k = string();
-          if (seen.has(k)) fail(`duplicate key ${JSON.stringify(k)}`);
+          if (seen.has(k) && !lastWins) fail(`duplicate key ${JSON.stringify(k)}`);
           seen.add(k);
           ws();
           if (text[i] !== ":") fail("expected ':'");
@@ -5137,6 +5150,43 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     if (typeof v === "number") return v;
     if (v instanceof PyNum) return v.value;
     return v;
+  }
+  function truthy(v) {
+    if (v === null || v === void 0 || v === false) return false;
+    if (v === true) return true;
+    if (typeof v === "string") return v.length > 0;
+    if (typeof v === "number") return v !== 0;
+    if (v instanceof PyNum) return v.value !== 0;
+    if (Array.isArray(v)) return v.length > 0;
+    return Object.keys(v).length > 0;
+  }
+  function at(d, k) {
+    if (Array.isArray(d)) {
+      if (!Number.isInteger(k)) throw new TypeError("list indices must be integers");
+      const i = k < 0 ? d.length + k : k;
+      if (i < 0 || i >= d.length) throw new RangeError("list index out of range");
+      return d[i];
+    }
+    if (d === null || typeof d !== "object" || d instanceof PyNum) throw new TypeError(`cannot read ${String(k)} of ${show(d)}`);
+    if (!Object.prototype.hasOwnProperty.call(d, k)) throw new KeyMissing(k);
+    return d[k];
+  }
+  function pget(d, k) {
+    if (d === null || typeof d !== "object" || Array.isArray(d) || d instanceof PyNum) {
+      throw new TypeError(`${show(d)} has no attribute 'get'`);
+    }
+    return get(d, k);
+  }
+  function pyKey(v) {
+    if (typeof v === "string") return "s" + v;
+    if (v === null) return "N";
+    if (typeof v === "boolean") return "n" + (v ? 1 : 0);
+    if (v instanceof PyNum) {
+      if (v.int) return "n" + v.text;
+      return Number.isInteger(v.value) ? "n" + BigInt(v.value).toString() : "n" + String(v.value);
+    }
+    if (typeof v === "number") return "n" + (Number.isInteger(v) ? BigInt(v).toString() : String(v));
+    throw new TypeError("unhashable type");
   }
 
   // src/core.mjs
@@ -5574,9 +5624,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     if (allowed && st.tools !== null && get(action, "action_type") !== "model_call" && !st.tools.some((t) => eq(t, get(action, "tool_name")))) {
       throw new Fail(`task: it does not include the tool ${show(get(action, "tool_name"))}, yet the action was allowed`);
     }
-    const at = get(action, "recorded_at");
+    const at2 = get(action, "recorded_at");
     const until = numValue(st.issued_at) + numValue(st.valid_hours) * 3600;
-    if (allowed && isInt(at) && !(numValue(st.issued_at) <= numValue(at) && numValue(at) <= until + CHECK_WINDOW)) {
+    if (allowed && isInt(at2) && !(numValue(st.issued_at) <= numValue(at2) && numValue(at2) <= until + CHECK_WINDOW)) {
       throw new Fail("task: the action was allowed outside the time the task was given for");
     }
     const fp = sessionSigned(m, "task");
@@ -5596,7 +5646,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       }
       if (!eq(get(est, "org_id"), st.org_id)) throw new Fail("task: ended in another organization");
       sessionSigned(end, "task end");
-      if (allowed && isInt(at) && numValue(est.issued_at) + CHECK_WINDOW < numValue(at)) {
+      if (allowed && isInt(at2) && numValue(est.issued_at) + CHECK_WINDOW < numValue(at2)) {
         throw new Fail("task: the action was allowed after the task was ended");
       }
     } else if (get(m, "status") === "ended") {
@@ -5816,7 +5866,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
 
   // src/authority.mjs
   function when(t) {
-    const d = new Date(numValue(t) * 1e3);
+    const d = new Date(numValue(t === true ? 1 : t === false ? 0 : t) * 1e3);
+    const y = d.getUTCFullYear();
+    if (Number.isNaN(y) || y < 1 || y > 9999) throw new RangeError("year is out of range");
     return d.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
   }
   function checkReleaseChain(docs, passkeyFps = null) {
@@ -6026,7 +6078,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     const [action, cp, fp] = checkReceipt(receipt, trust, agentFp);
     const lines2 = [], gaps = [];
     const allowed = get(action, "decision") === "allowed";
-    const orgId = cp.org_id, at = get(action, "recorded_at");
+    const orgId = cp.org_id, at2 = get(action, "recorded_at");
     if (get(doc, "org_id") !== null && !eq(doc.org_id, orgId)) {
       throw new Fail(`the file names organization ${show(doc.org_id)}, but the action is in the audit log of organization ${show(orgId)}`);
     }
@@ -6059,11 +6111,11 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       manifest = last.manifest;
       const lastSigned = signedBy[signedBy.length - 1][1];
       const times = (get(last, "signatures") || []).filter((x) => lastSigned.has(show(get(x, "user_id")))).map((x) => get(x.statement, "issued_at"));
-      if (allowed && isInt(at)) {
-        if (isInt(get(bundle, "not_after")) && numValue(at) > numValue(bundle.not_after) + CHECK_WINDOW) {
+      if (allowed && isInt(at2)) {
+        if (isInt(get(bundle, "not_after")) && numValue(at2) > numValue(bundle.not_after) + CHECK_WINDOW) {
           throw new Fail(`release #${show(rel.number)} had expired (not_after) when the action was recorded, yet the action was allowed`);
         }
-        if (times.length && times.every(isInt) && Math.min(...times.map(numValue)) > numValue(at) + CLOCK_SKEW) {
+        if (times.length && times.every(isInt) && Math.min(...times.map(numValue)) > numValue(at2) + CLOCK_SKEW) {
           throw new Fail(`release #${show(rel.number)} was signed after the action was recorded - it was not the release in force for it`);
         }
       }
@@ -6124,7 +6176,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         throw new Fail(`the delegation to agent ${show(action.agent_id)} does not pass on ${action.tool_name}, yet the action was allowed`);
       }
       const ttl = get(signedHop, "expires_in"), issued = get(signedHop, "issued_at");
-      if (allowed && isInt(at) && isInt(ttl) && numValue(ttl) > 0 && isInt(issued) && numValue(at) > numValue(issued) + numValue(ttl) + CHECK_WINDOW) {
+      if (allowed && isInt(at2) && isInt(ttl) && numValue(ttl) > 0 && isInt(issued) && numValue(at2) > numValue(issued) + numValue(ttl) + CHECK_WINDOW) {
         throw new Fail(`the delegation to agent ${show(action.agent_id)} (hop ${show(incoming.hop_id)}) had expired when the action was recorded, yet the action was allowed`);
       }
       verifiedRoot = get(deleg, "root_agent_id");
@@ -6316,7 +6368,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     for (const pt of get(receipt, "points") || []) {
       const where = `${show(get(pt, "point"))} ${show(get(pt, "point_id"))}`;
       const key = `${get(pt, "point")}:${show(get(pt, "point_id"))}`;
-      if (!(get(pt, "point") in STOP_SECTIONS) || seen.has(key)) throw new Fail(`${where}: not an enforcement point, or listed twice`);
+      if (!Object.prototype.hasOwnProperty.call(STOP_SECTIONS, get(pt, "point")) || seen.has(key)) throw new Fail(`${where}: not an enforcement point, or listed twice`);
       seen.add(key);
       if (get(pt, "result") !== "acknowledged") {
         if (!["not_reached", "no_key"].includes(get(pt, "result"))) throw new Fail(`${where}: unknown result '${show(get(pt, "result"))}'`);
@@ -6357,7 +6409,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     const seen = /* @__PURE__ */ new Set();
     for (const pt of get(result, "points") || []) {
       const key = `${get(pt, "point")}:${show(get(pt, "point_id"))}`;
-      if (!(get(pt, "point") in STOP_SECTIONS) || seen.has(key)) {
+      if (!Object.prototype.hasOwnProperty.call(STOP_SECTIONS, get(pt, "point")) || seen.has(key)) {
         throw new Fail(`${show(get(pt, "point"))} ${show(get(pt, "point_id"))}: not an enforcement point, or listed twice`);
       }
       seen.add(key);
@@ -6384,6 +6436,573 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     return `${kind} ${show(pt.point_id)}` + (get(pt, "name") ? ` (${pt.name})` : "");
   }
 
+  // src/more.mjs
+  var utf82 = (s) => new TextEncoder().encode(s);
+  function jcsNumber(x) {
+    if (x instanceof PyNum && x.int) throw new Error("integer outside the I-JSON range");
+    const v = numValue(x);
+    if (!Number.isFinite(v)) throw new Error("non-finite number");
+    return Object.is(v, -0) ? "0" : String(v);
+  }
+  function jcsString(s) {
+    let out = '"';
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c >= 55296 && c <= 57343) {
+        const n = s.charCodeAt(i + 1);
+        if (c > 56319 || !(n >= 56320 && n <= 57343)) throw new Error("a lone surrogate cannot be encoded");
+        out += s[i] + s[i + 1];
+        i++;
+        continue;
+      }
+      if (c === 34) out += '\\"';
+      else if (c === 92) out += "\\\\";
+      else if (c === 10) out += "\\n";
+      else if (c === 13) out += "\\r";
+      else if (c === 9) out += "\\t";
+      else if (c === 8) out += "\\b";
+      else if (c === 12) out += "\\f";
+      else if (c < 32) out += "\\u" + c.toString(16).padStart(4, "0");
+      else out += s[i];
+    }
+    return out + '"';
+  }
+  function jcs(v) {
+    const ser = (v2) => {
+      if (v2 === null) return "null";
+      if (v2 === true || v2 === false) return v2 ? "true" : "false";
+      if (isNum(v2)) return jcsNumber(v2);
+      if (typeof v2 === "string") return jcsString(v2);
+      if (Array.isArray(v2)) return "[" + v2.map(ser).join(",") + "]";
+      if (typeof v2 === "object") {
+        const keys = Object.keys(v2).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+        return "{" + keys.map((k) => jcsString(k) + ":" + ser(v2[k])).join(",") + "}";
+      }
+      throw new Error("not a JSON value");
+    };
+    return utf82(ser(v));
+  }
+  var jcsDigest = (v) => "sha256:" + hex(sha2562(jcs(v)));
+  function loadsBytes(bytes) {
+    let b = bytes;
+    if (b.length >= 3 && b[0] === 239 && b[1] === 187 && b[2] === 191) b = b.slice(3);
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(b);
+    return parse(text.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, ""), { lastWins: true });
+  }
+  function urlB64(text) {
+    if (typeof text !== "string") throw new TypeError("not a string");
+    const out = b64urlDecode(text);
+    if (out === null) throw new Error("Incorrect padding");
+    return out;
+  }
+  var REVOCATIONS_FORMAT = "provenza.manifest-revocations/1";
+  var REVOCATION_ENTITY = "agent_manifest_revocation";
+  var REVOCATION_FIELDS = ["manifest_id", "revoked_at", "reason", "revoked_by"];
+  function checkRevocations(doc, trust) {
+    if (get(doc, "format") !== REVOCATIONS_FORMAT) throw new Fail("not a Provenza manifest revocation list (format)");
+    const key = get(doc, "key") || {};
+    const pub = pget(truthy(key) ? key : {}, "public_key");
+    if (typeof pub !== "string") throw new Fail("the list names no key");
+    const kfp = fingerprint(pub, get(key, "pq_public_key"));
+    if (kfp !== get(key, "fingerprint")) throw new Fail("the list's key does not have the fingerprint it states");
+    const raw = b64decode(pub);
+    if (raw === null) throw new Error("Incorrect padding");
+    const kid = hex(sha2562(raw));
+    const entries = truthy(get(doc, "revocations")) ? doc.revocations : [];
+    let prev = null;
+    const fps = /* @__PURE__ */ new Set();
+    let i = 0;
+    for (const e of entries) {
+      i++;
+      const rec = truthy(pget(e, "record")) ? e.record : {};
+      if (!eq(get(e, "seq"), i)) {
+        throw new Fail(`revocation ${i}: the list goes on with number ${show(get(e, "seq"))} - one is missing or repeated`);
+      }
+      const fields = {};
+      for (const k of REVOCATION_FIELDS) fields[k] = pget(rec, k);
+      if (!REVOCATION_FIELDS.every((k) => typeof fields[k] === "string")) throw new Fail(`revocation ${i}: a signed field is missing`);
+      const h = hex(sha2562(jcs(fields)));
+      if (h !== get(e, "record_sha256")) throw new Fail(`revocation ${i}: its fields do not hash to record_sha256 - it was altered`);
+      if (!eq(get(e, "prev_record_sha256"), prev)) {
+        throw new Fail(`revocation ${i} does not follow revocation ${i - 1} - one between them was removed`);
+      }
+      if (!truthy(get(e, "audit_proof"))) throw new Fail(`revocation ${i} is not shown in the audit log`);
+      const [payload, , fp] = checkProof(e.audit_proof, trust);
+      fps.add(fp);
+      const meta = truthy(get(payload, "metadata")) ? payload.metadata : {};
+      if (!eq(get(payload, "org_id"), get(doc, "org_id")) || get(payload, "entity_type") !== REVOCATION_ENTITY || get(payload, "action") !== "agent_manifest_revoked") {
+        throw new Fail(`revocation ${i}: its audit record is not this organization's revocation`);
+      }
+      if (!eq(pget(meta, "seq"), i) || !eq(get(meta, "record_sha256"), h) || !eq(get(meta, "prev_record_sha256"), prev) || REVOCATION_FIELDS.some((k) => !eq(get(meta, k), fields[k]))) {
+        throw new Fail(`revocation ${i}: differs from the one the audit log recorded`);
+      }
+      if (get(rec, "signer_key_id") !== kid) throw new Fail(`revocation ${i}: signer_key_id does not name the list's key`);
+      const sig = get(rec, "revocation_signature");
+      if (typeof sig !== "string" || !verifyEd25519(pub, b64encode(urlB64(sig)), jcs(fields))) {
+        throw new Fail(`revocation ${i}: the signature does not verify with the list's key`);
+      }
+      prev = h;
+    }
+    if (entries.length && !fps.has(kfp) && !trust.has(kfp)) {
+      throw new Fail(`the records are signed by ${kfp}, which signed none of the checkpoints and you did not name`);
+    }
+    return [entries, fps, kfp];
+  }
+  var TRACE_PROFILE = "tag:agentrust-io.com,2026:trace-v0.2";
+  function checkTrace(doc, trust) {
+    if (get(doc, "format") !== "provenza.trace-export/1") throw new Fail("not a Provenza TRACE export (format)");
+    const jwt = truthy(get(doc, "jwt")) ? doc.jwt : "";
+    if (typeof jwt !== "string") throw new TypeError("jwt is not a string");
+    const parts = jwt.split(".");
+    if (parts.length !== 3) throw new Fail("jwt: not a compact JWS");
+    const header = loadsBytes(urlB64(parts[0])), claims = loadsBytes(urlB64(parts[1]));
+    if (pget(header, "alg") !== "EdDSA") throw new Fail("jwt: alg must be EdDSA");
+    if (pget(claims, "eat_profile") !== TRACE_PROFILE) throw new Fail("jwt: not a TRACE v0.2 record (eat_profile)");
+    if (get(doc, "claims") !== null && !eq(doc.claims, claims)) throw new Fail("the claims shown beside the JWT are not the signed ones");
+    const cnf = truthy(get(claims, "cnf")) ? claims.cnf : {};
+    const jwk = truthy(pget(cnf, "jwk")) ? cnf.jwk : {};
+    if (pget(jwk, "kty") !== "OKP" || get(jwk, "crv") !== "Ed25519") throw new Fail("cnf.jwk is not an Ed25519 key");
+    const pub = b64encode(urlB64(at(jwk, "x")));
+    const key = truthy(get(doc, "key")) ? doc.key : {};
+    if (pget(key, "public_key") !== pub) throw new Fail("the export's key is not the key in cnf.jwk");
+    const fp = fingerprint(pub, get(key, "pq_public_key"));
+    if (get(header, "kid") !== fp || get(jwk, "kid") !== fp) throw new Fail("kid does not name the signing key");
+    if (trust.size) requireTrust(fp, /* @__PURE__ */ new Map(), trust, "the trust record");
+    verifyPair(
+      "trust record",
+      pub,
+      get(key, "pq_public_key"),
+      b64encode(urlB64(parts[2])),
+      get(doc, "pq_signature"),
+      utf82(`${parts[0]}.${parts[1]}`)
+    );
+    const receipts = truthy(get(doc, "receipts")) ? doc.receipts : [];
+    const refs = /* @__PURE__ */ new Map();
+    for (const r of truthy(get(claims, "references")) ? claims.references : []) {
+      if (pget(r, "rel") === "pvp-receipt") refs.set(pyKey(at(r, "id")), r);
+    }
+    if (!receipts.length || refs.size !== receipts.length) throw new Fail("the export does not carry the receipts the record references");
+    for (const r of receipts) {
+      const action = truthy(pget(r, "action")) ? r.action : {};
+      const ref = refs.get("s" + show(pget(action, "action_id")));
+      if (ref === void 0 || pget(ref, "digest") !== jcsDigest(r)) throw new Fail("a receipt differs from the one the signed record references");
+      checkReceipt(r, trust);
+    }
+    const transcript = truthy(get(claims, "tool_transcript")) ? claims.tool_transcript : {};
+    if (pget(transcript, "hash") !== jcsDigest(receipts.map((r) => at(r, "action"))) || !eq(get(transcript, "call_count"), receipts.length)) {
+      throw new Fail("tool_transcript does not hash the actions carried");
+    }
+    return [claims, fp];
+  }
+  var AGENT_RELEASE_TYPE = "provenza.agent.release";
+  var INCIDENT_CONTEXT = ["kill_switch", "behavior_monitor", "policy_release", "agent_identity", "tool_registry"];
+  var DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  function validDate(y, m, d) {
+    if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1) return false;
+    const leap = y % 4 === 0 && y % 100 !== 0 || y % 400 === 0;
+    return d <= (m === 2 && leap ? 29 : DAYS[m - 1]);
+  }
+  function auditTime(payload) {
+    const t = at(payload, "created_at");
+    const m = typeof t === "string" && /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2}):(\d{1,2})\.(\d{1,6})Z$/.exec(t);
+    if (!m) throw new Error(`time data ${show(t)} does not match format`);
+    const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+    if (!validDate(y, mo, d) || h > 23 || mi > 59 || s > 59) throw new Error("time out of range");
+    return Date.UTC(y, mo - 1, d, h, mi, s) / 1e3 + Number("0." + m[7]);
+  }
+  function isoTime(text) {
+    if (typeof text !== "string") return null;
+    const s = text.replace(/Z/g, "+00:00");
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:.(\d{2})(?::(\d{2})(?::(\d{2})(?:[.,](\d+))?)?)?)?(?:([+-])(\d{2}):?(\d{2})?)?$/su.exec(s);
+    if (!m) throw new Error(`Invalid isoformat string: ${show(text)}`);
+    const [y, mo, d] = [m[1], m[2], m[3]].map(Number);
+    const h = Number(m[4] || 0), mi = Number(m[5] || 0), sec = Number(m[6] || 0);
+    if (!validDate(y, mo, d) || h > 23 || mi > 59 || sec > 59) throw new Error("time out of range");
+    let off = 0;
+    if (m[8]) {
+      const oh = Number(m[9]), om = Number(m[10] || 0);
+      if (oh > 23 || om > 59) throw new Error("offset out of range");
+      off = (m[8] === "-" ? -1 : 1) * (oh * 3600 + om * 60);
+    }
+    return Math.trunc(Date.UTC(y, mo - 1, d, h, mi, sec) / 1e3 + (m[7] ? Number("0." + m[7]) : 0) - off);
+  }
+  function signedByPerson(m, label, passkeyFps) {
+    const fp = sessionSigned(m, label);
+    if (passkeyFps && passkeyFps.length && !passkeyFps.includes(fp)) {
+      throw new Fail(`${label}: signed with passkey ${fp}, not one of the passkeys you gave`);
+    }
+    return fp;
+  }
+  var list = (v) => truthy(v) ? v : [];
+  var t0 = (v) => truthy(v) ? numValue(v === true ? 1 : v) : 0;
+  function checkIncident(doc, trust, agentFp = null, passkeyFps = null) {
+    if (get(doc, "pvp") !== "pvp/1" || get(doc, "type") !== "incident") throw new Fail("not an incident bundle (pvp/1)");
+    const org = at(doc, "org_id"), agent = at(doc, "agent"), inc = at(doc, "incident");
+    const aid = at(agent, "id");
+    const since = at(at(doc, "window"), "since"), until = at(doc.window, "until");
+    if (!eq(pget(inc, "agent_id"), aid)) throw new Fail("the incident is not about the agent the bundle describes");
+    const lines2 = [], events = [], gaps = [];
+    const keys = /* @__PURE__ */ new Set();
+    const num = (v) => {
+      if (typeof v === "boolean") return v ? 1 : 0;
+      if (!isNum(v)) throw new TypeError("'<=' not supported between these values");
+      return numValue(v);
+    };
+    const le = (a, b) => num(a) <= num(b);
+    const comp = get(doc, "completeness");
+    if (truthy(comp)) {
+      if (!eq(pget(comp, "org_id"), org) || !eq(get(comp, "agent_id"), aid)) {
+        throw new Fail("the completeness report is about another agent or organization");
+      }
+      const [members, mine, first, last, fps] = checkCompleteness(comp, trust);
+      for (const f of fps) keys.add(f);
+      const inside = mine.filter((m) => le(since, at(m, "recorded_at")) && le(m.recorded_at, until));
+      for (const m of inside) {
+        events.push([m.recorded_at, "signed log", `action #${show(at(m, "action_id"))} ${show(pget(m, "tool_name"))} ${show(get(m, "decision"))}`]);
+      }
+      lines2.push(`actions: ${inside.length} recorded in the window, and no other (seals ${show(first)}..${show(last)})`);
+      if (!members.length) throw new Error("min() arg is an empty sequence");
+      const lo = Math.min(...members.map((x) => num(at(x, "recorded_at"))));
+      if (lo > num(since) && !firstIsGenesis(comp)) {
+        gaps.push(`the seals start at ${when(lo)}, after the window's start - an earlier seal may hold actions of the window`);
+      }
+    } else {
+      gaps.push(`no proof that the actions are all of them: ${show(truthy(get(doc, "completeness_gap")) ? doc.completeness_gap : "not given")}`);
+    }
+    const taskIds = new Set(list(get(doc, "tasks")).map((t) => pyKey(pget(t, "mandate_id"))));
+    let quarantine = null;
+    for (const p of list(get(doc, "audit"))) {
+      const [payload, , fp] = checkProof(p, trust);
+      keys.add(fp);
+      if (!eq(at(payload, "org_id"), org)) throw new Fail("an audit record of another organization");
+      const et = get(payload, "entity_type"), eid = get(payload, "entity_id");
+      const meta = truthy(get(payload, "metadata")) ? payload.metadata : {};
+      let ok = et === "agent" && eq(eid, aid) || INCIDENT_CONTEXT.includes(et);
+      if (!ok && et === "task_mandate") {
+        try {
+          ok = taskIds.has(pyKey(eid));
+        } catch {
+          throw new TypeError("unhashable type");
+        }
+      }
+      if (!ok) throw new Fail(`audit record ${show(at(payload, "seq"))} (${show(et)} ${show(eid)}) is not about this agent`);
+      const who = truthy(get(payload, "actor_user_id")) ? ` by user ${show(payload.actor_user_id)}` : "";
+      let text = `${show(et)} ${show(get(payload, "action"))}${who}`;
+      if (et === "agent" && get(payload, "action") === "quarantined") {
+        const c = truthy(pget(meta, "contained")) ? meta.contained : {};
+        text += ` - ${truthy(pget(c, "reason")) ? show(c.reason) : "behaviour score " + show(get(meta, "score"))}`;
+        if (eq(get(meta, "incident_id"), at(inc, "id"))) quarantine = meta;
+      }
+      events.push([auditTime(payload), "signed log", text]);
+    }
+    if (truthy(get(doc, "audit_truncated"))) gaps.push("more audit records fell in the window than the bundle carries");
+    if (quarantine !== null) {
+      lines2.push(`incident #${show(inc.id)} (${show(at(inc, "incident_type"))}): its record is in the signed audit log`);
+    } else {
+      gaps.push(`incident #${show(at(inc, "id"))} (${show(at(inc, "incident_type"))}) itself rests on the server's word`);
+    }
+    events.push([
+      at(inc, "at"),
+      quarantine !== null ? "signed log" : "server",
+      `INCIDENT #${show(inc.id)} ${show(inc.incident_type)} (${show(get(inc, "severity"))})`
+    ]);
+    for (const o of list(get(doc, "other_incidents"))) {
+      events.push([at(o, "at"), "server", `incident #${show(at(o, "id"))} ${show(at(o, "incident_type"))} (${show(pget(o, "severity"))})`]);
+    }
+    const checks = list(get(doc, "checks"));
+    let signedChecks = 0;
+    const byId = /* @__PURE__ */ new Map();
+    for (const c of checks) {
+      byId.set(pyKey(at(c, "check_id")), c);
+      const flag = truthy(pget(c, "boundary")) ? " [past its boundaries]" : "";
+      const text = `check #${show(c.check_id)} ${show(get(c, "tool_name"))} ${show(get(c, "decision"))}${flag}: ${show(get(c, "reason"))}`;
+      if (truthy(get(c, "requested"))) {
+        const action = Object.assign(/* @__PURE__ */ Object.create(null), c, { agent_id: aid, mandate: { id: get(c, "mandate_id") } });
+        const fp = checkRequested(c.requested, action);
+        if (agentFp && fp !== agentFp) throw new Fail(`check #${show(c.check_id)}: the request is signed by ${fp}, not the agent key you gave`);
+        keys.add(fp);
+        signedChecks++;
+        events.push([at(c, "at"), "agent's key", text]);
+      } else {
+        events.push([at(c, "at"), "server", text]);
+      }
+    }
+    const boundary = checks.filter((c) => truthy(get(c, "boundary")));
+    const tools = [...new Set(boundary.map((c) => show(get(c, "tool_name"))))].sort();
+    lines2.push(`checks: ${checks.length} in the window, ${signedChecks} asked for in the agent's own signed request; ${boundary.length} refused for reaching past its boundaries` + (boundary.length ? ` (${tools.join(", ")})` : ""));
+    if (checks.length > signedChecks) gaps.push(`${checks.length - signedChecks} check(s) the agent did not sign rest on the server's word`);
+    if (truthy(get(doc, "checks_truncated"))) gaps.push("more checks fell in the window than the bundle carries");
+    if (quarantine !== null) {
+      const contained = truthy(pget(quarantine, "contained")) ? quarantine.contained : {};
+      const led = list(pget(contained, "refusals")).map((r) => pget(r, "check_id"));
+      if (led.length) {
+        const own = led.filter((i) => truthy(get(byId.get(pyKey(i)) || {}, "requested")));
+        lines2.push(`the quarantine names ${led.length} refusal(s) that led to it; the agent signed the request of ${own.length} of them`);
+      }
+    }
+    for (const m of list(get(doc, "tasks"))) {
+      const st = truthy(pget(m, "statement")) ? m.statement : {};
+      checkMandate(m, { mandate: { id: get(m, "mandate_id"), statement_sha256: shaHex(st) }, decision: "denied" }, org);
+      signedByPerson(m, "task", passkeyFps);
+      const to = eq(pget(st, "agent_id"), aid) ? "" : ` (given to agent ${show(get(st, "agent_id"))})`;
+      events.push([
+        at(st, "issued_at"),
+        "person's passkey",
+        `task #${show(m.mandate_id)} given by user ${show(at(st, "user_id"))}${to}: ${[...show(get(st, "task"))].slice(0, 80).join("")}`
+      ]);
+      const end = taskEnd(m);
+      if (end) events.push([end[0], "person's passkey", `task #${show(m.mandate_id)} ended by user ${show(end[1])}`]);
+    }
+    for (const a of list(get(doc, "approvals"))) {
+      if (!truthy(pget(a, "signed"))) {
+        events.push([at(a, "decided_at"), "server", `held call #${show(at(a, "action_id"))}: ${show(at(a, "decision"))}`]);
+        continue;
+      }
+      const st = truthy(pget(a.signed, "statement")) ? a.signed.statement : {};
+      const action = at(a, "action");
+      if (pget(st, "type") !== APPROVAL_TYPE || !eq(get(st, "action_id"), at(a, "action_id")) || !eq(get(st, "decision"), at(a, "decision")) || APPROVAL_FIELDS.some((k) => !eq(get(st, k), pget(action, k))) || !eq(get(st, "agent_id"), aid)) {
+        throw new Fail(`approval ${show(at(a, "approval_id"))}: the signed decision is about another call`);
+      }
+      signedByPerson(a.signed, "approval", passkeyFps);
+      events.push([
+        at(st, "issued_at"),
+        "person's passkey",
+        `held call #${show(a.action_id)} ${show(get(action, "tool_name"))}: ${show(a.decision)} by user ${show(at(st, "user_id"))}`
+      ]);
+    }
+    const rel = get(doc, "release");
+    if (truthy(rel)) {
+      const st = truthy(pget(rel, "statement")) ? rel.statement : {};
+      if (pget(st, "type") !== AGENT_RELEASE_TYPE || !eq(get(st, "agent_id"), aid) || !eq(get(st, "org_id"), org)) {
+        throw new Fail("release: not a signed release of this agent");
+      }
+      signedByPerson(rel, "release", passkeyFps);
+      events.push([
+        at(st, "issued_at"),
+        "person's passkey",
+        `released from quarantine (incident #${show(get(st, "incident_id"))}) by user ${show(at(st, "user_id"))}`
+      ]);
+    }
+    for (const d of list(get(doc, "delegation"))) {
+      for (const h of list(pget(d, "hops"))) {
+        const fp = checkHop(h);
+        if (fp && agentFp && eq(at(h, "from_agent_id"), aid) && fp !== agentFp) {
+          throw new Fail(`delegation hop ${show(at(h, "hop_id"))}: signed by ${fp}, not the agent key you gave`);
+        }
+      }
+      const state = get(d, "status");
+      if (truthy(get(d, "breaker_tripped_at"))) {
+        events.push([d.breaker_tripped_at, "server", `chain #${show(at(d, "chain_id"))} halted (${show(state)})`]);
+      }
+    }
+    for (const s of list(get(doc, "stops"))) {
+      const sid = pget(s, "stop_id");
+      if (!truthy(get(s, "receipt"))) {
+        gaps.push(`stop #${show(sid)}: no receipt in the file (${show(truthy(get(s, "receipt_gap")) ? s.receipt_gap : "not given")})`);
+      } else {
+        const [receipt, , fp, anchored] = checkStop(s.receipt, trust, passkeyFps);
+        keys.add(fp);
+        const srv = truthy(get(receipt, "server")) ? receipt.server : {};
+        const covered = new Set([...list(pget(srv, "agents_covered")), ...list(get(srv, "agents_suspended"))].map(pyKey));
+        if (!eq(at(receipt, "stop_id"), sid) || !eq(at(receipt, "org_id"), org) || !covered.has(pyKey(aid))) {
+          throw new Fail(`stop #${show(sid)}: the receipt is not about a stop of this agent`);
+        }
+        const pts = list(get(receipt, "points"));
+        const acked = pts.filter((p) => at(p, "result") === "acknowledged");
+        events.push([
+          isoTime(get(receipt, "engaged_at")),
+          "signed log",
+          `STOP #${show(sid)} (${show(at(receipt, "scope"))}) by user ${show(get(receipt, "engaged_by"))}: ${acked.length} of ${pts.length} enforcement point(s) acknowledged it, signed with their own keys`
+        ]);
+        for (const p of acked) events.push([pget(at(p, "statement"), "acknowledged_at"), "point's key", `stop #${show(sid)} acknowledged by ${pointName(p)}`]);
+        if (acked.length !== pts.length) gaps.push(`stop #${show(sid)}: ${pts.length - acked.length} enforcement point(s) did not acknowledge it`);
+        if (acked.length && !anchored) gaps.push(`stop #${show(sid)}: the acknowledging keys are not anchored in a signed policy release`);
+      }
+      for (const c of list(get(s, "checks"))) {
+        const [result] = checkStopCheck(c, null, trust, passkeyFps);
+        if (!eq(pget(result, "stop_id"), sid)) throw new Fail(`stop #${show(sid)}: a check of another stop`);
+        const pts = list(get(result, "points"));
+        const ok = pts.filter((p) => at(p, "result") === "answered");
+        events.push([
+          isoTime(get(result, "requested_at")),
+          ok.length ? "points' keys" : "server",
+          `stop #${show(sid)} checked by user ${show(get(result, "requested_by"))} (their nonce): ${ok.length} of ${pts.length} point(s) still held it`
+        ]);
+        if (ok.length !== pts.length) gaps.push(`stop #${show(sid)}, check ${show(at(result, "check_id"))}: ${pts.length - ok.length} point(s) did not answer`);
+      }
+    }
+    for (const e of events) {
+      if (truthy(e[0]) && e[0] !== true && !isNum(e[0])) throw new TypeError("a time that is not a number");
+    }
+    const order = events.map((e, i) => [t0(e[0]), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    return [lines2, order.map(([, i]) => events[i]), gaps, keys];
+  }
+  var SIGSTORE_REKOR_KEY = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2G2Y+2tabdTV5BcGiBIx0a9fAFwr\nkBbmLSGtks4L3qX6yYY0zufBnhC8Ur/iy55GhWP/9A/bY2LhC30M9+RYtw==\n-----END PUBLIC KEY-----\n";
+  var SIGSTORE_REKOR_LOG_ID = "c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d";
+  var P256_SPKI_PREFIX = fromHex("3059301306072a8648ce3d020106082a8648ce3d030107034200");
+  var P256_SPKI_COMPRESSED = fromHex("3039301306072a8648ce3d020106082a8648ce3d030107032200");
+  function b64strict(text) {
+    if (typeof text !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(text)) {
+      throw new Error("Non-base64 digit found");
+    }
+    return b64decode(text);
+  }
+  var B64_STRICT = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+  var B642 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function pemBody(text) {
+    const b = text.indexOf("-----BEGIN ");
+    if (b < 0 || text[b - 1] === "-") return null;
+    const l0 = b + 11, l1 = text.indexOf("-----", l0);
+    if (l1 < 0) return null;
+    const label = text.slice(l0, l1);
+    if (/[\r\n]/.test(label)) return null;
+    const endMark = `-----END ${label}-----`;
+    const e = text.indexOf("-----END ", l1 + 5);
+    if (e < 0 || !text.startsWith(endMark, e)) return null;
+    let body = text.slice(l1 + 5, e).replace(/^[ \t]*[\r\n]*/, "");
+    const blank = /\r?\n\r?\n/.exec(body);
+    if (blank) {
+      if (!body.slice(0, blank.index).split(/\r?\n/).every((h) => h.includes(":"))) return null;
+      body = body.slice(blank.index + blank[0].length);
+    }
+    body = body.replace(/[ \t\r\n]/g, "");
+    if (!B64_STRICT.test(body)) return null;
+    const pad = body.endsWith("==") ? 2 : body.endsWith("=") ? 1 : 0;
+    if (pad) {
+      const last = B642.indexOf(body[body.length - pad - 1]);
+      if (last & (pad === 2 ? 15 : 3)) return null;
+    }
+    return { label, der: b64decode(body) };
+  }
+  function p256Pem(pem, label) {
+    const block = typeof pem === "string" ? pemBody(pem) : null;
+    if (!block || block.label !== "PUBLIC KEY" || !block.der) throw new Fail(`${label}: not a public key`);
+    const der = block.der;
+    const named = (prefix, n) => der.length === prefix.length + n && equalBytes2(der.slice(0, prefix.length), prefix);
+    let raw = null;
+    if (named(P256_SPKI_PREFIX, 65)) raw = der.slice(P256_SPKI_PREFIX.length);
+    else if (named(P256_SPKI_COMPRESSED, 33)) raw = der.slice(P256_SPKI_COMPRESSED.length);
+    if (raw === null) {
+      let kind = null;
+      try {
+        kind = parseSpki(der).kind;
+      } catch {
+        kind = null;
+      }
+      throw new Fail(kind && kind !== "p256" ? `${label}: an ECDSA P-256 key is expected` : `${label}: not a public key`);
+    }
+    try {
+      return concat(P256_SPKI_PREFIX, p256Point(raw));
+    } catch {
+      throw new Fail(`${label}: not a public key`);
+    }
+  }
+  function p256Point(bytes) {
+    return p256.Point.fromBytes(bytes).toBytes(false);
+  }
+  function rekorLogs(pems2 = []) {
+    const spki = p256Pem(SIGSTORE_REKOR_KEY, "built-in Sigstore key");
+    const logs = /* @__PURE__ */ new Map([[hex(sha2562(spki)), ["Sigstore Rekor", spki]]]);
+    for (const pem of pems2) {
+      const k = p256Pem(pem, "Rekor key");
+      const id2 = hex(sha2562(k));
+      if (!logs.has(id2)) logs.set(id2, [`Rekor log ${id2.slice(0, 16)}`, k]);
+    }
+    return logs;
+  }
+  var pyIntLike = (v) => isInt(v) || typeof v === "boolean";
+  function rekorSetPayload(entry) {
+    return canonicalBytes({
+      body: at(entry, "body"),
+      integratedTime: at(entry, "integratedTime"),
+      logID: at(entry, "logID"),
+      logIndex: at(entry, "logIndex")
+    });
+  }
+  function checkRekorSet(entry, logs, label) {
+    const logId = pget(entry, "logID");
+    if (typeof logId !== "string" || !logs.has(logId)) return null;
+    const [name, key] = logs.get(logId);
+    const it = get(entry, "integratedTime"), li = get(entry, "logIndex");
+    if (!pyIntLike(it) || !pyIntLike(li) || numValue(it === true ? 1 : it) <= 0 || numValue(li === true ? 1 : li) < 0) {
+      throw new Fail(`${label}: no integrated time or index`);
+    }
+    let sig;
+    try {
+      sig = b64strict(at(at(entry, "verification"), "signedEntryTimestamp"));
+    } catch {
+      throw new Fail(`${label}: no signed entry timestamp`);
+    }
+    if (!verifyP256Der(key, sig, rekorSetPayload(entry))) {
+      throw new Fail(`${label}: the signed entry timestamp does not verify with the key of ${name}`);
+    }
+    return name;
+  }
+  function isoSeconds(t) {
+    return new Date(numValue(t) * 1e3).toISOString().replace(/\.\d+Z$/, "Z");
+  }
+  function checkRekorPublication(cp, pub, logs, publishingPins) {
+    const label = `Rekor entry of checkpoint ${show(get(cp, "tree_size"))}`;
+    let entry, body, spec, digest, sig, pubPem;
+    try {
+      entry = at(at(pub, "receipt"), "entry");
+      body = loadsBytes(b64strict(at(entry, "body")));
+      spec = at(body, "spec");
+      digest = at(at(spec, "data"), "hash");
+      sig = b64strict(at(at(spec, "signature"), "content"));
+      pubPem = b64strict(at(at(at(spec, "signature"), "publicKey"), "content"));
+    } catch (e) {
+      throw new Fail(`${label}: malformed (${e && e.message ? e.message : e})`);
+    }
+    if (pget(body, "kind") !== "hashedrekord" || get(body, "apiVersion") !== "0.0.1") {
+      throw new Fail(`${label}: not a hashedrekord 0.0.1 entry`);
+    }
+    if (typeof at(cp, "statement") !== "string") throw new TypeError("the statement is not text");
+    const statement2 = utf82(cp.statement);
+    if (pget(digest, "algorithm") !== "sha256" || get(digest, "value") !== hex(sha2562(statement2))) {
+      throw new Fail(`${label}: the entry is for another statement, not this checkpoint`);
+    }
+    const key = p256Pem(String.fromCharCode(...pubPem), `${label}: publishing key`);
+    const pfp = "SHA256:" + b64encode(sha2562(key)).replace(/=+$/, "");
+    if (!verifyP256Der(key, sig, statement2)) {
+      throw new Fail(`${label}: the publishing key's signature over the statement does not verify`);
+    }
+    if (publishingPins.length && !publishingPins.includes(pfp)) {
+      throw new Fail(`${label}: published with key ${pfp}, expected ${publishingPins.join(" or ")}`);
+    }
+    if (pget(pub, "log_index") !== null && !eq(pub.log_index, get(entry, "logIndex"))) {
+      throw new Fail(`${label}: the listed index differs from the entry's`);
+    }
+    const name = checkRekorSet(entry, logs, label);
+    if (name === null) {
+      return [false, `not checked  a Rekor entry in log ${show(get(entry, "logID")).slice(0, 16)}..., which is not the Sigstore log: give that log's key under More options`];
+    }
+    const where = entry.logID === SIGSTORE_REKOR_LOG_ID ? `https://search.sigstore.dev/?logIndex=${show(entry.logIndex)}` : `index ${show(entry.logIndex)}`;
+    return [true, `published in ${name} at ${isoSeconds(entry.integratedTime)} (${where}) with publishing key ${pfp}: the log had these ${show(at(cp, "tree_size"))} records then`];
+  }
+  function checkPublications(cp, logs, publishingPins = []) {
+    const lines2 = [];
+    let verified = 0;
+    for (const pub of list(get(cp, "publications"))) {
+      const target = pget(pub, "target");
+      if (target === "rekor") {
+        const [ok, line] = checkRekorPublication(cp, pub, logs, publishingPins);
+        verified += ok ? 1 : 0;
+        lines2.push(line);
+      } else if (target === "s3") {
+        lines2.push(`stored in ${show(get(pub, "location"))} (S3, Object Lock): not checked here - fetch that object and check it`);
+      } else {
+        lines2.push(`not checked  a publication to ${typeof target === "string" ? `'${target}'` : show(target)}, which this page does not know`);
+      }
+    }
+    return [lines2, verified];
+  }
+  function requireRekor(cp, lines2, verified) {
+    if (!verified) {
+      throw new Fail(`checkpoint ${show(get(cp, "tree_size"))} carries no Rekor entry that verifies` + (lines2.length ? " (" + lines2.join("; ") + ")" : ""));
+    }
+  }
+
   // src/run.mjs
   var KINDS = {
     receipt: "Receipt of an agent's action",
@@ -6394,7 +7013,10 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     checkpoint: "Audit log checkpoint",
     consistency: "Audit log consistency proof",
     stop: "Stop receipt (kill switch)",
-    stop_check: "Stop check (is it still stopped?)"
+    stop_check: "Stop check (is it still stopped?)",
+    incident: "Incident bundle",
+    revocations: "Agent Manifest revocation list",
+    trace: "TRACE trust record"
   };
   function detect(doc) {
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
@@ -6416,6 +7038,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     return null;
   }
   var NOTE_NO_PIN = "no audit key fingerprint given - this proves integrity, not whose key signed it";
+  var NOTE_TSA = "its RFC 3161 time-stamps are not checked here - tools/provenza_audit.py checkpoint --tsa-ca checks them against the time-stamping authority's certificate";
   function chainLines(target, doc, trust, orgId) {
     const links = handoverLinks(doc, orgId);
     return links.size ? trustReport(target, links, trust)[1] : [];
@@ -6436,27 +7059,95 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     checkpoint(doc, o) {
       if (o.trust.size) requireTrust(signerOf(doc), /* @__PURE__ */ new Map(), o.trust, "the checkpoint");
       const fp = checkCheckpoint(doc);
+      const [pubs, verified] = checkPublications(doc, rekorLogs(o.rekorKeys), o.publishingKeys);
+      if (o.requireAll) requireRekor(doc, pubs, verified);
       const notes = [];
-      if ((get(doc, "publications") || []).length) {
-        notes.push("its publications in Sigstore Rekor are not checked here - tools/provenza_audit.py checkpoint does");
-      }
-      if ((get(doc, "timestamps") || []).length) {
-        notes.push("its RFC 3161 time-stamps are not checked here - tools/provenza_audit.py checkpoint --tsa-ca does");
-      }
+      if (truthy(get(doc, "timestamps"))) notes.push(NOTE_TSA);
       if (!o.trust.size) notes.push(NOTE_NO_PIN);
       return {
         headline: `checkpoint of organization ${show(doc.org_id)}: ${show(doc.tree_size)} records, root ${doc.root_hash}`,
-        lines: [`signed by ${fp} (${show(doc.algorithm)})`],
+        lines: [`signed by ${fp} (${show(doc.algorithm)})`, ...pubs],
         notes
       };
     },
     consistency(doc, o) {
-      const [old, neu, fpOld, fp] = checkConsistency(doc, null, o.trust);
+      const [old, neu, fpOld, fp] = checkConsistency(doc, o.pinned, o.trust);
+      const logs = rekorLogs(o.rekorKeys);
+      let [pubsOld, verified] = checkPublications(old, logs, o.publishingKeys);
+      if (o.pinned !== null && truthy(pget(o.pinned, "publications"))) {
+        const [mine, n] = checkPublications(o.pinned, logs, o.publishingKeys);
+        pubsOld = pubsOld.concat(mine.filter((x) => !pubsOld.includes(x)));
+        verified += n;
+      }
+      if (o.requireAll) requireRekor(old, pubsOld, verified);
+      const [pubsNew] = checkPublications(neu, logs, o.publishingKeys);
+      const lines2 = [`signed by ${fp}` + (fp !== fpOld ? ` (key changed from ${fpOld})` : ""), ...pubsOld];
+      if (pubsNew.length) lines2.push(`the newer checkpoint (${show(neu.tree_size)} records):`, ...pubsNew);
+      lines2.push(...chainLines(fp, doc, o.trust, neu.org_id));
+      const notes = [];
+      if (truthy(get(old, "timestamps")) || o.pinned !== null && truthy(get(o.pinned, "timestamps"))) notes.push(NOTE_TSA);
+      if (!o.trust.size) notes.push(NOTE_NO_PIN);
       return {
         headline: `the log of organization ${show(neu.org_id)} at ${show(neu.tree_size)} records extends the one at ${show(old.tree_size)}: nothing in the first ${show(old.tree_size)} was changed or removed`,
-        lines: [`signed by ${fp}` + (fp !== fpOld ? ` (key changed from ${fpOld})` : "")],
+        lines: lines2,
+        notes
+      };
+    },
+    revocations(doc, o) {
+      const [entries, fps, kfp] = checkRevocations(doc, o.trust);
+      const issued = get(doc, "issued_at");
+      if (!entries.length) {
+        return {
+          headline: `the list of organization ${show(get(doc, "org_id"))} holds no revocation`,
+          gaps: ["an empty list cannot be proven complete; compare it with one you saved earlier"],
+          notes: [],
+          failIfGaps: o.requireAll
+        };
+      }
+      const last = at(entries[entries.length - 1], "record");
+      const lines2 = [`the records are signed by ${kfp} (signer_key_id ${String(at(doc.key, "signer_key_id")).slice(0, 16)}...), as the agent-manifest SDK checks them`];
+      const shown = entries.slice(-20);
+      if (shown.length < entries.length) lines2.push(`... ${entries.length - shown.length} earlier, then the newest ${shown.length}:`);
+      for (const e of shown) {
+        const r = at(e, "record");
+        lines2.push(`#${show(at(e, "seq"))}  ${show(at(r, "revoked_at"))}  ${show(at(r, "reason"))}  ${show(at(r, "manifest_id"))}  agent ${show(pget(e, "agent_id"))}`);
+      }
+      const notes = [`the newest revocation listed is #${entries.length} (${show(at(last, "revoked_at"))}); one made after the list was issued${typeof issued === "number" && Number.isInteger(issued) ? " at " + when(issued) : ""} is not in it. A newer list must still hold these ${entries.length} first`];
+      if (!o.trust.size) notes.push(NOTE_NO_PIN);
+      return {
+        headline: `${entries.length} Agent Manifest revocation(s) of organization ${show(get(doc, "org_id"))}, numbers 1 to ${entries.length} with none missing or altered, each a record of the signed audit log (checkpoints signed by ${[...fps].sort().join(", ")})`,
+        lines: lines2,
+        notes
+      };
+    },
+    trace(doc, o) {
+      const [claims, fp] = checkTrace(doc, o.trust);
+      const headline = `TRACE v0.2 trust record (level ${show(get(doc, "level"))}) for ${show(at(claims, "subject"))}: ${show(at(at(claims, "tool_transcript"), "call_count"))} action(s), appraisal ${show(at(at(claims, "appraisal"), "status"))}, policy ${show(at(at(claims, "policy"), "enforcement_mode"))}`;
+      return {
+        headline,
+        lines: [`signed EdDSA${truthy(get(doc, "pq_signature")) ? " + ML-DSA-65" : ""} by ${fp}; every receipt verifies`],
         notes: o.trust.size ? [] : [NOTE_NO_PIN]
       };
+    },
+    incident(doc, o) {
+      const [lines2, events, gaps] = checkIncident(doc, o.trust, o.agentFingerprint, o.passkeys);
+      const inc = doc.incident, agent = doc.agent, w = doc.window;
+      const head = `incident #${show(at(inc, "id"))} (${show(at(inc, "incident_type"))}, ${show(pget(inc, "severity"))}) of agent ${show(at(agent, "id"))} "${show(pget(agent, "name"))}"`;
+      const out = [`window ${when(at(w, "since"))} - ${when(at(w, "until"))}`, ...lines2];
+      const timeline = [];
+      for (const [t, who, text] of events.slice(0, 100)) {
+        timeline.push(`${truthy(t) ? when(t) : "?"} \xB7 ${who} \xB7 ${text}`);
+      }
+      if (events.length > 100) timeline.push(`... and ${events.length - 100} more`);
+      const notes = [];
+      if (!o.agentFingerprint && truthy(get(agent, "key_fingerprint"))) {
+        notes.push(`no agent fingerprint given - the file says the agent's key is ${show(agent.key_fingerprint)}`);
+      }
+      if (!o.passkeys.length) {
+        notes.push("no passkey given - what people signed verifies, but not that those passkeys are the ones you trust");
+      }
+      if (!o.trust.size) notes.push(NOTE_NO_PIN);
+      return { headline: head, lines: out, timeline, gaps, notes, failIfGaps: o.requireAll };
     },
     release(doc, o) {
       const [rel, signed] = checkRelease(doc, o.passkeys);
@@ -6515,7 +7206,8 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         headline: `proof of authority for action ${show(action.action_id)} (${show(action.tool_name)}, ${show(action.decision)}) of agent ${show(action.agent_id)}`,
         lines: lines2,
         gaps,
-        notes
+        notes,
+        failIfGaps: o.requireAll
       };
     },
     completeness(doc, o) {
@@ -6547,7 +7239,8 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         headline: `seals ${show(first)}..${show(last)} are unbroken: ${members.length} action(s) recorded between ${when(span[0])} and ${when(span[1])}, signed by ${[...fps].sort().join(", ")}`,
         lines: lines2,
         gaps,
-        notes
+        notes,
+        failIfGaps: o.requireAll
       };
     },
     stop(doc, o) {
@@ -6625,15 +7318,23 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
   function fingerprintOf(sb) {
     return fingerprint(sb.public_key, get(sb, "pq_public_key"));
   }
+  function pems(v) {
+    if (Array.isArray(v)) return v.filter((x) => typeof x === "string" && x.trim());
+    if (typeof v !== "string" || !v.trim()) return [];
+    return v.match(/-----BEGIN [^\n]*?-----[\s\S]*?-----END [^\n]*?-----/g) || [v];
+  }
   function options(opts) {
-    const list = (v) => (Array.isArray(v) ? v : v ? String(v).split(/[\s,]+/) : []).map((x) => x.trim()).filter(Boolean);
+    const list2 = (v) => (Array.isArray(v) ? v : v ? String(v).split(/[\s,]+/) : []).map((x) => x.trim()).filter(Boolean);
     return {
-      trust: new Trust(list(opts.fingerprints)),
-      passkeys: list(opts.passkeys),
-      proxyFingerprints: list(opts.proxyFingerprints),
+      trust: new Trust(list2(opts.fingerprints)),
+      passkeys: list2(opts.passkeys),
+      proxyFingerprints: list2(opts.proxyFingerprints),
       agentFingerprint: (opts.agentFingerprint || "").trim() || null,
       nonce: (opts.nonce || "").trim() || null,
-      requireAll: !!opts.requireAll
+      requireAll: !!(opts.requireAll || opts.requireFull),
+      publishingKeys: list2(opts.publishingKeys),
+      rekorKeys: pems(opts.rekorKeys),
+      pinned: null
     };
   }
   function verify(text, opts = {}) {
@@ -6663,28 +7364,33 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         trust: []
       };
     }
-    if (!RUN[kind]) {
-      return {
-        kind,
-        status: "unreadable",
-        headline: `${kind}: checked by tools/provenza_audit.py; not yet on this page`,
-        lines: [],
-        gaps: [],
-        notes: [],
-        trust: []
-      };
-    }
     const o = options(opts);
+    if (typeof opts.pinned === "string" && opts.pinned.trim() && kind === "consistency") {
+      try {
+        o.pinned = parse(opts.pinned.replace(/^\uFEFF/, ""));
+      } catch (e) {
+        return {
+          kind,
+          status: "unreadable",
+          headline: `your saved checkpoint is not a JSON file (${e.message})`,
+          lines: [],
+          gaps: [],
+          notes: [],
+          trust: []
+        };
+      }
+    }
     try {
       const r = RUN[kind](doc, o);
       const gaps = r.gaps || [];
-      const failed = gaps.length > 0 && (r.failIfGaps || !!opts.requireFull);
+      const failed = gaps.length > 0 && !!r.failIfGaps;
       const notes = r.notes || [];
       return {
         kind,
         status: failed ? "failed" : gaps.length ? "gaps" : "verified",
         headline: r.headline,
         lines: r.lines || [],
+        timeline: r.timeline || [],
         gaps,
         notes,
         trust: [],
@@ -6725,7 +7431,14 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       agentHelp: "From the agent's page, to check the agent signed with its own key.",
       nonce: "Your nonce (for a stop check)",
       nonceHelp: "The nonce you asked with: the answers must name it, so they cannot be older than your question.",
-      requireAll: "Fail unless every link is proven (every enforcement point answered, nothing rests on the server's word)",
+      publishing: "The organization's publishing key fingerprints (Sigstore Rekor)",
+      publishingHelp: "From its Audit Log page: the key that publishes its checkpoints in Rekor. One per line.",
+      pinned: "A checkpoint you saved earlier (for a consistency proof)",
+      pinnedHelp: "Your own copy: the proof must extend exactly that checkpoint, so the server cannot choose the older end.",
+      rekor: "Another Rekor log's public key (PEM)",
+      rekorHelp: "Only for an organization that publishes to its own Rekor log; the public Sigstore log is built in.",
+      requireAll: "Fail unless every link is proven (every enforcement point answered, a checkpoint published in Rekor, nothing rests on the server's word)",
+      timeline: "Timeline (who vouches for each line)",
       verified: "VERIFIED",
       gaps: "VERIFIED, WITH GAPS",
       failed: "NOT VERIFIED",
@@ -6760,7 +7473,14 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       agentHelp: "Agent sahifasidan - agent o'z kaliti bilan imzolaganini tekshirish uchun.",
       nonce: "Sizning nonce (to'xtatishni tekshirish uchun)",
       nonceHelp: "Siz so'ragan nonce: javoblar uni ko'rsatishi shart, shuning uchun ular savolingizdan eski bo'lolmaydi.",
-      requireAll: "Har bir bog'lanish isbotlanmasa, rad etilsin (har bir nazorat nuqtasi javob bergan, hech narsa serverning so'ziga tayanmaydi)",
+      publishing: "Tashkilotning e'lon qilish kaliti barmoq izlari (Sigstore Rekor)",
+      publishingHelp: "Uning Audit jurnali sahifasidan: nazorat nuqtalarini Rekor'da e'lon qiladigan kalit. Har biri alohida qatorda.",
+      pinned: "Avval saqlab qo'ygan nazorat nuqtangiz (izchillik isboti uchun)",
+      pinnedHelp: "O'z nusxangiz: isbot aynan shu nazorat nuqtasini davom ettirishi shart, shunda eski uchini server tanlay olmaydi.",
+      rekor: "Boshqa Rekor jurnalining ochiq kaliti (PEM)",
+      rekorHelp: "Faqat o'z Rekor jurnalida e'lon qiladigan tashkilot uchun; ommaviy Sigstore jurnali ichida bor.",
+      requireAll: "Har bir bog'lanish isbotlanmasa, rad etilsin (har bir nazorat nuqtasi javob bergan, nazorat nuqtasi Rekor'da e'lon qilingan, hech narsa serverning so'ziga tayanmaydi)",
+      timeline: "Vaqt chizig'i (har bir qatorga kim kafolat beradi)",
       verified: "TASDIQLANDI",
       gaps: "TASDIQLANDI, BO'SHLIQLAR BILAN",
       failed: "TASDIQLANMADI",
@@ -6789,10 +7509,14 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     checkpoint: "Audit jurnali nazorat nuqtasi",
     consistency: "Audit jurnali izchillik isboti",
     stop: "To'xtatish kvitansiyasi (kill switch)",
-    stop_check: "To'xtatishni tekshirish (hali ham to'xtatilganmi?)"
+    stop_check: "To'xtatishni tekshirish (hali ham to'xtatilganmi?)",
+    incident: "Hodisa to'plami (incident bundle)",
+    revocations: "Agent Manifest bekor qilishlar ro'yxati",
+    trace: "TRACE ishonch yozuvi"
   };
   var lang = (navigator.language || "en").toLowerCase().startsWith("uz") ? "uz" : "en";
   var lastText = null;
+  var pinnedText = "";
   var $ = (id2) => document.getElementById(id2);
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -6806,14 +7530,14 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     $("lang").textContent = lang === "en" ? "O'zbekcha" : "English";
     if (lastText !== null) check(lastText);
   }
-  function lines(list) {
+  function lines(list2) {
     const ul = el("ul");
-    for (const l of list) ul.append(el("li", null, l));
+    for (const l of list2) ul.append(el("li", null, l));
     return ul;
   }
-  function section(title, list, cls) {
+  function section(title, list2, cls) {
     const s = el("section", cls);
-    s.append(el("h3", null, title), lines(list));
+    s.append(el("h3", null, title), lines(list2));
     return s;
   }
   function check(text) {
@@ -6824,7 +7548,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       agentFingerprint: $("pin-agent").value,
       nonce: $("pin-nonce").value,
       requireAll: $("require-all").checked,
-      requireFull: $("require-all").checked
+      publishingKeys: $("pin-publishing").value,
+      rekorKeys: $("pin-rekor").value,
+      pinned: pinnedText
     };
     const r = verify(text, opts);
     const out = $("result");
@@ -6848,6 +7574,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     }
     out.append(el("p", "headline", r.headline));
     if (r.lines.length) out.append(section(t.details, r.lines, "lines"));
+    if (r.timeline && r.timeline.length) out.append(section(t.timeline, r.timeline, "timeline"));
     if (r.gaps.length) out.append(section(t.notProven, r.gaps, "gaps"));
     if (r.trust.length) out.append(section(t.trustChain, r.trust, "trust"));
     if (r.notes.length) out.append(section(t.notes, r.notes, "notes"));
@@ -6885,7 +7612,18 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       const text = $("paste").value.trim() ? $("paste").value : lastText;
       if (text) check(text);
     });
-    for (const id2 of ["pin-audit", "pin-passkeys", "pin-agent", "pin-nonce", "require-all"]) {
+    $("pinned-file").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        pinnedText = String(reader.result);
+        $("pinned-name").textContent = file.name;
+        if (lastText !== null) check(lastText);
+      };
+      reader.readAsText(file);
+    });
+    for (const id2 of ["pin-audit", "pin-passkeys", "pin-agent", "pin-nonce", "pin-publishing", "pin-rekor", "require-all"]) {
       $(id2).addEventListener("change", () => {
         if (lastText !== null) check(lastText);
       });

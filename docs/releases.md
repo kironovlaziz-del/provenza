@@ -10,6 +10,7 @@ GitHub release:
 | `provenza-vX.Y.Z.tar.gz` | the source of the tag (`git archive`) |
 | `provenza-vX.Y.Z.spdx.json` | SBOM in SPDX: the dependencies the source pins - Python, npm and Go modules |
 | `provenza-vX.Y.Z.cdx.json` | the same SBOM in CycloneDX |
+| `provenza-verify.html` | the [offline verifier](offline-verifier.md): one HTML page that checks Provenza evidence in a browser, built in the release job from `tools/verifier` (and refused if it differs from the page committed at the tag) |
 | `release.json` | the release record: tag, commit, tree and the SHA-256 of each file above |
 | `SHA256SUMS` | the hash of each file |
 | `provenza-vX.Y.Z.sigstore.json` | the signature of the files above: a Sigstore bundle with their build provenance |
@@ -48,6 +49,10 @@ gh attestation verify release.json -R kironovlaziz-del/provenza \
   --signer-workflow kironovlaziz-del/provenza/.github/workflows/release-build.yml
 sha256sum -c SHA256SUMS
 ```
+
+The offline verifier page is checked the same way:
+`gh attestation verify provenza-verify.html -R kironovlaziz-del/provenza
+--signer-workflow kironovlaziz-del/provenza/.github/workflows/release-build.yml`.
 
 `--signer-workflow` checks that the build workflow signed it; leave it out
 for a release up to v0.8.0. Without asking GitHub for the attestation, the

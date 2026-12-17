@@ -420,8 +420,8 @@ jobs:
           cache: npm
           cache-dependency-path: tools/verifier/package-lock.json
 
-      - name: Install
-        run: npm ci
+      - name: Install (no install scripts, as in the release job)
+        run: npm ci --ignore-scripts
 
       - name: Test
         run: npm test

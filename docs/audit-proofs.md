@@ -152,6 +152,9 @@ RFC 9162 consistency path between them.
 
 `tools/provenza_audit.py` needs only Python and `cryptography`, does not
 contact the server and shares no code with it.
+Without Python, the [offline verifier](offline-verifier.md) page checks
+records, checkpoints and consistency proofs in a browser, with their Sigstore
+Rekor publications; time-stamps stay with the command line.
 
 ```bash
 # a record is in the log, signed by the audit key you expect

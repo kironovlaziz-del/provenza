@@ -13,7 +13,9 @@ import {
 import { eq, get, int, isInt, numValue, parse, show } from "./json.mjs";
 
 export function when(t) {
-  const d = new Date(numValue(t) * 1000);
+  const d = new Date(numValue(t === true ? 1 : t === false ? 0 : t) * 1000);
+  const y = d.getUTCFullYear();
+  if (Number.isNaN(y) || y < 1 || y > 9999) throw new RangeError("year is out of range");   // as Python's datetime
   return d.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
 }
 
@@ -584,7 +586,7 @@ export function checkStop(doc, trust = null, passkeyFps = null) {
   for (const pt of get(receipt, "points") || []) {
     const where = `${show(get(pt, "point"))} ${show(get(pt, "point_id"))}`;
     const key = `${get(pt, "point")}:${show(get(pt, "point_id"))}`;
-    if (!(get(pt, "point") in STOP_SECTIONS) || seen.has(key)) throw new Fail(`${where}: not an enforcement point, or listed twice`);
+    if (!Object.prototype.hasOwnProperty.call(STOP_SECTIONS, get(pt, "point")) || seen.has(key)) throw new Fail(`${where}: not an enforcement point, or listed twice`);
     seen.add(key);
     if (get(pt, "result") !== "acknowledged") {
       if (!["not_reached", "no_key"].includes(get(pt, "result"))) throw new Fail(`${where}: unknown result '${show(get(pt, "result"))}'`);
@@ -621,7 +623,7 @@ export function checkStopCheck(doc, nonce = null, trust = null, passkeyFps = nul
   const seen = new Set();
   for (const pt of get(result, "points") || []) {
     const key = `${get(pt, "point")}:${show(get(pt, "point_id"))}`;
-    if (!(get(pt, "point") in STOP_SECTIONS) || seen.has(key)) {
+    if (!Object.prototype.hasOwnProperty.call(STOP_SECTIONS, get(pt, "point")) || seen.has(key)) {
       throw new Fail(`${show(get(pt, "point"))} ${show(get(pt, "point_id"))}: not an enforcement point, or listed twice`);
     }
     seen.add(key);

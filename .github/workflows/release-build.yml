@@ -10,6 +10,8 @@ name: Release build
 #   provenza-<tag>.tar.gz        the source of the tag (git archive)
 #   provenza-<tag>.spdx.json     SBOM, SPDX (the dependencies the source pins:
 #   provenza-<tag>.cdx.json      SBOM, CycloneDX  Python, npm and Go modules)
+#   provenza-verify.html         the offline verifier page, built here from
+#                                tools/verifier (docs/offline-verifier.md)
 #   release.json                 the record install.sh and upgrade.sh check a
 #                                checkout against: tag, commit, tree, hashes
 #   SHA256SUMS                   the hash of each of the above
@@ -58,6 +60,21 @@ jobs:
         run: |
           mkdir -p out
           git archive --format=tar.gz --prefix="provenza-$TAG/" -o "out/provenza-$TAG.tar.gz" "$GITHUB_SHA"
+
+      - name: Set up Node (the offline verifier page)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      # built from the tag's sources, and it must be the page committed there:
+      # the file people download is the one anyone can rebuild
+      - name: Offline verifier page
+        working-directory: tools/verifier
+        run: |
+          npm ci --ignore-scripts      # nothing of a dependency runs in the job that signs
+          npm run build
+          git diff --exit-code -- dist/ || { echo "dist/provenza-verify.html is not what the tag's sources build" >&2; exit 1; }
+          cp dist/provenza-verify.html ../../out/provenza-verify.html
 
       - name: SBOM (SPDX)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -111,6 +128,7 @@ jobs:
             out/provenza-${{ github.ref_name }}.tar.gz
             out/provenza-${{ github.ref_name }}.spdx.json
             out/provenza-${{ github.ref_name }}.cdx.json
+            out/provenza-verify.html
             out/release.json
             out/SHA256SUMS
 
