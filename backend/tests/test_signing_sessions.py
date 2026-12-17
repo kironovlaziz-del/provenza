@@ -396,6 +396,14 @@ class TestRenewal:
         assert (await client.get(S, headers=auth_headers(admin_token))).status_code == 401
 
     @pytest.mark.asyncio
+    async def test_the_session_starts_in_the_second_the_token_says(self, client, admin_token, db_session):
+        # the database's now() is its transaction's start, which can be the
+        # second before auth_time: the session would then end a second early
+        claims = _claims(admin_token)
+        row = await db_session.get(SigningSession, claims["sid"])
+        assert row.created_at.timestamp() == claims["auth_time"]
+
+    @pytest.mark.asyncio
     async def test_never_past_the_maximum(self, client, admin_token, db_session, monkeypatch):
         from app.core.config import settings
 
