@@ -3146,6 +3146,15 @@
       "download": "Download the proof",
       "verify_hint": "Check it without this server: python3 tools/provenza_audit.py stop stop-{{id}}.json --fingerprint <audit key>",
       "proof_later": "The proof is ready once the next audit checkpoint covers the receipt (within 5 minutes)."
+    },
+    "chk": {
+      "ask": "Check that it still holds",
+      "hint": "Every enforcement point the stop reached is asked now, with a fresh nonce made in this browser, and answers signed with its own key.",
+      "waiting": "Asked: {{answered}} of {{total}} answered so far (up to 30 seconds).",
+      "done": "Checked at {{when}}: {{answered}} of {{total}} enforcement points answered that they still hold the stop.",
+      "holds": "still holds",
+      "no_answer": "no answer - not proven either way",
+      "verify_hint": "Check it without this server: python3 tools/provenza_audit.py stop-check stop-{{id}}-check-{{check}}.json --nonce {{nonce}}"
     }
   },
   "risk": {

@@ -10,7 +10,10 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { errorMessage as apiError } from "@/lib/errors";
 import { downloadJson } from "@/lib/gateways_api";
-import { stopProof, stopReceipt, type StopAckT, type StopReceiptT } from "@/lib/kill_switch_api";
+import {
+  askStillStopped, freshNonce, stopCheck, stopCheckProof, stopProof, stopReceipt,
+  type StopAckT, type StopCheckT, type StopReceiptT,
+} from "@/lib/kill_switch_api";
 
 const PILL: Record<StopAckT["status"], string> = {
   acknowledged: "pill-low", late: "pill-medium", expected: "pill-neutral", no_key: "pill-neutral",
@@ -29,7 +32,7 @@ function holdsText(h: Record<string, unknown> | null, t: TFunction) {
   });
 }
 
-export function StopReceipt({ stopId }: { stopId: number }) {
+export function StopReceipt({ stopId, active = false }: { stopId: number; active?: boolean }) {
   const { t, i18n } = useTranslation();
   const [data, setData] = useState<StopReceiptT | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,18 +98,95 @@ export function StopReceipt({ stopId }: { stopId: number }) {
         </div>
       )}
       {note && <p className="hint-text ag-small">{note}</p>}
+      {active && <StillStopped stopId={stopId} />}
+    </div>
+  );
+}
+
+/** "Is it still stopped?": asked with a nonce made here; each point answers
+ *  signed over it. A point that does not answer is not proven either way. */
+function StillStopped({ stopId }: { stopId: number }) {
+  const { t, i18n } = useTranslation();
+  const [check, setCheck] = useState<StopCheckT | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!check || check.result) return;
+    const id = window.setTimeout(() => {
+      stopCheck(stopId, check.id).then(setCheck).catch((err) => setError(apiError(err, t, t("ks.failed"))));
+    }, 2000);
+    return () => window.clearTimeout(id);
+  }, [check, stopId, t]);
+
+  async function ask() {
+    setBusy(true);
+    setError(null);
+    try {
+      setCheck(await askStillStopped(stopId, freshNonce()));
+    } catch (err) {
+      setError(apiError(err, t, t("ks.failed")));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function proof() {
+    if (!check) return;
+    try {
+      downloadJson(`stop-${stopId}-check-${check.id}.json`, await stopCheckProof(stopId, check.id));
+    } catch (err) {
+      setError(apiError(err, t, t("ks.failed")));
+    }
+  }
+
+  const answered = check ? check.points.filter((p) => p.answered).length : 0;
+  return (
+    <div className="ag-stack" style={{ gap: 4 }}>
+      <div className="ag-actions">
+        <button className="btn btn-sm" type="button" disabled={busy || (check !== null && !check.result)} onClick={ask}>
+          {t("ks.chk.ask")}
+        </button>
+        {!check && <span className="hint-text ag-small">{t("ks.chk.hint")}</span>}
+      </div>
+      {check && (
+        <div className="ag-small">
+          {check.result
+            ? t("ks.chk.done", { answered, total: check.points.length,
+              when: new Date(check.requested_at).toLocaleString(i18n.language) })
+            : t("ks.chk.waiting", { answered, total: check.points.length })}
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {check.points.map((p) => (
+              <li key={`${p.point}-${p.point_id}`}>
+                <span className={`pill ${p.answered ? "pill-low" : "pill-neutral"}`}>
+                  {p.answered ? t("ks.chk.holds") : check.result ? t("ks.chk.no_answer") : t("ks.rc.status.expected")}
+                </span>{" "}
+                {t(`ks.rc.point.${p.point}`)} {p.name ?? `#${p.point_id}`}
+                {p.holds && <span className="hint-text"> · {holdsText(p.holds, t)}</span>}
+              </li>
+            ))}
+          </ul>
+          {check.result && (
+            <div className="ag-actions">
+              <button className="btn btn-sm" type="button" onClick={proof}>{t("ks.rc.download")}</button>
+              <span className="hint-text">{t("ks.chk.verify_hint", { id: stopId, check: check.id, nonce: check.nonce })}</span>
+            </div>
+          )}
+        </div>
+      )}
+      {error && <p className="hint-text ag-small">{error}</p>}
     </div>
   );
 }
 
 /** The receipt behind a disclosure, loaded only when opened. */
-export function StopReceiptDetails({ stopId }: { stopId: number }) {
+export function StopReceiptDetails({ stopId, active = false }: { stopId: number; active?: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <details className="ag-details" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>{t("ks.rc.title")}</summary>
-      {open && <StopReceipt stopId={stopId} />}
+      {open && <StopReceipt stopId={stopId} active={active} />}
     </details>
   );
 }

@@ -67,9 +67,10 @@ type fakeProvenza struct {
 	creds      []map[string]any       // what /egress-proxy/credentials serves instead, when set
 	orgID      any                    // the organization the proxy's registration names (default 3)
 	// the stops it serves (GET /egress-proxy/stops; nil: an older server, 404) and the acknowledgements sent
-	stops    []map[string]any
-	stopsTag string
-	stopAcks []map[string]any
+	stops     []map[string]any
+	stopsTag  string
+	stopAcks  []map[string]any
+	stopCheck []map[string]any // POST /egress-proxy/stop-attestations
 }
 
 func (f *fakeProvenza) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -281,6 +282,9 @@ func (f *fakeProvenza) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/egress-proxy/stop-acks":
 		f.stopAcks = append(f.stopAcks, body)
 		reply(200, map[string]any{"status": "acknowledged"})
+	case "/api/v1/egress-proxy/stop-attestations":
+		f.stopCheck = append(f.stopCheck, body)
+		reply(200, map[string]any{"status": "answered"})
 	default:
 		reply(404, nil)
 	}

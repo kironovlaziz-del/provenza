@@ -43,6 +43,7 @@ import (
 const (
 	ackKeyFile = "sensor-ed25519.key"
 	ackType    = "provenza.stop.ack"
+	attestType = "provenza.stop.attestation"
 	ackEvery   = 10 * time.Second
 	// how long a workload's processes may still be on their way to frozen
 	// or killed before the sensor acknowledges what it holds anyway
@@ -68,6 +69,7 @@ type stopAcker struct {
 	registered bool
 	refused    bool           // another key is registered for this sensor: it cannot acknowledge
 	done       map[int64]bool // stops answered (the server keeps the rest: answering again is harmless)
+	checked    map[int64]bool // checks ("is it still stopped?") answered, by check id
 }
 
 // loadAckKey reads the sensor's own key, or makes it on first start (0600).
@@ -107,7 +109,7 @@ func newStopAcker(dir string) (*stopAcker, error) {
 		return nil, err
 	}
 	return &stopAcker{key: key, pub: base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey)),
-		kick: make(chan struct{}, 1), done: map[int64]bool{}}, nil
+		kick: make(chan struct{}, 1), done: map[int64]bool{}, checked: map[int64]bool{}}, nil
 }
 
 func (a *stopAcker) nudge() {
@@ -188,9 +190,11 @@ func (d *Daemon) ackStops(ctx context.Context) {
 	if len(server.Stops) == 0 {
 		a.mu.Lock()
 		clear(a.done) // every stop lifted
+		clear(a.checked)
 		a.mu.Unlock()
 		return
 	}
+	defer d.answerChecks(ctx, server, eff, governed)
 	settled := d.now().Sub(applied) >= ackSettle
 	if !d.contain.passedSince(applied) && !settled {
 		return // the containment pass after this policy has not run yet: it nudges us when it has
@@ -297,4 +301,57 @@ func (d *Daemon) hasUser(names []string) bool {
 		}
 	}
 	return false
+}
+
+// answerChecks answers each open check of a stop ("is it still stopped?"):
+// what the sensor holds now, signed over the asker's nonce. The answer says
+// what is true at this moment - a check does not wait for a pass to settle.
+func (d *Daemon) answerChecks(ctx context.Context, server, eff *config.Policy, governed map[uint32]bool) {
+	a := d.acks
+	open := map[int64]bool{}
+	for _, st := range server.Stops {
+		if st.Check == nil {
+			continue
+		}
+		open[st.Check.ID] = true
+		a.mu.Lock()
+		done, sensorID, orgID := a.checked[st.Check.ID], a.sensorID, a.orgID
+		a.mu.Unlock()
+		if done {
+			continue
+		}
+		holds, _ := d.stopHolds(st, eff, governed)
+		statement := map[string]any{"type": attestType, "v": 1, "org_id": orgID, "stop_id": st.ID,
+			"check_id": st.Check.ID, "nonce": st.Check.Nonce, "point": "egress_sensor", "point_id": sensorID,
+			"attested_at": d.now().Unix(), "holds": map[string]any{"workloads": holds}}
+		msg, err := canon.Bytes(statement)
+		if err != nil {
+			slog.Error("stop check answer", "stop", st.ID, "err", err)
+			continue
+		}
+		sig := base64.StdEncoding.EncodeToString(ed25519.Sign(a.key, msg))
+		_, err = d.client.StopAttest(ctx, statement, sig)
+		var he *client.HTTPError
+		switch {
+		case err == nil:
+			slog.Info("stop check answered: still held here", "stop", st.ID, "check", st.Check.ID)
+		case errors.As(err, &he) && client.IsPermanent(err):
+			slog.Warn("stop check answer refused", "stop", st.ID, "check", st.Check.ID, "status", he.Status)
+		default:
+			if ctx.Err() == nil {
+				slog.Warn("stop check answer", "stop", st.ID, "err", err)
+			}
+			continue
+		}
+		a.mu.Lock()
+		a.checked[st.Check.ID] = true
+		a.mu.Unlock()
+	}
+	a.mu.Lock()
+	for id := range a.checked {
+		if !open[id] {
+			delete(a.checked, id)
+		}
+	}
+	a.mu.Unlock()
 }

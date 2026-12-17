@@ -4,7 +4,9 @@
 
 """
 Stop receipts (docs/kill-switch.md, "The stop receipt"): a stop says what it
-reached, and the points that enforce it say so themselves.
+reached, and the points that enforce it say so themselves. And "is it still
+stopped?" (docs/kill-switch.md, "Checking that a stop still holds"): asked
+with the asker's own nonce, answered by the same points, signed.
 
 When a stop is engaged (services/kill_switch.py) it notes the enforcement
 points of the organization it must reach - every egress proxy, and every
@@ -37,6 +39,7 @@ server's own record: those points have no key of their own.
 """
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -44,7 +47,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_signing import content_hash, key_fingerprint, verify_payload
-from app.models.kill_switch import KillSwitchEvent, StopAcknowledgement
+from app.models.kill_switch import KillSwitchEvent, StopAcknowledgement, StopCheck
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +55,12 @@ ACK_SECONDS = 60
 ACK_TYPE = "provenza.stop.ack"
 RECEIPT_TYPE = "provenza.stop.receipt"
 PROOF_FORMAT = "provenza.stop.proof/1"
+# "is it still stopped?" (stop checks)
+CHECK_SECONDS = 30
+ATTEST_TYPE = "provenza.stop.attestation"
+CHECK_TYPE = "provenza.stop.check"
+CHECK_FORMAT = "provenza.stop.check/1"
+NONCE = re.compile(r"^[A-Za-z0-9_-]{22,86}$")    # base64url of 16 to 64 random bytes
 V = 1
 POINTS = ("egress_sensor", "egress_proxy")
 # an acknowledgement lists the workloads a sensor holds: a few hundred fit
@@ -161,26 +170,53 @@ async def stops_for(db: AsyncSession, org_id: int) -> List[KillSwitchEvent]:
         KillSwitchEvent.receipt_due_at.is_not(None)).order_by(KillSwitchEvent.id))).scalars())
 
 
-def sensor_stops(events: List[KillSwitchEvent]) -> List[Dict[str, Any]]:
-    """For a sensor's policy: each stop and the workloads it covers."""
-    return [{"id": e.id, "workloads": list(((e.stopped or {}).get("covered") or {}).get("workloads") or [])}
+def sensor_stops(events: List[KillSwitchEvent], checks: Optional[Dict[int, Dict[str, Any]]] = None
+                 ) -> List[Dict[str, Any]]:
+    """For a sensor's policy: each stop, the workloads it covers, and the open
+    check of it ("is it still stopped?"), if any."""
+    checks = checks or {}
+    return [{"id": e.id, "workloads": list(((e.stopped or {}).get("covered") or {}).get("workloads") or []),
+             **({"check": checks[e.id]} if e.id in checks else {})}
             for e in events if ((e.stopped or {}).get("covered") or {}).get("workloads")]
 
 
-def proxy_stops(events: List[KillSwitchEvent]) -> List[Dict[str, Any]]:
+def proxy_stops(events: List[KillSwitchEvent], checks: Optional[Dict[int, Dict[str, Any]]] = None
+                ) -> List[Dict[str, Any]]:
     """For a proxy: each stop, and whom it refuses - every request, or the
-    requests of these agents (those it covered, and any added since)."""
+    requests of these agents (those it covered, and any added since) - and
+    the open check of it, if any."""
     from app.services.kill_switch import ORG_WIDE
 
+    checks = checks or {}
     out = []
     for e in events:
         s = e.stopped or {}
+        extra = {"check": checks[e.id]} if e.id in checks else {}
         if e.scope in ORG_WIDE:
-            out.append({"id": e.id, "scope": e.scope, "all": True, "agents": []})
+            out.append({"id": e.id, "scope": e.scope, "all": True, "agents": [], **extra})
         else:
             ids = set((s.get("covered") or {}).get("agents") or []) | {a["id"] for a in s.get("agents") or []}
-            out.append({"id": e.id, "scope": e.scope, "all": False, "agents": sorted(ids)})
+            out.append({"id": e.id, "scope": e.scope, "all": False, "agents": sorted(ids), **extra})
     return out
+
+
+async def open_checks(db: AsyncSession, event_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    """The check of each stop that is still waiting for answers: {event_id: {"id", "nonce"}}."""
+    if not event_ids:
+        return {}
+    rows = (await db.execute(select(StopCheck).where(
+        StopCheck.event_id.in_(event_ids), StopCheck.result.is_(None)).order_by(StopCheck.id))).scalars()
+    return {c.event_id: {"id": c.id, "nonce": c.nonce} for c in rows}
+
+
+async def sensor_stops_for(db: AsyncSession, org_id: int) -> List[Dict[str, Any]]:
+    events = await stops_for(db, org_id)
+    return sensor_stops(events, await open_checks(db, [e.id for e in events]))
+
+
+async def proxy_stops_for(db: AsyncSession, org_id: int) -> List[Dict[str, Any]]:
+    events = await stops_for(db, org_id)
+    return proxy_stops(events, await open_checks(db, [e.id for e in events]))
 
 
 def stops_etag(stops: List[Dict[str, Any]]) -> str:
@@ -338,7 +374,7 @@ async def finalize_due(db: AsyncSession) -> int:
         except Exception:  # noqa: BLE001 - one stop's receipt never holds back another's
             await db.rollback()
             log.exception("stop receipt of event %s failed; retried at the next run", event_id)
-    return done
+    return done + await finalize_checks_due(db)
 
 
 # ------------------------------------------------------------------ reading
@@ -353,3 +389,222 @@ def ack_out(a: StopAcknowledgement) -> Dict[str, Any]:
     return {"point": a.point, "point_id": a.point_id, "name": a.point_name, "status": a.status,
             "key_fingerprint": a.key_fingerprint, "received_at": _iso(a.received_at),
             "acknowledged_at": (a.statement or {}).get("acknowledged_at"), "holds": (a.statement or {}).get("holds")}
+
+
+# ------------------------------------------------------------------ proofs
+
+async def receipt_proof(db: AsyncSession, org_id: int, event: KillSwitchEvent) -> Dict[str, Any]:
+    """The receipt as sealed, with its audit proof and the signed release that
+    lists the points' keys (tools/provenza_audit.py stop). Raises
+    audit_proofs.ProofError until a checkpoint covers it."""
+    from app.services import audit_proofs
+    from app.services import policy_release as pr
+
+    if event.receipt is None or event.receipt_audit_id is None:
+        raise audit_proofs.ProofError("receipt_not_made", "the stop's receipt is not made yet")
+    record = await audit_proofs.inclusion_proof(db, org_id, event.receipt_audit_id)
+    rel = (event.receipt or {}).get("policy_release")
+    return {"format": PROOF_FORMAT, "record": record,
+            "release": await pr.document(db, org_id, rel["id"]) if rel else None}
+
+
+# ------------------------------------------------------------------ "is it still stopped?"
+
+def _point_key(point: str, point_id: int) -> str:
+    return f"{point}:{point_id}"
+
+
+async def ask(db: AsyncSession, org_id: int, user_id: Optional[int], event_id: int, nonce: str) -> StopCheck:
+    """Ask every point the stop reached (and that has a key) whether it still
+    holds it, naming the asker's nonce. Commits."""
+    if not isinstance(nonce, str) or not NONCE.match(nonce):
+        raise AckError("stop_check.bad_nonce")
+    event = (await db.execute(select(KillSwitchEvent).where(
+        KillSwitchEvent.id == event_id, KillSwitchEvent.org_id == org_id).with_for_update())).scalar_one_or_none()
+    if event is None:
+        raise AckError("kill_switch.not_found", 404)
+    if event.receipt_due_at is None:
+        raise AckError("stop_check.no_receipts", 409)      # a stop made before receipts
+    if event.lifted_at is not None:
+        raise AckError("stop_check.lifted", 409)
+    if (await db.execute(select(StopCheck.id).where(StopCheck.event_id == event.id,
+                                                    StopCheck.result.is_(None)))).first() is not None:
+        raise AckError("stop_check.open", 409)
+    if (await db.execute(select(StopCheck.id).where(StopCheck.event_id == event.id,
+                                                    StopCheck.nonce == nonce))).first() is not None:
+        raise AckError("stop_check.nonce_used", 409)
+    expected = [{"point": a.point, "point_id": a.point_id, "name": a.point_name, "public_key": a.public_key,
+                 "key_fingerprint": a.key_fingerprint}
+                for a in await acks_of(db, event.id) if a.public_key]
+    if not expected:
+        raise AckError("stop_check.nothing_to_ask", 409)
+    now = _now()
+    check = StopCheck(org_id=org_id, event_id=event.id, nonce=nonce, requested_by=user_id, created_at=now,
+                      due_at=now + timedelta(seconds=CHECK_SECONDS), expected=expected, answers={})
+    db.add(check)
+    await db.commit()
+    await db.refresh(check)
+    return check
+
+
+def _check_attestation(st: Any, org_id: int, point: str, point_id: int) -> tuple:
+    if not isinstance(st, dict):
+        raise AckError("stop_check.bad_statement")
+    want = {"type": ATTEST_TYPE, "v": V, "org_id": org_id, "point": point, "point_id": point_id}
+    for k, v in want.items():
+        if st.get(k) != v or type(st.get(k)) is not type(v):
+            raise AckError(f"stop_check.bad_{k}")
+    if set(st) - {"type", "v", "org_id", "stop_id", "check_id", "nonce", "point", "point_id", "attested_at",
+                  "holds"}:
+        raise AckError("stop_check.unknown_field")
+    for k in ("stop_id", "check_id", "attested_at"):
+        if not isinstance(st.get(k), int) or isinstance(st.get(k), bool) or st[k] <= 0:
+            raise AckError(f"stop_check.bad_{k}")
+    if not isinstance(st.get("nonce"), str) or not isinstance(st.get("holds"), dict):
+        raise AckError("stop_check.bad_statement")
+    from app.core.agent_signing import canonical_bytes
+
+    if len(canonical_bytes(st)) > MAX_ACK_BYTES:
+        raise AckError("stop_check.too_large", 413)
+    return st["stop_id"], st["check_id"]
+
+
+async def attest(db: AsyncSession, point: str, row_of_point: Any, statement: Any, signature: str) -> Dict[str, Any]:
+    """A point's signed answer to an open check. Commits (and, for the last
+    expected point, makes the result)."""
+    org_id, point_id = row_of_point.org_id, row_of_point.id
+    stop_id, check_id = _check_attestation(statement, org_id, point, point_id)
+    check = (await db.execute(select(StopCheck).where(
+        StopCheck.id == check_id, StopCheck.org_id == org_id).with_for_update())).scalar_one_or_none()
+    if check is None or check.event_id != stop_id:
+        raise AckError("stop_check.unknown_check", 404)
+    if check.nonce != statement["nonce"]:
+        raise AckError("stop_check.wrong_nonce")
+    if check.result is not None:
+        raise AckError("stop_check.closed", 409)
+    key = _point_key(point, point_id)
+    mine = next((e for e in check.expected or [] if _point_key(e["point"], e["point_id"]) == key), None)
+    if mine is None:
+        raise AckError("stop_check.not_expected", 409)
+    answers = dict(check.answers or {})
+    if key in answers:
+        await db.commit()
+        return {"status": "answered"}
+    if not verify_payload(statement, signature, mine["public_key"]):
+        raise AckError("stop_check.bad_signature")
+    if statement["attested_at"] > int((_now() + CLOCK_SKEW).timestamp()):
+        raise AckError("stop_check.from_the_future")
+    answers[key] = {"statement": statement, "signature": signature, "received_at": _iso(_now())}
+    check.answers = answers
+    await db.commit()
+    if len(answers) >= len(check.expected or []):
+        await finalize_check(db, check.id)
+    return {"status": "answered"}
+
+
+async def build_check(db: AsyncSession, check: StopCheck) -> Dict[str, Any]:
+    from app.pvp.signed_policy import current_release
+
+    release = await current_release(db, check.org_id)
+    answers = check.answers or {}
+    points = []
+    for e in sorted(check.expected or [], key=lambda e: (e["point"], e["point_id"])):
+        p = {"point": e["point"], "point_id": e["point_id"], "name": e.get("name"),
+             "key_fingerprint": e.get("key_fingerprint")}
+        a = answers.get(_point_key(e["point"], e["point_id"]))
+        if a:
+            p.update(result="answered", statement=a["statement"], signature=a["signature"],
+                     public_key=e["public_key"], received_at=a.get("received_at"))
+        else:
+            p["result"] = "no_answer"     # never "still stopped"
+        points.append(p)
+    return {"type": CHECK_TYPE, "v": V, "org_id": check.org_id, "stop_id": check.event_id, "check_id": check.id,
+            "nonce": check.nonce, "requested_by": check.requested_by, "requested_at": _iso(check.created_at),
+            "check_seconds": CHECK_SECONDS, "made_at": _iso(_now()),
+            "policy_release": ({"number": release.number, "id": release.id,
+                                "manifest_sha256": release.manifest_sha256} if release is not None else None),
+            "points": points}
+
+
+async def finalize_check(db: AsyncSession, check_id: int) -> Optional[StopCheck]:
+    """Make and seal the check's result, once: when every point answered, or
+    when it is due. Commits."""
+    from app.services.audit_service import AuditService
+
+    check = (await db.execute(select(StopCheck).where(StopCheck.id == check_id).with_for_update())
+             ).scalar_one_or_none()
+    if check is None or check.result is not None:
+        await db.commit()
+        return check
+    if len(check.answers or {}) < len(check.expected or []) and _aware(check.due_at) > _now():
+        await db.commit()
+        return check
+    result = await build_check(db, check)
+    check.result = result
+    entry = await AuditService(db).log(check.org_id, check.requested_by, "kill_switch", check.event_id,
+                                       "stop_checked", result)
+    check.result_audit_id = entry.id
+    await db.commit()
+    return check
+
+
+async def finalize_checks_due(db: AsyncSession) -> int:
+    ids = list((await db.execute(select(StopCheck.id).where(
+        StopCheck.result.is_(None), StopCheck.due_at <= _now()).order_by(StopCheck.id))).scalars())
+    await db.commit()
+    done = 0
+    for check_id in ids:
+        try:
+            c = await finalize_check(db, check_id)
+            done += int(c is not None and c.result is not None)
+        except Exception:  # noqa: BLE001 - one check never holds back another
+            await db.rollback()
+            log.exception("stop check %s failed; retried at the next run", check_id)
+    return done
+
+
+async def get_check(db: AsyncSession, org_id: int, event_id: int, check_id: int) -> StopCheck:
+    check = (await db.execute(select(StopCheck).where(
+        StopCheck.id == check_id, StopCheck.org_id == org_id, StopCheck.event_id == event_id))).scalar_one_or_none()
+    if check is None:
+        raise AckError("stop_check.not_found", 404)
+    return check
+
+
+def check_out(c: StopCheck) -> Dict[str, Any]:
+    answers = c.answers or {}
+    return {"id": c.id, "stop_id": c.event_id, "nonce": c.nonce, "requested_by": c.requested_by,
+            "requested_at": _iso(c.created_at), "due_at": _iso(c.due_at), "result": c.result,
+            "audit_id": c.result_audit_id,
+            "points": [{"point": e["point"], "point_id": e["point_id"], "name": e.get("name"),
+                        "key_fingerprint": e.get("key_fingerprint"),
+                        "answered": _point_key(e["point"], e["point_id"]) in answers,
+                        "holds": ((answers.get(_point_key(e["point"], e["point_id"])) or {}).get("statement") or {})
+                        .get("holds")}
+                       for e in c.expected or []]}
+
+
+async def checks_of(db: AsyncSession, event_id: int) -> List[StopCheck]:
+    return list((await db.execute(select(StopCheck).where(StopCheck.event_id == event_id)
+                                  .order_by(StopCheck.id.desc()))).scalars())
+
+
+async def check_proof(db: AsyncSession, org_id: int, check: StopCheck) -> Dict[str, Any]:
+    """The check's result with the signed release that lists the points' keys,
+    and - once a checkpoint covers it - its audit proof. The answers are
+    signed over the asker's nonce, so they prove freshness without the log;
+    the record proves when it was sealed (tools/provenza_audit.py stop-check)."""
+    from app.services import audit_proofs
+    from app.services import policy_release as pr
+
+    if check.result is None:
+        raise AckError("stop_check.not_made", 409)
+    record = None
+    if check.result_audit_id is not None:
+        try:
+            record = await audit_proofs.inclusion_proof(db, org_id, check.result_audit_id)
+        except audit_proofs.ProofError:
+            record = None       # not in a checkpoint yet: the answers still verify
+    rel = check.result.get("policy_release")
+    return {"format": CHECK_FORMAT, "result": check.result, "record": record,
+            "release": await pr.document(db, org_id, rel["id"]) if rel else None}

@@ -630,7 +630,7 @@ async def proxy_stops(request: Request, wait: int = Query(0, ge=0, le=25), db: A
     etag = (request.headers.get("if-none-match") or "").strip().strip('"')
 
     async def current():
-        stops = stop_receipt.proxy_stops(await stop_receipt.stops_for(db, org_id))
+        stops = await stop_receipt.proxy_stops_for(db, org_id)
         return stops, stop_receipt.stops_etag(stops)
 
     stops, tag = await current()
@@ -651,6 +651,19 @@ class StopAckIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     statement: Dict[str, Any]
     signature: str = Field(min_length=80, max_length=100)
+
+
+@proxy_router.post("/stop-attestations")
+async def proxy_stop_attestation(data: StopAckIn, db: AsyncSession = Depends(get_db),
+                                 proxy: EgressProxy = Depends(current_proxy)):
+    """The answer to an open check of a stop ("is it still stopped?"): what it
+    holds now, signed with its own key over the asker's nonce."""
+    from app.services import stop_receipt
+
+    try:
+        return await stop_receipt.attest(db, "egress_proxy", proxy, data.statement, data.signature)
+    except stop_receipt.AckError as e:
+        raise api_error(e.status, e.code)
 
 
 @proxy_router.post("/stop-acks")

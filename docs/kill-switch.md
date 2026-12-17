@@ -192,13 +192,56 @@ What it does not prove: an action already running at an outside service when
 the stop came is not aborted, and a point that acknowledged can be lying only
 if its host - and its key - is compromised.
 
+## Checking that a stop still holds
+
+A receipt shows a stop reached its points then; it does not show they still
+hold it now. To ask, you send a **nonce of your own** - random bytes you
+made, which nobody could know before you asked - and every enforcement point
+the stop reached (and that has a key) answers, signed with its own key,
+naming your nonce and what it holds at that moment. This is nonce-based
+freshness as [RFC 9334](https://www.rfc-editor.org/rfc/rfc9334#section-10.2)
+(RATS) describes it: you are the verifier, the points are attesters, and an
+answer that names your nonce cannot be older than your question - not even
+the server can replay an earlier one.
+
+```text
+POST /api/v1/kill-switch/events/{id}/checks          {"nonce": "<base64url of 16-64 random bytes>"}
+GET  /api/v1/kill-switch/events/{id}/checks[/{check_id}]
+GET  /api/v1/kill-switch/events/{id}/checks/{check_id}/proof
+```
+
+Admin and approver. The points hear of the question the way they heard of the
+stop (within about a second) and answer:
+
+```json
+{"type": "provenza.stop.attestation", "v": 1, "org_id": 7, "stop_id": 41, "check_id": 5,
+ "nonce": "q3Wk...", "point": "egress_proxy", "point_id": 2, "attested_at": 1796503600,
+ "holds": {"refuses": "agents", "agents": [12]}}
+```
+
+The result is made when every point answered, or **30 seconds** after the
+question, and sealed in the audit log (`stop_checked`). A point that did not
+answer is `no_answer` - **not proven either way**, never "still stopped". Only
+a stop in force can be checked, one question at a time, and a nonce is used
+once per stop. On the page, **Check that it still holds** under a stop's
+receipt makes the nonce in your browser and shows the answers. Offline:
+
+```bash
+python3 tools/provenza_audit.py stop-check stop-41-check-5.json --nonce q3Wk... [--fingerprint SHA256:...] [--require-all]
+```
+
+It checks that every answer names your nonce, this stop and this check, and
+verifies with the point's key - with the signed release in the file, the key
+that release lists for that point. The answers prove freshness on their own;
+once a checkpoint covers the result, the file carries its audit proof too.
+
 ## Records
 
 - [Agent Manifests](agent-manifest.md#revocation): every unexpired manifest of
   the agents a stop suspends is revoked (`POLICY_VIOLATION`) with the stop's
   audit record; once the stop is lifted, the next download issues a new one.
-- Audit log: entity `kill_switch`, actions `engaged`, `stop_receipt` and
-  `lifted` (with the agent and chain ids); `stop_acknowledged_late` under the
+- Audit log: entity `kill_switch`, actions `engaged`, `stop_receipt`,
+  `stop_checked` and `lifted` (with the agent and chain ids); `stop_acknowledged_late` under the
   sensor or proxy, and `key_registered` when a sensor registers its key; `agent` / `killed` for the agent-page Kill, and
   `assignment_changed` carries `kill_switch_event_id` when a move into a
   stopped team suspended the agent.

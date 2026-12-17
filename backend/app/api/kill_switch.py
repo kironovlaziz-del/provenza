@@ -13,6 +13,9 @@ Kill switch (services/kill_switch.py).
     GET  /kill-switch/events/{id}/receipt   what the stop reached, and who acknowledged it
     GET  /kill-switch/events/{id}/proof     the sealed receipt, verifiable offline
                                             (tools/provenza_audit.py stop)
+    POST /kill-switch/events/{id}/checks    is it still stopped? asked with your nonce
+    GET  /kill-switch/events/{id}/checks[/{check_id}[/proof]]   the answers, signed
+                                            (tools/provenza_audit.py stop-check)
 
 Organization-wide stops must repeat the scope in `confirm`, so a stray
 call cannot stop the whole organization. Lifting is signed with the
@@ -130,17 +133,59 @@ async def proof(event_id: int, db: AsyncSession = Depends(get_db), current_user:
     checkpoint, and the signed policy release whose manifest lists the
     points' keys: tools/provenza_audit.py stop checks it without this
     server. 409 until the receipt is made and a checkpoint covers it."""
-    from app.services import audit_proofs
-    from app.services import policy_release as pr
     from app.services.audit_proofs import ProofError
 
     event = await kill_switch.get_event(db, current_user.org_id, event_id)
     if event.receipt is None or event.receipt_audit_id is None:
         raise api_error(409, "kill_switch.receipt_not_made")
     try:
-        record = await audit_proofs.inclusion_proof(db, current_user.org_id, event.receipt_audit_id)
+        return await stop_receipt.receipt_proof(db, current_user.org_id, event)
     except ProofError as e:
         raise api_error(409, f"kill_switch.receipt_{e.code}")
-    rel = (event.receipt or {}).get("policy_release")
-    return {"format": stop_receipt.PROOF_FORMAT, "record": record,
-            "release": await pr.document(db, current_user.org_id, rel["id"]) if rel else None}
+
+
+class CheckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # base64url of 16-64 random bytes the asker made: the answers must name it
+    nonce: str = Field(min_length=22, max_length=86)
+
+
+@router.post("/events/{event_id}/checks", status_code=201)
+async def ask(event_id: int, data: CheckIn, db: AsyncSession = Depends(get_db),
+              current_user: User = Depends(_reviewer)):
+    """Is it still stopped? Every point the stop reached that has a key is
+    asked, with your nonce, and answers signed within CHECK_SECONDS."""
+    try:
+        check = await stop_receipt.ask(db, current_user.org_id, current_user.id, event_id, data.nonce)
+    except stop_receipt.AckError as e:
+        raise api_error(e.status, e.code)
+    return stop_receipt.check_out(check)
+
+
+@router.get("/events/{event_id}/checks")
+async def checks(event_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(_reviewer)):
+    await kill_switch.get_event(db, current_user.org_id, event_id)
+    return [stop_receipt.check_out(c) for c in await stop_receipt.checks_of(db, event_id)]
+
+
+@router.get("/events/{event_id}/checks/{check_id}")
+async def check(event_id: int, check_id: int, db: AsyncSession = Depends(get_db),
+                current_user: User = Depends(_reviewer)):
+    try:
+        c = await stop_receipt.get_check(db, current_user.org_id, event_id, check_id)
+    except stop_receipt.AckError as e:
+        raise api_error(e.status, e.code)
+    return stop_receipt.check_out(c)
+
+
+@router.get("/events/{event_id}/checks/{check_id}/proof")
+async def check_proof(event_id: int, check_id: int, db: AsyncSession = Depends(get_db),
+                      current_user: User = Depends(_reviewer)):
+    """The answers, signed over your nonce, with the signed release that lists
+    the points' keys (and the audit proof once a checkpoint covers it):
+    tools/provenza_audit.py stop-check checks it without this server."""
+    try:
+        c = await stop_receipt.get_check(db, current_user.org_id, event_id, check_id)
+        return await stop_receipt.check_proof(db, current_user.org_id, c)
+    except stop_receipt.AckError as e:
+        raise api_error(e.status, e.code)

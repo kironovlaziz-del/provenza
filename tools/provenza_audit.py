@@ -124,6 +124,12 @@ not share code with one, so what it says does not depend on trusting either.
         server could not have written the acknowledgement itself. Points not
         reached, or without a key, are listed; --require-all fails (exit 1)
         unless every point acknowledged
+  stop-check CHECK.json [--nonce NONCE] [--fingerprint SHA256:...]... [--passkey SHA256:...]... [--require-all]
+        an answer to "is it still stopped?" (GET /kill-switch/events/{id}/
+        checks/{c}/proof): each point that answered signed, with its own
+        key, the nonce you asked with and what it holds now - so with
+        --nonce it cannot be older than your question; keys as for stop.
+        A point that did not answer is "not proven either way"
 
 --fingerprint names an audit key you trust (repeat it for several): take it
 from a checkpoint you saved earlier or from where the organization
@@ -1849,8 +1855,53 @@ def check_incident(doc, trust=None, agent_fp=None, passkey_fps=None):
         state = d.get("status")
         if d.get("breaker_tripped_at"):
             events.append((d["breaker_tripped_at"], "server", f"chain #{d['chain_id']} halted ({state})"))
+
+    # the stops that covered the agent: what they reached, signed by the points themselves
+    for s in doc.get("stops") or []:
+        sid = s.get("stop_id")
+        if not s.get("receipt"):
+            gaps.append(f"stop #{sid}: no receipt in the file ({s.get('receipt_gap') or 'not given'})")
+        else:
+            receipt, _, fp, anchored = check_stop(s["receipt"], trust, passkey_fps)
+            keys.add(fp)
+            srv = receipt.get("server") or {}
+            if receipt["stop_id"] != sid or receipt["org_id"] != org or \
+                    aid not in set(srv.get("agents_covered") or []) | set(srv.get("agents_suspended") or []):
+                raise Fail(f"stop #{sid}: the receipt is not about a stop of this agent")
+            pts = receipt.get("points") or []
+            acked = [p for p in pts if p["result"] == "acknowledged"]
+            events.append((_iso_time(receipt.get("engaged_at")), "signed log",
+                           f"STOP #{sid} ({receipt['scope']}) by user {receipt.get('engaged_by')}: "
+                           f"{len(acked)} of {len(pts)} enforcement point(s) acknowledged it, signed with their own keys"))
+            for p in acked:
+                events.append((p["statement"].get("acknowledged_at"), "point's key",
+                               f"stop #{sid} acknowledged by {_point_name(p)}"))
+            if len(acked) != len(pts):
+                gaps.append(f"stop #{sid}: {len(pts) - len(acked)} enforcement point(s) did not acknowledge it")
+            if acked and not anchored:
+                gaps.append(f"stop #{sid}: the acknowledging keys are not anchored in a signed policy release")
+        for c in s.get("checks") or []:
+            result, anchored, _ = check_stop_check(c, None, trust, passkey_fps)
+            if result.get("stop_id") != sid:
+                raise Fail(f"stop #{sid}: a check of another stop")
+            pts = result.get("points") or []
+            ok = [p for p in pts if p["result"] == "answered"]
+            events.append((_iso_time(result.get("requested_at")), "points' keys" if ok else "server",
+                           f"stop #{sid} checked by user {result.get('requested_by')} (their nonce): {len(ok)} of "
+                           f"{len(pts)} point(s) still held it"))
+            if len(ok) != len(pts):
+                gaps.append(f"stop #{sid}, check {result['check_id']}: {len(pts) - len(ok)} point(s) did not answer")
     events.sort(key=lambda e: (e[0] or 0))
     return lines, events, gaps, keys
+
+
+def _iso_time(text):
+    """Unix seconds of a server timestamp (2026-12-17T10:02:11.000000Z)."""
+    import datetime as _dt
+
+    if not isinstance(text, str):
+        return None
+    return int(_dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
 
 
 def cmd_incident(args) -> int:
@@ -2517,17 +2568,8 @@ def check_stop(doc, trust=None, passkey_fps=None):
         raise Fail("the sealed record does not hold a stop receipt")
     if receipt.get("stop_id") != payload.get("entity_id") or receipt.get("org_id") != cp["org_id"]:
         raise Fail("the receipt names another stop or organization than its record")
-    manifest, anchored = None, False
-    named = receipt.get("policy_release")
-    if doc.get("release") is not None:
-        if not named:
-            raise Fail("the file carries a policy release the receipt does not name")
-        rel, _ = check_release(doc["release"], passkey_fps)
-        if rel["number"] != named.get("number") or rel["manifest"]["sha256"] != named.get("manifest_sha256"):
-            raise Fail("the policy release in the file is not the one the receipt names")
-        if doc["release"]["bundle"].get("org_id") != cp["org_id"]:
-            raise Fail("the policy release belongs to another organization")
-        manifest, anchored = doc["release"]["manifest"], True
+    manifest = _stop_release(doc, receipt.get("policy_release"), cp["org_id"], passkey_fps)
+    anchored = manifest is not None
     seen = set()
     for pt in receipt.get("points") or []:
         where = f"{pt.get('point')} {pt.get('point_id')}"
@@ -2538,26 +2580,135 @@ def check_stop(doc, trust=None, passkey_fps=None):
             if pt.get("result") not in ("not_reached", "no_key"):
                 raise Fail(f"{where}: unknown result {pt.get('result')!r}")
             continue
-        st = pt.get("statement") or {}
         want = {"type": STOP_ACK_TYPE, "v": 1, "org_id": receipt["org_id"], "stop_id": receipt["stop_id"],
                 "point": pt["point"], "point_id": pt["point_id"]}
-        for k, v in want.items():
-            if st.get(k) != v:
-                raise Fail(f"{where}: its acknowledgement names another {k}")
-        key_fp = fingerprint(pt.get("public_key") or "")
-        if key_fp != pt.get("key_fingerprint"):
-            raise Fail(f"{where}: the key fingerprint does not match its key")
-        if not _verify_ed25519(pt["public_key"], pt.get("signature") or "", canonical(st)):
-            raise Fail(f"{where}: its signature does not verify")
-        if manifest is not None:
-            listed = ((manifest.get(_STOP_SECTIONS[pt["point"]]) or {}).get(str(pt["point_id"])) or {})
-            if listed.get("key_fingerprint") != key_fp:
-                if not listed.get("key_fingerprint"):
-                    anchored = False          # a point enrolled after that release: signed, not anchored
-                else:
-                    raise Fail(f"{where}: signed with key {key_fp}, but the signed policy lists "
-                               f"{listed['key_fingerprint']} for it")
+        if not _stop_point(pt, want, manifest, "acknowledgement"):
+            anchored = False
     return receipt, cp, fp, anchored
+
+
+def _stop_point(pt, want, manifest, what):
+    """One point's signed statement about a stop: it names exactly `want` and
+    verifies with its key. Returns False when a manifest is given but lists
+    no key for the point (enrolled after that release: signed, not anchored)."""
+    where = f"{pt.get('point')} {pt.get('point_id')}"
+    st = pt.get("statement") or {}
+    for k, v in want.items():
+        if st.get(k) != v:
+            raise Fail(f"{where}: its {what} names another {k}")
+    key_fp = fingerprint(pt.get("public_key") or "")
+    if key_fp != pt.get("key_fingerprint"):
+        raise Fail(f"{where}: the key fingerprint does not match its key")
+    if not _verify_ed25519(pt["public_key"], pt.get("signature") or "", canonical(st)):
+        raise Fail(f"{where}: its signature does not verify")
+    if manifest is None:
+        return True
+    listed = ((manifest.get(_STOP_SECTIONS[pt["point"]]) or {}).get(str(pt["point_id"])) or {})
+    if listed.get("key_fingerprint") == key_fp:
+        return True
+    if not listed.get("key_fingerprint"):
+        return False
+    raise Fail(f"{where}: signed with key {key_fp}, but the signed policy lists {listed['key_fingerprint']} for it")
+
+
+def _stop_release(doc, named, org_id, passkey_fps):
+    """The signed release in a stop file: it verifies and is the one named.
+    Returns its manifest, or None when the file carries none."""
+    if doc.get("release") is None:
+        return None
+    if not named:
+        raise Fail("the file carries a policy release the record does not name")
+    rel, _ = check_release(doc["release"], passkey_fps)
+    if rel["number"] != named.get("number") or rel["manifest"]["sha256"] != named.get("manifest_sha256"):
+        raise Fail("the policy release in the file is not the one the record names")
+    if doc["release"]["bundle"].get("org_id") != org_id:
+        raise Fail("the policy release belongs to another organization")
+    return doc["release"]["manifest"]
+
+
+STOP_ATTEST_TYPE = "provenza.stop.attestation"
+STOP_CHECK_TYPE = "provenza.stop.check"
+STOP_CHECK_FORMAT = "provenza.stop.check/1"
+
+
+def check_stop_check(doc, nonce=None, trust=None, passkey_fps=None):
+    """A check that a stop still holds (GET /kill-switch/events/{id}/checks/{c}/proof).
+    Each answer is signed by the point's own key over the asker's nonce, so -
+    given the nonce you chose - it cannot be older than your question.
+    Returns (result, anchored, sealed): sealed is (checkpoint, audit key
+    fingerprint) once the file carries the record's audit proof, else None."""
+    if doc.get("format") != STOP_CHECK_FORMAT:
+        raise Fail("not a Provenza stop check (format)")
+    result = doc.get("result") or {}
+    if result.get("type") != STOP_CHECK_TYPE or result.get("v") != 1:
+        raise Fail("the file does not hold a stop check")
+    if nonce is not None and result.get("nonce") != nonce:
+        raise Fail("the answers name another nonce than the one you gave - not an answer to your question")
+    sealed = None
+    if doc.get("record") is not None:
+        payload, cp, fp = check_proof(doc["record"], trust)
+        if (payload.get("entity_type"), payload.get("action"), payload.get("entity_id")) != \
+                ("kill_switch", "stop_checked", result.get("stop_id")):
+            raise Fail("the sealed record is not this stop's check")
+        if payload.get("metadata") != result or cp["org_id"] != result.get("org_id"):
+            raise Fail("the sealed record differs from the check in the file")
+        sealed = (cp, fp)
+    manifest = _stop_release(doc, result.get("policy_release"), result.get("org_id"), passkey_fps)
+    anchored = manifest is not None
+    seen = set()
+    for pt in result.get("points") or []:
+        if pt.get("point") not in _STOP_SECTIONS or (pt.get("point"), pt.get("point_id")) in seen:
+            raise Fail(f"{pt.get('point')} {pt.get('point_id')}: not an enforcement point, or listed twice")
+        seen.add((pt["point"], pt["point_id"]))
+        if pt.get("result") != "answered":
+            if pt.get("result") != "no_answer":
+                raise Fail(f"{pt['point']} {pt['point_id']}: unknown result {pt.get('result')!r}")
+            continue
+        want = {"type": STOP_ATTEST_TYPE, "v": 1, "org_id": result["org_id"], "stop_id": result["stop_id"],
+                "check_id": result["check_id"], "nonce": result["nonce"], "point": pt["point"],
+                "point_id": pt["point_id"]}
+        if not _stop_point(pt, want, manifest, "answer"):
+            anchored = False
+    return result, anchored, sealed
+
+
+def cmd_stop_check(args) -> int:
+    doc = _load(args.file)
+    trust = Trust(args.fingerprint)
+    result, anchored, sealed = check_stop_check(doc, args.nonce, trust, args.passkey)
+    points = result.get("points") or []
+    answered = [p for p in points if p["result"] == "answered"]
+    print(f"VERIFIED  check {result['check_id']} of stop {result['stop_id']}, asked by user "
+          f"{result.get('requested_by')} at {result.get('requested_at')}: {len(answered)} of {len(points)} "
+          f"enforcement point(s) answered that they still hold it, each signed with its own key over the nonce")
+    for p in answered:
+        st = p["statement"]
+        print(f"          still holds: {_point_name(p)}, key {p['key_fingerprint']}, at {_when(st.get('attested_at'))}; "
+              f"holds {json.dumps(st.get('holds'), sort_keys=True)}")
+    for p in points:
+        if p["result"] != "answered":
+            print(f"          {_point_name(p)}: no answer within {result.get('check_seconds')}s - not proven either way")
+    rel = result.get("policy_release")
+    if anchored:
+        print(f"          keys: as signed policy release #{rel['number']} lists them (its signatures verified)")
+    elif answered:
+        print("note: the answering keys are not anchored in a signed policy release - this proves each point "
+              "signed, not that the key is the point's")
+    if sealed:
+        cp, fp = sealed
+        print(f"          sealed in audit record {doc['record']['leaf_index'] + 1} of organization {cp['org_id']}, "
+              f"checkpoint of {cp['tree_size']} records signed by {fp}")
+    else:
+        print("note: not in a signed checkpoint yet - the answers still prove freshness against the nonce")
+    if args.nonce is None:
+        print(f"note: no --nonce given - this proves the points answered nonce {result.get('nonce')}, not that it "
+              f"is one you chose")
+    if sealed:
+        _note(trust)
+    if args.require_all and len(answered) != len(points):
+        print(f"NOT VERIFIED  --require-all: {len(points) - len(answered)} point(s) did not answer")
+        return 1
+    return 0
 
 
 def _point_name(pt):
@@ -2703,13 +2854,22 @@ def main(argv=None) -> int:
                          "policy release that lists the points' keys; repeatable")
     sp.add_argument("--require-all", action="store_true",
                     help="fail (exit 1) unless every enforcement point acknowledged the stop")
+    sc = sub.add_parser("stop-check")
+    sc.add_argument("file")
+    sc.add_argument("--nonce", help="the nonce you asked with: the answers must name it")
+    sc.add_argument("--fingerprint", action="append", default=[])
+    sc.add_argument("--passkey", action="append", default=[],
+                    help="fingerprint of an administrator passkey you trust; repeatable")
+    sc.add_argument("--require-all", action="store_true",
+                    help="fail (exit 1) unless every enforcement point answered")
     args = p.parse_args(argv)
     try:
         return {"verify": cmd_verify, "checkpoint": cmd_checkpoint, "consistency": cmd_consistency,
                 "receipt": cmd_receipt, "trace": cmd_trace, "release": cmd_release,
                 "authority": cmd_authority, "completeness": cmd_completeness,
                 "incident": cmd_incident, "revocations": cmd_revocations,
-                "watch": cmd_watch, "stop": cmd_stop}[args.cmd](args)
+                "watch": cmd_watch, "stop": cmd_stop,
+                "stop-check": cmd_stop_check}[args.cmd](args)
     except TrustFail as e:
         for line in e.lines:  # the trust chain first: it, not the signature, is the usual culprit
             print(line)

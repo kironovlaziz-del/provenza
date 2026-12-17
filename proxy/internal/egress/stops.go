@@ -32,9 +32,10 @@ import (
 )
 
 const (
-	stopAckType = "provenza.stop.ack"
-	stopsWait   = 25 // seconds the server may hold GET /stops open
-	stopsRetry  = 5 * time.Second
+	stopAckType    = "provenza.stop.ack"
+	stopAttestType = "provenza.stop.attestation"
+	stopsWait      = 25 // seconds the server may hold GET /stops open
+	stopsRetry     = 5 * time.Second
 )
 
 type heldStop struct {
@@ -42,26 +43,37 @@ type heldStop struct {
 	Scope  string  `json:"scope"`
 	All    bool    `json:"all"`
 	Agents []int64 `json:"agents"`
+	// an open "is it still stopped?" question, answered signed over its nonce
+	Check *struct {
+		ID    int64  `json:"id"`
+		Nonce string `json:"nonce"`
+	} `json:"check,omitempty"`
 }
 
 type stopSet struct {
-	mu     sync.RWMutex
-	stops  []heldStop
-	all    bool
-	agents map[string]bool // by canonical number text, as checks name them
-	etag   string
-	acked  map[int64]bool
-	org    int64
-	proxy  int64
+	mu      sync.RWMutex
+	stops   []heldStop
+	all     bool
+	agents  map[string]bool // by canonical number text, as checks name them
+	etag    string
+	acked   map[int64]bool
+	checked map[int64]bool // checks answered, by check id
+	org     int64
+	proxy   int64
 }
 
-func newStopSet() *stopSet { return &stopSet{agents: map[string]bool{}, acked: map[int64]bool{}} }
+func newStopSet() *stopSet {
+	return &stopSet{agents: map[string]bool{}, acked: map[int64]bool{}, checked: map[int64]bool{}}
+}
 
 // set replaces what is held with the server's latest answer.
 func (s *stopSet) set(stops []heldStop, etag string, org, proxy int64) {
-	all, agents, keep := false, map[string]bool{}, map[int64]bool{}
+	all, agents, keep, open := false, map[string]bool{}, map[int64]bool{}, map[int64]bool{}
 	for _, st := range stops {
 		keep[st.ID] = true
+		if st.Check != nil {
+			open[st.Check.ID] = true
+		}
 		if st.All {
 			all = true
 		}
@@ -75,6 +87,11 @@ func (s *stopSet) set(stops []heldStop, etag string, org, proxy int64) {
 	for id := range s.acked {
 		if !keep[id] {
 			delete(s.acked, id)
+		}
+	}
+	for id := range s.checked {
+		if !open[id] {
+			delete(s.checked, id)
 		}
 	}
 }
@@ -199,7 +216,7 @@ func (s *stopSet) pending() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, st := range s.stops {
-		if !s.acked[st.ID] {
+		if !s.acked[st.ID] || (st.Check != nil && !s.checked[st.Check.ID]) {
 			return true
 		}
 	}
@@ -212,21 +229,20 @@ func (p *Proxy) ackStops(ctx context.Context) {
 		return // no key of its own: the server notes it cannot acknowledge
 	}
 	p.stops.mu.RLock()
-	todo := []heldStop{}
+	todo, checks := []heldStop{}, []heldStop{}
 	for _, st := range p.stops.stops {
 		if !p.stops.acked[st.ID] {
 			todo = append(todo, st)
 		}
+		if st.Check != nil && !p.stops.checked[st.Check.ID] {
+			checks = append(checks, st)
+		}
 	}
 	org, proxyID := p.stops.org, p.stops.proxy
 	p.stops.mu.RUnlock()
+	defer p.answerChecks(ctx, checks, org, proxyID)
 	for _, st := range todo {
-		holds := map[string]any{"refuses": "all"}
-		if !st.All {
-			agents := append([]int64(nil), st.Agents...)
-			sort.Slice(agents, func(i, j int) bool { return agents[i] < agents[j] })
-			holds = map[string]any{"refuses": "agents", "agents": agents}
-		}
+		holds := heldBy(st)
 		statement := map[string]any{"type": stopAckType, "v": 1, "org_id": org, "stop_id": st.ID,
 			"point": "egress_proxy", "point_id": proxyID, "acknowledged_at": p.now().Unix(), "holds": holds}
 		msg, err := canon.Bytes(statement)
@@ -254,6 +270,48 @@ func (p *Proxy) ackStops(ctx context.Context) {
 		}
 		p.stops.mu.Lock()
 		p.stops.acked[st.ID] = true
+		p.stops.mu.Unlock()
+	}
+}
+
+// heldBy: what the proxy does about a stop.
+func heldBy(st heldStop) map[string]any {
+	if st.All {
+		return map[string]any{"refuses": "all"}
+	}
+	agents := append([]int64(nil), st.Agents...)
+	sort.Slice(agents, func(i, j int) bool { return agents[i] < agents[j] })
+	return map[string]any{"refuses": "agents", "agents": agents}
+}
+
+// answerChecks answers each open check ("is it still stopped?"): what the
+// proxy holds now, signed with its own key over the asker's nonce.
+func (p *Proxy) answerChecks(ctx context.Context, checks []heldStop, org, proxyID int64) {
+	for _, st := range checks {
+		statement := map[string]any{"type": stopAttestType, "v": 1, "org_id": org, "stop_id": st.ID,
+			"check_id": st.Check.ID, "nonce": st.Check.Nonce, "point": "egress_proxy", "point_id": proxyID,
+			"attested_at": p.now().Unix(), "holds": heldBy(st)}
+		msg, err := canon.Bytes(statement)
+		if err != nil {
+			p.log.Error("provenza proxy: stop check answer", "stop", st.ID, "err", err)
+			continue
+		}
+		sig := base64.StdEncoding.EncodeToString(ed25519.Sign(p.wit.key, msg))
+		err = p.srv.call(ctx, http.MethodPost, "/egress-proxy/stop-attestations",
+			map[string]any{"statement": statement, "signature": sig}, p.srv.asProxy(), nil)
+		var se *serverError
+		switch {
+		case err == nil:
+			p.log.Info("provenza proxy: stop check answered: still held here", "stop", st.ID, "check", st.Check.ID)
+		case errors.As(err, &se) && se.Status >= 400 && se.Status < 500:
+			p.log.Warn("provenza proxy: stop check answer refused", "stop", st.ID, "status", se.Status,
+				"detail", fmt.Sprint(se.Detail))
+		default:
+			p.log.Warn("provenza proxy: stop check answer", "stop", st.ID, "err", err)
+			continue
+		}
+		p.stops.mu.Lock()
+		p.stops.checked[st.Check.ID] = true
 		p.stops.mu.Unlock()
 	}
 }

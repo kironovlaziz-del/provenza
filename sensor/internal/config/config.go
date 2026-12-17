@@ -200,6 +200,14 @@ type Policy struct {
 type Stop struct {
 	ID        int64    `json:"id"`
 	Workloads []uint32 `json:"workloads"`
+	// Check: an open "is it still stopped?" question, answered signed over its nonce
+	Check *StopCheck `json:"check,omitempty"`
+}
+
+// StopCheck is a question about a stop, with the asker's nonce.
+type StopCheck struct {
+	ID    int64  `json:"id"`
+	Nonce string `json:"nonce"`
 }
 
 type Workload struct {
