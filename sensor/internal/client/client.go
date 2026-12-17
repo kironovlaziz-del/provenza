@@ -352,7 +352,18 @@ func (c *Client) RegisterKey(ctx context.Context, publicKey string) (*KeyRegistr
 // StopAck sends the sensor's signed acknowledgement of a stop; the answer's
 // status is "acknowledged" or "late".
 func (c *Client) StopAck(ctx context.Context, statement map[string]any, signature string) (string, error) {
-	resp, err := c.do(ctx, http.MethodPost, "/stop-acks", map[string]any{"statement": statement,
+	return c.signedStatement(ctx, "/stop-acks", statement, signature)
+}
+
+// StopAttest sends the sensor's signed answer to a check of a stop ("is it
+// still stopped?"); the answer's status is "answered".
+func (c *Client) StopAttest(ctx context.Context, statement map[string]any, signature string) (string, error) {
+	return c.signedStatement(ctx, "/stop-attestations", statement, signature)
+}
+
+func (c *Client) signedStatement(ctx context.Context, path string, statement map[string]any,
+	signature string) (string, error) {
+	resp, err := c.do(ctx, http.MethodPost, path, map[string]any{"statement": statement,
 		"signature": signature}, nil)
 	if err != nil {
 		return "", err
@@ -360,13 +371,13 @@ func (c *Client) StopAck(ctx context.Context, statement map[string]any, signatur
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-		return "", &HTTPError{Path: "/stop-acks", Status: resp.StatusCode}
+		return "", &HTTPError{Path: path, Status: resp.StatusCode}
 	}
 	var out struct {
 		Status string `json:"status"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return "", fmt.Errorf("/stop-acks: %w", err)
+		return "", fmt.Errorf("%s: %w", path, err)
 	}
 	return out.Status, nil
 }

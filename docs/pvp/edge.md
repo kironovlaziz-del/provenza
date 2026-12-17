@@ -232,6 +232,9 @@ protocol:
   and acknowledge it with a statement signed by their own key
   (`provenza.stop.ack`); the stop's receipt, sealed in the audit log, lists
   who acknowledged and who was not reached ([kill-switch.md](../kill-switch.md#the-stop-receipt)).
+  Asked later with a verifier's own nonce, each answers that it still holds
+  the stop, signed over that nonce (`provenza.stop.attestation`,
+  [checking that a stop still holds](../kill-switch.md#checking-that-a-stop-still-holds)).
 - **Agent mode** (stage 12, `proxy/internal/egress/agentmode.go`): the
   same binary runs next to an agent as a local adapter, signing with the
   agent's key for clients that cannot sign (stock MCP, OpenAI and A2A

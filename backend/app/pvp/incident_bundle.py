@@ -21,6 +21,9 @@ incident, every piece that can be signed checked offline
                   and what ended them
     approvals     the decisions people signed on its held calls
     release       the signed release from quarantine, when there is one
+    stops         the kill-switch stops that covered the agent in the window:
+                  each one's receipt (signed by the enforcement points it
+                  reached) and its "is it still stopped?" checks
     delegation    the hops of the chains it is part of, signed by the
                   delegating agents
 
@@ -170,6 +173,8 @@ async def build(db: AsyncSession, org_id: int, incident_id: int, since: Optional
     if not (isinstance(issued, int) and since <= issued <= until):
         release = None   # a release outside the window is another incident's
 
+    stops = await _stops(db, org_id, agent.id, start, end)
+
     from app.services import task_mandates
 
     return {
@@ -194,5 +199,39 @@ async def build(db: AsyncSession, org_id: int, incident_id: int, since: Optional
                       for ap, a in approvals],
         "release": release,
         "delegation": delegations,
+        "stops": stops,
         "other_incidents": [_incident_out(i) for i in incidents],
     }
+
+
+async def _stops(db: AsyncSession, org_id: int, agent_id: int, start: datetime, end: datetime) -> list:
+    """The stops that covered the agent at some time of the window, each with
+    its receipt's proof (or why there is none yet) and its checks."""
+    import json
+
+    from sqlalchemy import text
+
+    from app.models.kill_switch import KillSwitchEvent
+    from app.services import stop_receipt
+
+    events = list((await db.execute(select(KillSwitchEvent).where(
+        KillSwitchEvent.org_id == org_id, KillSwitchEvent.receipt_due_at.is_not(None),
+        KillSwitchEvent.created_at < end,
+        or_(KillSwitchEvent.lifted_at.is_(None), KillSwitchEvent.lifted_at >= start),
+        or_(text("kill_switch_events.stopped -> 'covered' -> 'agents' @> CAST(:a AS jsonb)")
+            .bindparams(a=json.dumps([agent_id])),
+            text("kill_switch_events.stopped -> 'agents' @> CAST(:b AS jsonb)")
+            .bindparams(b=json.dumps([{"id": agent_id}]))))
+        .order_by(KillSwitchEvent.id).limit(MAX_CHAINS))).scalars())
+    out = []
+    for e in events:
+        item: Dict[str, Any] = {"stop_id": e.id, "receipt": None, "receipt_gap": None, "checks": []}
+        try:
+            item["receipt"] = await stop_receipt.receipt_proof(db, org_id, e)
+        except audit_proofs.ProofError as err:
+            item["receipt_gap"] = err.code
+        for c in await stop_receipt.checks_of(db, e.id):
+            if c.result is not None:
+                item["checks"].append(await stop_receipt.check_proof(db, org_id, c))
+        out.append(item)
+    return out

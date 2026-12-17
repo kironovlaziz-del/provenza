@@ -53,11 +53,12 @@ func TestTheAckKeyIsMadeOnceAndKeptPrivate(t *testing.T) {
 }
 
 type ackServer struct {
-	mu   sync.Mutex
-	keys []string
-	acks []map[string]any
-	sigs []string
-	code int // answer to /stop-acks (0: 200)
+	mu      sync.Mutex
+	keys    []string
+	acks    []map[string]any
+	sigs    []string
+	attests []map[string]any
+	code    int // answer to /stop-acks (0: 200)
 }
 
 func (s *ackServer) handler(t *testing.T) http.HandlerFunc {
@@ -88,6 +89,15 @@ func (s *ackServer) handler(t *testing.T) http.HandlerFunc {
 			s.acks = append(s.acks, in.Statement)
 			s.sigs = append(s.sigs, in.Signature)
 			_, _ = w.Write([]byte(`{"status": "acknowledged"}`))
+		case "/api/v1/egress-sensor/stop-attestations":
+			var in struct {
+				Statement map[string]any `json:"statement"`
+			}
+			dec := json.NewDecoder(bytes.NewReader(body))
+			dec.UseNumber()
+			_ = dec.Decode(&in)
+			s.attests = append(s.attests, in.Statement)
+			_, _ = w.Write([]byte(`{"status": "answered"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -204,4 +214,53 @@ func toString(v any) string {
 	}
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+func TestACheckIsAnsweredOverItsNonce(t *testing.T) {
+	srv := &ackServer{}
+	ts := httptest.NewServer(srv.handler(t))
+	defer ts.Close()
+	cl, _ := client.New(config.Settings{ProvenzaURL: ts.URL, Key: "pvz_sensor_test"})
+	f := newFakeCgroups(t)
+	f.mk("system.slice/agent.service", "101")
+	a, _ := newStopAcker(t.TempDir())
+	agent := int64(12)
+	now := time.Unix(1_800_000_000, 0)
+	d := &Daemon{client: cl, acks: a, contain: newContainment(f.root, t.TempDir(), nil),
+		cgWid: map[uint64]uint32{1: 7}, cgRel: map[uint64]string{1: "system.slice/agent.service"},
+		clock: func() time.Time { return now }}
+	d.contain.now = d.clock
+	p := &config.Policy{
+		Workloads: []config.Workload{{ID: 7, AgentID: &agent, Isolated: true, Processes: config.ProcessesKill}},
+		Stops: []config.Stop{{ID: 31, Workloads: []uint32{7},
+			Check: &config.StopCheck{ID: 5, Nonce: "bm9uY2Utb2YtdGhlLWFza2VyLTEyMzQ1"}}},
+	}
+	d.policy, d.serverPolicy, d.lastPolicyAt = p, p, now
+	d.registerAckKey(context.Background())
+	d.contain.apply(map[uint32]string{7: config.ProcessesKill}, map[uint32][]string{7: {"system.slice/agent.service"}},
+		plainHost)
+	d.ackStops(context.Background())
+	if len(srv.attests) != 1 {
+		t.Fatalf("%d answers, want 1", len(srv.attests))
+	}
+	st := srv.attests[0]
+	for k, want := range map[string]string{"type": attestType, "nonce": "bm9uY2Utb2YtdGhlLWFza2VyLTEyMzQ1",
+		"check_id": "5", "stop_id": "31", "point_id": "4", "org_id": "9"} {
+		if got := toString(st[k]); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	w := st["holds"].(map[string]any)["workloads"].([]any)[0].(map[string]any)
+	if w["processes"] != heldKilled || w["network"] != "isolated" {
+		t.Fatalf("holds %v", w)
+	}
+	d.ackStops(context.Background())
+	if len(srv.attests) != 1 {
+		t.Fatal("a check answered twice")
+	}
+	p.Stops[0].Check = nil
+	d.ackStops(context.Background())
+	if len(a.checked) != 0 {
+		t.Fatal("a closed check was not forgotten")
+	}
 }

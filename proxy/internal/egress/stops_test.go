@@ -93,6 +93,26 @@ func TestAStopIsHeldRefusedAndAcknowledgedSigned(t *testing.T) {
 	if h := fake.stopAcks[1]["statement"].(map[string]any)["holds"].(map[string]any); h["refuses"] != "all" {
 		t.Errorf("holds %v", h)
 	}
+	// is it still stopped? answered over the asker's nonce
+	fake.stops[1]["check"] = map[string]any{"id": 9, "nonce": "bm9uY2Utb2YtdGhlLWFza2VyLTEyMzQ1"}
+	fake.stopsTag = "t2c"
+	fake.mu.Unlock()
+	waitFor(t, "the answer to the check", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return len(fake.stopCheck) == 1
+	})
+	fake.mu.Lock()
+	ans := fake.stopCheck[0]["statement"].(map[string]any)
+	if fmt.Sprint(ans["type"], " ", ans["nonce"], " ", ans["check_id"], " ", ans["stop_id"]) !=
+		"provenza.stop.attestation bm9uY2Utb2YtdGhlLWFza2VyLTEyMzQ1 9 42" {
+		t.Errorf("answer %v", ans)
+	}
+	cmsg, _ := canon.Bytes(ans)
+	csig, _ := base64.StdEncoding.DecodeString(fake.stopCheck[0]["signature"].(string))
+	if !ed25519.Verify(pub, cmsg, csig) {
+		t.Error("the answer is not signed by the proxy's key")
+	}
 	// lifted: dropped at the next answer
 	fake.stops, fake.stopsTag = []map[string]any{}, "t3"
 	fake.mu.Unlock()

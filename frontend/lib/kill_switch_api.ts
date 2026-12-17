@@ -132,3 +132,42 @@ export async function stopProof(id: number) {
   const { data } = await api.get<Record<string, unknown>>(`/kill-switch/events/${id}/proof`);
   return data;
 }
+
+// ---------------------------------------------------------------- "is it still stopped?" (stop checks)
+
+export interface StopCheckT {
+  id: number;
+  stop_id: number;
+  nonce: string;
+  requested_by: number | null;
+  requested_at: string;
+  due_at: string;
+  /** null until every point answered, or the time is up */
+  result: { points: { point: string; point_id: number; result: "answered" | "no_answer" }[] } | null;
+  audit_id: number | null;
+  points: { point: "egress_sensor" | "egress_proxy"; point_id: number; name: string | null;
+    key_fingerprint: string | null; answered: boolean; holds: Record<string, unknown> | null }[];
+}
+
+/** A fresh nonce made here, in the browser: the answers must name it, so
+ *  they cannot be older than the question. base64url of 24 random bytes. */
+export function freshNonce(): string {
+  const b = new Uint8Array(24);
+  crypto.getRandomValues(b);
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export async function askStillStopped(id: number, nonce: string) {
+  const { data } = await api.post<StopCheckT>(`/kill-switch/events/${id}/checks`, { nonce });
+  return data;
+}
+
+export async function stopCheck(id: number, checkId: number) {
+  const { data } = await api.get<StopCheckT>(`/kill-switch/events/${id}/checks/${checkId}`);
+  return data;
+}
+
+export async function stopCheckProof(id: number, checkId: number) {
+  const { data } = await api.get<Record<string, unknown>>(`/kill-switch/events/${id}/checks/${checkId}/proof`);
+  return data;
+}

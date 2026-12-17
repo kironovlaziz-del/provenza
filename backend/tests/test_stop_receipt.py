@@ -409,3 +409,171 @@ async def test_the_proof_verifies_offline(client, admin_token, db_session, tmp_p
     path.write_text(json.dumps(bare))
     Args.require_all = False
     assert tool.cmd_stop(Args()) == 0
+
+
+# ---------------------------------------------------------------------------- is it still stopped?
+
+def _nonce():
+    return base64.urlsafe_b64encode(secrets.token_bytes(24)).decode().rstrip("=")
+
+
+class Asked:
+    def __init__(self, key, org_id, stop_id, point, point_id):
+        self.key, self.org_id, self.stop_id, self.point, self.point_id = key, org_id, stop_id, point, point_id
+
+    def answer(self, check_id, nonce, holds=None, at=None):
+        st = {"type": "provenza.stop.attestation", "v": 1, "org_id": self.org_id, "stop_id": self.stop_id,
+              "check_id": check_id, "nonce": nonce, "point": self.point, "point_id": self.point_id,
+              "attested_at": at or int(time.time()), "holds": holds or {"refuses": "agents"}}
+        return {"statement": st, "signature": base64.b64encode(self.key.key.sign(canonical_bytes(st))).decode()}
+
+
+async def _only_proxy(client, token, db_session):
+    """Every other enforcement point off: this proxy is the only one asked."""
+    from app.models.egress_proxy import EgressProxy
+    from app.models.egress_sensor import EgressSensor
+
+    await db_session.execute(update(EgressProxy).values(enabled=False))
+    await db_session.execute(update(EgressSensor).values(enabled=False))
+    await db_session.commit()
+    pk = Key()
+    proxy, preg = await _proxy(client, token, pk)
+    return pk, proxy, preg
+
+
+async def test_is_it_still_stopped_answered_over_the_askers_nonce(client, admin_token, db_session, tmp_path):
+    import json
+
+    pk, proxy, preg = await _only_proxy(client, admin_token, db_session)
+    agent = await _agent(client, admin_token)
+    stop = await _stop(client, admin_token, "agent", agent["id"])
+    me = Asked(pk, preg["org_id"], stop["id"], "egress_proxy", preg["proxy_id"])
+    h = auth_headers(admin_token)
+
+    r = await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": "short"}, headers=h)
+    assert r.status_code == 422
+    r = await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": "not base64url!" + "x" * 20}, headers=h)
+    assert r.status_code == 422 and r.json()["detail"] == "stop_check.bad_nonce"
+    nonce = _nonce()
+    r = await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": nonce}, headers=h)
+    assert r.status_code == 201, r.text
+    check = r.json()
+    assert [p["point_id"] for p in check["points"]] == [preg["proxy_id"]] and not check["points"][0]["answered"]
+    r = await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": _nonce()}, headers=h)
+    assert r.status_code == 409 and r.json()["detail"] == "stop_check.open"
+
+    # the proxy is told, with the nonce
+    told = next(s for s in (await _ids(client, proxy, f"{P}/stops"))["stops"] if s["id"] == stop["id"])
+    assert told["check"] == {"id": check["id"], "nonce": nonce}
+
+    async def send(body):
+        return await client.post(f"{P}/stop-attestations", json=body, headers=proxy)
+
+    r = await send(me.answer(check["id"], _nonce()))
+    assert r.status_code == 422 and r.json()["detail"] == "stop_check.wrong_nonce"
+    stranger = Asked(Key(), preg["org_id"], stop["id"], "egress_proxy", preg["proxy_id"])
+    r = await send(stranger.answer(check["id"], nonce))
+    assert r.status_code == 422 and r.json()["detail"] == "stop_check.bad_signature"
+    r = await send(me.answer(check["id"], nonce, at=int(time.time()) + 3600))
+    assert r.json()["detail"] == "stop_check.from_the_future"
+    r = await send(me.answer(check["id"], nonce, {"refuses": "agents", "agents": [agent["id"]]}))
+    assert r.status_code == 200 and r.json()["status"] == "answered", r.text
+
+    # the only point answered: the result at once, sealed
+    got = (await client.get(f"{K}/events/{stop['id']}/checks/{check['id']}", headers=h)).json()
+    res = got["result"]
+    assert res["type"] == "provenza.stop.check" and res["nonce"] == nonce
+    assert [p["result"] for p in res["points"]] == ["answered"]
+    sealed = await db_session.get(AIAuditLog, got["audit_id"])
+    assert sealed.action == "stop_checked" and sealed.metadata_json == res
+    r = await send(me.answer(check["id"], nonce))
+    assert r.status_code == 409 and r.json()["detail"] == "stop_check.closed"
+
+    # offline: the answers prove freshness against the nonce, before and after a checkpoint
+    doc = (await client.get(f"{K}/events/{stop['id']}/checks/{check['id']}/proof", headers=h)).json()
+    assert doc["format"] == "provenza.stop.check/1"
+    unsealed = dict(doc, record=None)        # before a checkpoint covers it, the answers verify all the same
+    result, anchored, sealed_ = tool.check_stop_check(unsealed, nonce)
+    assert result["check_id"] == check["id"] and sealed_ is None and not anchored
+    with pytest.raises(tool.Fail):
+        tool.check_stop_check(doc, _nonce())                 # not an answer to my question
+    forged = json.loads(json.dumps(doc))
+    forged["result"]["points"][0]["statement"]["holds"] = {"refuses": "nothing"}
+    with pytest.raises(tool.Fail):
+        tool.check_stop_check(forged, nonce)
+    await audit_proofs.checkpoint(db_session, preg["org_id"])
+    doc = (await client.get(f"{K}/events/{stop['id']}/checks/{check['id']}/proof", headers=h)).json()
+    _, _, sealed_ = tool.check_stop_check(doc, nonce)
+    assert sealed_ is not None
+    path = tmp_path / "check.json"
+    path.write_text(json.dumps(doc))
+    assert tool.main(["stop-check", str(path), "--nonce", nonce, "--require-all"]) == 0
+    assert tool.main(["stop-check", str(path), "--nonce", _nonce()]) == 1
+    # a nonce is used once per stop
+    r = await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": nonce}, headers=h)
+    assert r.status_code == 409 and r.json()["detail"] == "stop_check.nonce_used"
+
+    from tests.test_kill_switch import _lift
+
+    assert (await _lift(client, admin_token, stop["id"])).status_code == 200
+    r = await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": _nonce()}, headers=h)
+    assert r.status_code == 409 and r.json()["detail"] == "stop_check.lifted"
+
+
+async def test_a_point_that_does_not_answer_is_not_proven_either_way(client, admin_token, db_session):
+    from app.models.kill_switch import StopCheck
+
+    pk, proxy, preg = await _only_proxy(client, admin_token, db_session)
+    agent = await _agent(client, admin_token)
+    stop = await _stop(client, admin_token, "agent", agent["id"])
+    nonce = _nonce()
+    r = await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": nonce}, headers=auth_headers(admin_token))
+    check = r.json()
+    await db_session.execute(update(StopCheck).where(StopCheck.id == check["id"])
+                             .values(due_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+    await db_session.commit()
+    await stop_receipt.finalize_due(db_session)
+    got = (await client.get(f"{K}/events/{stop['id']}/checks/{check['id']}", headers=auth_headers(admin_token))).json()
+    assert [p["result"] for p in got["result"]["points"]] == ["no_answer"]
+    doc = (await client.get(f"{K}/events/{stop['id']}/checks/{check['id']}/proof",
+                            headers=auth_headers(admin_token))).json()
+    result, _, _ = tool.check_stop_check(doc, nonce)
+    assert result["points"][0]["result"] == "no_answer"
+
+
+async def test_the_incident_bundle_carries_the_agents_stops(client, admin_token, db_session):
+    from tests.test_incident_bundle import _bundle, _story
+
+    agent, incident_id = await _story(client, admin_token, db_session)
+    pk, proxy, preg = await _only_proxy(client, admin_token, db_session)
+    stop = await _stop(client, admin_token, "agent", agent["id"])
+    r = await client.post(f"{P}/stop-acks", json=pk.ack(preg["org_id"], stop["id"], "egress_proxy", preg["proxy_id"],
+                                                        {"refuses": "agents", "agents": [agent["id"]]}),
+                          headers=proxy)
+    assert r.json()["status"] == "acknowledged", r.text
+    nonce = _nonce()
+    check = (await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": nonce},
+                               headers=auth_headers(admin_token))).json()
+    me = Asked(pk, preg["org_id"], stop["id"], "egress_proxy", preg["proxy_id"])
+    assert (await client.post(f"{P}/stop-attestations", json=me.answer(check["id"], nonce),
+                              headers=proxy)).status_code == 200
+    await audit_proofs.checkpoint(db_session, preg["org_id"])
+
+    doc = await _bundle(client, admin_token, incident_id)
+    mine = [s for s in doc["stops"] if s["stop_id"] == stop["id"]]
+    assert len(mine) == 1 and mine[0]["receipt"] and len(mine[0]["checks"]) == 1
+    lines, events, gaps, keys = tool.check_incident(doc)
+    texts = [t for _, _, t in events]
+    assert any(t.startswith(f"STOP #{stop['id']}") and "1 of 1 enforcement point(s) acknowledged" in t for t in texts)
+    assert any(f"stop #{stop['id']} acknowledged by egress proxy" in t for t in texts)
+    assert any(f"stop #{stop['id']} checked by user" in t and "1 of 1 point(s) still held it" in t for t in texts)
+    # no signed policy in force: the keys are not anchored - named, not hidden
+    assert any("not anchored" in g for g in gaps)
+
+    import copy
+
+    d = copy.deepcopy(doc)
+    s = next(x for x in d["stops"] if x["stop_id"] == stop["id"])
+    s["checks"][0]["result"]["points"][0]["statement"]["holds"] = {"refuses": "nothing"}
+    with pytest.raises(tool.Fail):
+        tool.check_incident(d)

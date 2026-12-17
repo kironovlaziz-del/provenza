@@ -283,7 +283,7 @@ async def policy_version(db: AsyncSession, org_id: int) -> str:
 
     rev = await revision_for(db, org_id)
     forced = await forced_stops(db, org_id, await _policy_workloads(db, org_id))
-    stops = stop_receipt.sensor_stops(await stop_receipt.stops_for(db, org_id))
+    stops = await stop_receipt.sensor_stops_for(db, org_id)
     if not forced and not stops:
         return str(rev)
     digest = hashlib.sha256(json.dumps([sorted((k, list(v)) for k, v in forced.items()), stops])
@@ -336,7 +336,7 @@ async def build_policy(db: AsyncSession, org_id: int) -> PolicyOut:
     from app.schemas.egress_sensor import PolicyStop
     from app.services import stop_receipt
 
-    stops = stop_receipt.sensor_stops(await stop_receipt.stops_for(db, org_id))
+    stops = await stop_receipt.sensor_stops_for(db, org_id)
 
     return PolicyOut(
         schema=1,

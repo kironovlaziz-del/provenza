@@ -180,7 +180,7 @@ export default function KillSwitchPage() {
                   {ev.agents.length > 0 && <>: {names(ev.agents)}</>}
                 </div>
                 {ev.scope === "org_traffic" && <div className="ks-names hint-text">{t("ks.traffic_note")}</div>}
-                <StopReceiptDetails stopId={ev.id} />
+                <StopReceiptDetails stopId={ev.id} active />
                 {liftFor === ev.id && (
                   <div className="ag-stack" style={{ gap: 8 }}>
                     <p className="hint-text ag-small">{t("ks.lift_explain", { count: ev.agents.length })}</p>

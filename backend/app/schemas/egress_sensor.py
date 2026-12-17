@@ -386,6 +386,8 @@ class PolicyStop(BaseModel):
     (app/services/stop_receipt.py), and the workloads it covers."""
     id: int
     workloads: List[int] = Field(default_factory=list)
+    # an open "is it still stopped?" check: {"id", "nonce"}, answered signed
+    check: Optional[Dict[str, Any]] = None
 
 
 class PolicyOut(BaseModel):

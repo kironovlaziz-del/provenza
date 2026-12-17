@@ -93,3 +93,32 @@ class StopAcknowledgement(Base):
     statement = Column(JSONB)
     signature = Column(Text)
     received_at = Column(DateTime(timezone=True))
+
+
+class StopCheck(Base):
+    """"Is it still stopped?" - one check of an active stop
+    (services/stop_receipt.py). Whoever checks sends a nonce of their own;
+    each enforcement point the stop reached that has a key (`expected`, as
+    it was when asked) answers, signed with that key, naming the nonce and
+    what it holds now (`answers`, by "point:id"). The result - made when
+    every point answered or CHECK_SECONDS after the question - is sealed in
+    the audit log as a "stop_checked" record (result_audit_id). A point that
+    does not answer is "no_answer", never "still stopped"."""
+
+    __tablename__ = "stop_checks"
+    __table_args__ = (
+        UniqueConstraint("event_id", "nonce", name="uq_stop_check_nonce"),
+        Index("ix_stop_checks_open", "due_at", postgresql_where=text("result IS NULL")),
+    )
+
+    id = Column(Integer, primary_key=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    event_id = Column(Integer, ForeignKey("kill_switch_events.id", ondelete="CASCADE"), nullable=False, index=True)
+    nonce = Column(String(100), nullable=False)
+    requested_by = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    due_at = Column(DateTime(timezone=True), nullable=False)
+    expected = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    answers = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    result = Column(JSONB(none_as_null=True))
+    result_audit_id = Column(Integer)

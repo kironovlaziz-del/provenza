@@ -24,6 +24,7 @@ after it (or until now), at most seven days.
 | `approvals` | decisions people signed on its held calls | the person's passkey |
 | `release` | the signed release from quarantine | the person's passkey |
 | `delegation` | the hops of the chains it is part of, and their state | the delegating agent's key (hops); the server (state) |
+| `stops` | the kill-switch stops that covered the agent in the window: each one's [receipt](kill-switch.md#the-stop-receipt) and its [checks that it still held](kill-switch.md#checking-that-a-stop-still-holds) | each enforcement point's own key, anchored in the signed policy; the audit key |
 | `incident`, `other_incidents`, `agent` | the incident, the agent's other incidents in the window, the agent as it is now | the server - except a quarantine, whose record is in the signed log |
 
 Like a receipt it holds ids, hashes, verdicts and reasons - never the input
@@ -55,12 +56,16 @@ prints one timeline:
       ...
       2026-11-16 10:40:11 UTC  agent's key       check #981 files.delete denied [past its boundaries]: Tool 'files.delete' is not in the agent's allowed tools
       2026-11-16 10:40:12 UTC  signed log        agent quarantined - boundary_refusals
+      2026-11-16 10:41:30 UTC  signed log        STOP #12 (agent) by user 1: 2 of 2 enforcement point(s) acknowledged it, signed with their own keys
+      2026-11-16 10:41:31 UTC  point's key       stop #12 acknowledged by egress sensor 3 (app-host)
+      2026-11-16 10:45:00 UTC  points' keys      stop #12 checked by user 1 (their nonce): 2 of 2 point(s) still held it
       2026-11-16 10:52:30 UTC  person's passkey  released from quarantine (incident #42) by user 1
 
 A change to any signed piece fails the check. What rests on the server's
 word is listed under `not proven:` - checks the agent did not sign, an
 incident whose record is not in the signed log, a window the seals do not
-reach - and `--require-full` turns that into a failure (exit 1).
+reach, an enforcement point a stop did not reach, keys no signed policy
+lists - and `--require-full` turns that into a failure (exit 1).
 
 Without `--agent-fingerprint` the signed requests prove that one key signed
 them, and the file names it as the agent's; pin it with the fingerprint from

@@ -1055,6 +1055,19 @@ class StopAckIn(BaseModel):
     signature: str = Field(min_length=80, max_length=100)
 
 
+@sensor_router.post("/stop-attestations")
+async def sensor_stop_attestation(data: StopAckIn, db: AsyncSession = Depends(get_db),
+                                 sensor: EgressSensor = Depends(get_current_sensor)):
+    """The answer to an open check of a stop ("is it still stopped?"): what it
+    holds now, signed with its own key over the asker's nonce."""
+    from app.services import stop_receipt
+
+    try:
+        return await stop_receipt.attest(db, "egress_sensor", sensor, data.statement, data.signature)
+    except stop_receipt.AckError as e:
+        raise api_error(e.status, e.code)
+
+
 @sensor_router.post("/stop-acks", summary="The sensor acknowledges a stop, signed with its own key")
 async def sensor_stop_ack(
     data: StopAckIn,

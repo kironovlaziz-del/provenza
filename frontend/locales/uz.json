@@ -3146,6 +3146,15 @@
       "download": "Isbotni yuklab olish",
       "verify_hint": "Uni bu serversiz tekshiring: python3 tools/provenza_audit.py stop stop-{{id}}.json --fingerprint <audit kaliti>",
       "proof_later": "Isbot keyingi audit nazorat nuqtasi kvitansiyani qamrab olganda tayyor bo'ladi (5 daqiqa ichida)."
+    },
+    "chk": {
+      "ask": "To'xtatish hali ham amalda ekanini tekshirish",
+      "hint": "To'xtatish yetib borgan har bir nazorat nuqtasidan hozir shu brauzerda yaratilgan yangi nonce bilan so'raladi, u o'z kaliti bilan imzolab javob beradi.",
+      "waiting": "So'raldi: hozircha {{total}} tadan {{answered}} tasi javob berdi (30 soniyagacha).",
+      "done": "{{when}} da tekshirildi: {{total}} ta nazorat nuqtasidan {{answered}} tasi to'xtatishni hali ham ushlab turganini javob berdi.",
+      "holds": "hali ham ushlab turibdi",
+      "no_answer": "javob yo'q - ikkalasi ham isbotlanmagan",
+      "verify_hint": "Uni bu serversiz tekshiring: python3 tools/provenza_audit.py stop-check stop-{{id}}-check-{{check}}.json --nonce {{nonce}}"
     }
   },
   "risk": {
