@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `python -m provenza.audit_log` reports an intact log with its number of
+  entries (`intact (3 entries)`), so an empty log does not pass for a full
+  check. The command itself came in 0.6.0 (`PATH --agent NAME` or
+  `--public-key KEY`).
+- The audit log's format description lists every `status`: `recorded`,
+  `denied`, `unchecked`, `unrecorded`.
+
 ## 0.6.0 (2026-12-13)
 
 - `delegate()` / `adelegate()`: a delegation that starts a chain is then bound to it - the agent

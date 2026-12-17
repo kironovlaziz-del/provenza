@@ -21,7 +21,10 @@ Publishing side
 Subscribing side
   subscribe(org_id) yields single events for one organization. One channel
   per organization keeps tenants apart at the transport level; filtering by
-  agent and event type happens in the API, on the server.
+  agent and event type happens in the API, on the server. A message that is
+  not JSON, or an element that is not an event object, is dropped, counted
+  (dropped_messages()) and logged at most once a minute - not skipped
+  silently.
 """
 
 import asyncio
@@ -44,6 +47,8 @@ _lock = threading.Lock()
 _sync_client = None
 _down_until = 0.0
 _last_warning = 0.0
+_dropped = 0
+_last_drop_warning = 0.0
 _loops: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict]" = weakref.WeakKeyDictionary()
 
 
@@ -134,6 +139,23 @@ def publish(org_id: int, events: List[dict]) -> None:
         _warn(exc)
 
 
+def dropped_messages() -> int:
+    """Malformed pub/sub messages and elements subscribe() has dropped in this process."""
+    return _dropped
+
+
+def _drop(org_id: int, what: str) -> None:
+    global _dropped, _last_drop_warning
+    with _lock:
+        _dropped += 1
+        total = _dropped
+    now = time.monotonic()
+    if now - _last_drop_warning > 60:
+        _last_drop_warning = now
+        log.warning("observability bus: dropped a malformed message on %s (%s); %d dropped so far",
+                    channel(org_id), what, total)
+
+
 async def subscribe(org_id: int) -> AsyncIterator[dict]:
     """Yield the events of one organization as they are published.
     Errors connecting to Redis propagate, so the caller can tell the browser."""
@@ -149,11 +171,14 @@ async def subscribe(org_id: int) -> AsyncIterator[dict]:
                 continue
             try:
                 data = json.loads(msg["data"])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, KeyError):
+                _drop(org_id, "not JSON")
                 continue
             for ev in data if isinstance(data, list) else [data]:
                 if isinstance(ev, dict):
                     yield ev
+                else:
+                    _drop(org_id, f"{type(ev).__name__}, not an event object")
     finally:
         try:
             await pubsub.unsubscribe(channel(org_id))
