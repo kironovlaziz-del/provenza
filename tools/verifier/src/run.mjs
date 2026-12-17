@@ -9,7 +9,8 @@
 //     status   "verified" | "gaps" (verified, with links that rest on the
 //              server's word) | "failed" | "unreadable"
 //     options  {fingerprints: [audit keys you trust], passkeys: [...],
-//               agentFingerprint, nonce, requireAll}
+//               agentFingerprint, nonce, requireAll, publishingKeys: [...],
+//               rekorKeys: [PEM, ...], pinned: the text of a checkpoint you saved}
 
 import {
   checkAuthority, checkCompleteness, checkStop, checkStopCheck, firstIsGenesis, pointName, when,
@@ -18,7 +19,8 @@ import {
   Fail, Trust, TrustFail, checkCheckpoint, checkConsistency, checkProof, checkReceipt, checkRelease, fingerprint,
   handoverLinks, passkeyFingerprint, requireTrust, signerOf, trustReport,
 } from "./core.mjs";
-import { JsonError, canonical, get, numValue, parse, show } from "./json.mjs";
+import { JsonError, at, canonical, get, numValue, parse, pget, show, truthy } from "./json.mjs";
+import { checkIncident, checkPublications, checkRevocations, checkTrace, rekorLogs, requireRekor } from "./more.mjs";
 
 export const KINDS = {
   receipt: "Receipt of an agent's action",
@@ -30,6 +32,9 @@ export const KINDS = {
   consistency: "Audit log consistency proof",
   stop: "Stop receipt (kill switch)",
   stop_check: "Stop check (is it still stopped?)",
+  incident: "Incident bundle",
+  revocations: "Agent Manifest revocation list",
+  trace: "TRACE trust record",
 };
 
 export function detect(doc) {
@@ -53,6 +58,8 @@ export function detect(doc) {
 }
 
 const NOTE_NO_PIN = "no audit key fingerprint given - this proves integrity, not whose key signed it";
+const NOTE_TSA = "its RFC 3161 time-stamps are not checked here - tools/provenza_audit.py checkpoint --tsa-ca checks them "
+  + "against the time-stamping authority's certificate";
 
 function chainLines(target, doc, trust, orgId) {
   const links = handoverLinks(doc, orgId);
@@ -74,28 +81,105 @@ const RUN = {
   checkpoint(doc, o) {
     if (o.trust.size) requireTrust(signerOf(doc), new Map(), o.trust, "the checkpoint");
     const fp = checkCheckpoint(doc);
+    const [pubs, verified] = checkPublications(doc, rekorLogs(o.rekorKeys), o.publishingKeys);
+    if (o.requireAll) requireRekor(doc, pubs, verified);
     const notes = [];
-    if ((get(doc, "publications") || []).length) {
-      notes.push("its publications in Sigstore Rekor are not checked here - tools/provenza_audit.py checkpoint does");
-    }
-    if ((get(doc, "timestamps") || []).length) {
-      notes.push("its RFC 3161 time-stamps are not checked here - tools/provenza_audit.py checkpoint --tsa-ca does");
-    }
+    if (truthy(get(doc, "timestamps"))) notes.push(NOTE_TSA);
     if (!o.trust.size) notes.push(NOTE_NO_PIN);
     return {
       headline: `checkpoint of organization ${show(doc.org_id)}: ${show(doc.tree_size)} records, root ${doc.root_hash}`,
-      lines: [`signed by ${fp} (${show(doc.algorithm)})`], notes,
+      lines: [`signed by ${fp} (${show(doc.algorithm)})`, ...pubs], notes,
     };
   },
 
   consistency(doc, o) {
-    const [old, neu, fpOld, fp] = checkConsistency(doc, null, o.trust);
+    const [old, neu, fpOld, fp] = checkConsistency(doc, o.pinned, o.trust);
+    const logs = rekorLogs(o.rekorKeys);
+    let [pubsOld, verified] = checkPublications(old, logs, o.publishingKeys);
+    if (o.pinned !== null && truthy(pget(o.pinned, "publications"))) {
+      const [mine, n] = checkPublications(o.pinned, logs, o.publishingKeys);
+      pubsOld = pubsOld.concat(mine.filter((x) => !pubsOld.includes(x)));
+      verified += n;
+    }
+    if (o.requireAll) requireRekor(old, pubsOld, verified);
+    const [pubsNew] = checkPublications(neu, logs, o.publishingKeys);
+    const lines = [`signed by ${fp}` + (fp !== fpOld ? ` (key changed from ${fpOld})` : ""), ...pubsOld];
+    if (pubsNew.length) lines.push(`the newer checkpoint (${show(neu.tree_size)} records):`, ...pubsNew);
+    lines.push(...chainLines(fp, doc, o.trust, neu.org_id));
+    const notes = [];
+    if (truthy(get(old, "timestamps")) || (o.pinned !== null && truthy(get(o.pinned, "timestamps")))) notes.push(NOTE_TSA);
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
     return {
       headline: `the log of organization ${show(neu.org_id)} at ${show(neu.tree_size)} records extends the one at `
         + `${show(old.tree_size)}: nothing in the first ${show(old.tree_size)} was changed or removed`,
-      lines: [`signed by ${fp}` + (fp !== fpOld ? ` (key changed from ${fpOld})` : "")],
+      lines, notes,
+    };
+  },
+
+  revocations(doc, o) {
+    const [entries, fps, kfp] = checkRevocations(doc, o.trust);
+    const issued = get(doc, "issued_at");
+    if (!entries.length) {
+      return {
+        headline: `the list of organization ${show(get(doc, "org_id"))} holds no revocation`,
+        gaps: ["an empty list cannot be proven complete; compare it with one you saved earlier"],
+        notes: [], failIfGaps: o.requireAll,
+      };
+    }
+    const last = at(entries[entries.length - 1], "record");
+    const lines = [`the records are signed by ${kfp} (signer_key_id ${String(at(doc.key, "signer_key_id")).slice(0, 16)}...), `
+      + "as the agent-manifest SDK checks them"];
+    const shown = entries.slice(-20);
+    if (shown.length < entries.length) lines.push(`... ${entries.length - shown.length} earlier, then the newest ${shown.length}:`);
+    for (const e of shown) {
+      const r = at(e, "record");
+      lines.push(`#${show(at(e, "seq"))}  ${show(at(r, "revoked_at"))}  ${show(at(r, "reason"))}  ${show(at(r, "manifest_id"))}  `
+        + `agent ${show(pget(e, "agent_id"))}`);
+    }
+    const notes = [`the newest revocation listed is #${entries.length} (${show(at(last, "revoked_at"))}); one made after `
+      + `the list was issued${typeof issued === "number" && Number.isInteger(issued) ? " at " + when(issued) : ""} is not in it. `
+      + `A newer list must still hold these ${entries.length} first`];
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
+    return {
+      headline: `${entries.length} Agent Manifest revocation(s) of organization ${show(get(doc, "org_id"))}, numbers 1 to `
+        + `${entries.length} with none missing or altered, each a record of the signed audit log (checkpoints signed by `
+        + `${[...fps].sort().join(", ")})`,
+      lines, notes,
+    };
+  },
+
+  trace(doc, o) {
+    const [claims, fp] = checkTrace(doc, o.trust);
+    const headline = `TRACE v0.2 trust record (level ${show(get(doc, "level"))}) for ${show(at(claims, "subject"))}: `
+      + `${show(at(at(claims, "tool_transcript"), "call_count"))} action(s), appraisal ${show(at(at(claims, "appraisal"), "status"))}, `
+      + `policy ${show(at(at(claims, "policy"), "enforcement_mode"))}`;
+    return {
+      headline,
+      lines: [`signed EdDSA${truthy(get(doc, "pq_signature")) ? " + ML-DSA-65" : ""} by ${fp}; every receipt verifies`],
       notes: o.trust.size ? [] : [NOTE_NO_PIN],
     };
+  },
+
+  incident(doc, o) {
+    const [lines, events, gaps] = checkIncident(doc, o.trust, o.agentFingerprint, o.passkeys);
+    const inc = doc.incident, agent = doc.agent, w = doc.window;
+    const head = `incident #${show(at(inc, "id"))} (${show(at(inc, "incident_type"))}, ${show(pget(inc, "severity"))}) of agent `
+      + `${show(at(agent, "id"))} "${show(pget(agent, "name"))}"`;
+    const out = [`window ${when(at(w, "since"))} - ${when(at(w, "until"))}`, ...lines];
+    const timeline = [];
+    for (const [t, who, text] of events.slice(0, 100)) {
+      timeline.push(`${truthy(t) ? when(t) : "?"} · ${who} · ${text}`);
+    }
+    if (events.length > 100) timeline.push(`... and ${events.length - 100} more`);
+    const notes = [];
+    if (!o.agentFingerprint && truthy(get(agent, "key_fingerprint"))) {
+      notes.push(`no agent fingerprint given - the file says the agent's key is ${show(agent.key_fingerprint)}`);
+    }
+    if (!o.passkeys.length) {
+      notes.push("no passkey given - what people signed verifies, but not that those passkeys are the ones you trust");
+    }
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
+    return { headline: head, lines: out, timeline, gaps, notes, failIfGaps: o.requireAll };
   },
 
   release(doc, o) {
@@ -169,7 +253,7 @@ const RUN = {
     return {
       headline: `proof of authority for action ${show(action.action_id)} (${show(action.tool_name)}, `
         + `${show(action.decision)}) of agent ${show(action.agent_id)}`,
-      lines, gaps, notes,
+      lines, gaps, notes, failIfGaps: o.requireAll,
     };
   },
 
@@ -205,7 +289,7 @@ const RUN = {
     return {
       headline: `seals ${show(first)}..${show(last)} are unbroken: ${members.length} action(s) recorded between `
         + `${when(span[0])} and ${when(span[1])}, signed by ${[...fps].sort().join(", ")}`,
-      lines, gaps, notes,
+      lines, gaps, notes, failIfGaps: o.requireAll,
     };
   },
 
@@ -300,6 +384,13 @@ function fingerprintOf(sb) {
   return fingerprint(sb.public_key, get(sb, "pq_public_key"));
 }
 
+/** PEM blocks, given as a list or all in one text. */
+function pems(v) {
+  if (Array.isArray(v)) return v.filter((x) => typeof x === "string" && x.trim());
+  if (typeof v !== "string" || !v.trim()) return [];
+  return v.match(/-----BEGIN [^\n]*?-----[\s\S]*?-----END [^\n]*?-----/g) || [v];
+}
+
 function options(opts) {
   const list = (v) => (Array.isArray(v) ? v : (v ? String(v).split(/[\s,]+/) : [])).map((x) => x.trim()).filter(Boolean);
   return {
@@ -308,7 +399,10 @@ function options(opts) {
     proxyFingerprints: list(opts.proxyFingerprints),
     agentFingerprint: (opts.agentFingerprint || "").trim() || null,
     nonce: (opts.nonce || "").trim() || null,
-    requireAll: !!opts.requireAll,
+    requireAll: !!(opts.requireAll || opts.requireFull),
+    publishingKeys: list(opts.publishingKeys),
+    rekorKeys: pems(opts.rekorKeys),
+    pinned: null,
   };
 }
 
@@ -326,18 +420,22 @@ export function verify(text, opts = {}) {
     return { kind: null, status: "unreadable", headline: "not a Provenza evidence file this page knows",
       lines: [], gaps: [], notes: [], trust: [] };
   }
-  if (!RUN[kind]) {
-    return { kind, status: "unreadable", headline: `${kind}: checked by tools/provenza_audit.py; not yet on this page`,
-      lines: [], gaps: [], notes: [], trust: [] };
-  }
   const o = options(opts);
+  if (typeof opts.pinned === "string" && opts.pinned.trim() && kind === "consistency") {
+    try {
+      o.pinned = parse(opts.pinned.replace(/^\uFEFF/, ""));
+    } catch (e) {
+      return { kind, status: "unreadable", headline: `your saved checkpoint is not a JSON file (${e.message})`,
+        lines: [], gaps: [], notes: [], trust: [] };
+    }
+  }
   try {
     const r = RUN[kind](doc, o);
     const gaps = r.gaps || [];
-    const failed = gaps.length > 0 && (r.failIfGaps || !!opts.requireFull);
+    const failed = gaps.length > 0 && !!r.failIfGaps;
     const notes = r.notes || [];
     return { kind, status: failed ? "failed" : (gaps.length ? "gaps" : "verified"), headline: r.headline,
-      lines: r.lines || [], gaps, notes, trust: [], unpinned: notes.includes(NOTE_NO_PIN) };
+      lines: r.lines || [], timeline: r.timeline || [], gaps, notes, trust: [], unpinned: notes.includes(NOTE_NO_PIN) };
   } catch (e) {
     if (e instanceof TrustFail) {
       return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: e.lines };

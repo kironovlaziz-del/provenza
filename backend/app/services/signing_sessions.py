@@ -133,9 +133,13 @@ def _live(user_id: int, *states: str):
 
 # ---------------------------------------------------------------------- sessions
 
-async def open_session(db: AsyncSession, user: User, request: Optional[Request], lifetime: timedelta) -> str:
+async def open_session(db: AsyncSession, user: User, request: Optional[Request], lifetime: timedelta,
+                       started: Optional[datetime] = None) -> str:
     """A new session for a signer: active, or blocked while another is
-    active (incident + notification). Returns its id; commits."""
+    active (incident + notification). Returns its id; commits. started is the
+    sign-in's start, the token's auth_time: the session's SESSION_MAX_HOURS
+    run from the same second (the database's now() is the transaction's start,
+    which can fall in the second before)."""
     org_id, user_id, email = user.org_id, user.id, user.email
     await db.execute(update(SigningSession).where(
         SigningSession.user_id == user_id, SigningSession.status.in_(("active", "blocked")),
@@ -153,8 +157,9 @@ async def open_session(db: AsyncSession, user: User, request: Optional[Request],
             impact=f"address {who['ip'] or '?'}, browser {who['user_agent'] or '?'}")
         db.add(incident)
         await db.flush()
+    when = {"created_at": started} if started is not None else {}
     db.add(SigningSession(id=sid, org_id=org_id, user_id=user_id, status="blocked" if others else "active",
-                          expires_at=_now() + lifetime, incident_id=incident.id if incident else None, **who))
+                          expires_at=_now() + lifetime, incident_id=incident.id if incident else None, **when, **who))
     await db.commit()
     if others:
         from app.services import notification_service
@@ -176,9 +181,10 @@ async def issue_token(db: AsyncSession, user: User, request: Optional[Request],
 
     lifetime = min(timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES), timedelta(hours=settings.SESSION_MAX_HOURS))
     # auth_time: when the sign-in began - renewals keep it, and end at SESSION_MAX_HOURS from it
-    data = {"sub": str(user.id), **(claims or {}), "auth_time": int(time.time())}
+    started = int(time.time())
+    data = {"sub": str(user.id), **(claims or {}), "auth_time": started}
     if signs(user):
-        data["sid"] = await open_session(db, user, request, lifetime)
+        data["sid"] = await open_session(db, user, request, lifetime, datetime.fromtimestamp(started, tz=timezone.utc))
     return create_access_token(data=data, expires_delta=lifetime)
 
 
