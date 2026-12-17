@@ -124,7 +124,7 @@ not share code with one, so what it says does not depend on trusting either.
         server could not have written the acknowledgement itself. Points not
         reached, or without a key, are listed; --require-all fails (exit 1)
         unless every point acknowledged
-  stop-check CHECK.json [--nonce NONCE] [--fingerprint SHA256:...]... [--passkey SHA256:...]... [--require-all]
+  stop-check CHECK.json [--nonce=NONCE] [--fingerprint SHA256:...]... [--passkey SHA256:...]... [--require-all]
         an answer to "is it still stopped?" (GET /kill-switch/events/{id}/
         checks/{c}/proof): each point that answered signed, with its own
         key, the nonce you asked with and what it holds now - so with

@@ -78,6 +78,10 @@ VERIFIED  action 9 (files.read, denied) of agent 6: refused and witnessed by the
 The same call allowed, and one refused for missing authority, are next to it:
 [the samples](sdk/testdata/authority/README.md).
 
+**Check a proof without Python:** open
+[`provenza-verify.html`](docs/offline-verifier.md) - one page, offline - and
+drop the file on it.
+
 **On your computer** (about a minute, Docker or Podman):
 
 ```bash

@@ -507,8 +507,8 @@ async def test_is_it_still_stopped_answered_over_the_askers_nonce(client, admin_
     assert sealed_ is not None
     path = tmp_path / "check.json"
     path.write_text(json.dumps(doc))
-    assert tool.main(["stop-check", str(path), "--nonce", nonce, "--require-all"]) == 0
-    assert tool.main(["stop-check", str(path), "--nonce", _nonce()]) == 1
+    assert tool.main(["stop-check", str(path), f"--nonce={nonce}", "--require-all"]) == 0
+    assert tool.main(["stop-check", str(path), f"--nonce={_nonce()}"]) == 1
     # a nonce is used once per stop
     r = await client.post(f"{K}/events/{stop['id']}/checks", json={"nonce": nonce}, headers=h)
     assert r.status_code == 409 and r.json()["detail"] == "stop_check.nonce_used"

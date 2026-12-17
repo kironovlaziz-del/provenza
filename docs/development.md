@@ -159,7 +159,7 @@ extension/   Chrome extension (Manifest V3)
 sensor/      eBPF egress sensor: a daemon that contains governed workloads per cgroup (Go)
 proxy/       egress proxy for agents (Go)
 sdk/         Python, JavaScript and Go SDKs
-tools/       offline verifiers (provenza_sign.py, provenza_audit.py)
+tools/       offline verifiers (provenza_sign.py, provenza_audit.py, verifier/ - the HTML page)
 deploy/      production stack: Podman Quadlet units, install/upgrade scripts, the edge services (edge/)
 docs/        documentation
 ```

@@ -87,7 +87,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: sdk/js/package-lock.json
+          cache-dependency-path: |
+            sdk/js/package-lock.json
+            tools/verifier/package-lock.json
 
       - name: Set up Go (tests/test_sdk_go.py builds the Go SDK)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -100,6 +102,10 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Install the offline verifier (tests/test_offline_verifier.py checks it against tools/provenza_audit.py)
+        working-directory: tools/verifier
+        run: npm ci
 
       - name: Verify app imports
         run: |
@@ -261,6 +267,10 @@ jobs:
         working-directory: frontend
         run: npm audit --omit=dev --package-lock-only --audit-level=high
 
+      - name: Offline verifier (npm audit, what goes into the page)
+        working-directory: tools/verifier
+        run: npm audit --omit=dev --package-lock-only --audit-level=high
+
       # The Go programs we ship (sensor, egress proxy, endpoint agent, Go SDK),
       # with the toolchain the images build them with (deploy/backend.Dockerfile:
       # golang:1.27, the latest patch). A vulnerability the code reaches fails the
@@ -387,6 +397,50 @@ jobs:
 
       - name: Pack (what npm would publish)
         run: npm pack --dry-run
+
+  # tools/verifier: the one-file HTML page that checks Provenza evidence
+  # offline. The page in dist/ is committed (it is what people download); it
+  # must be exactly what the sources build, and it must not reach the network.
+  offline-verifier:
+    name: Offline verifier (tests, reproducible page)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: tools/verifier
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/verifier/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Build, and compare with the committed page
+        run: |
+          npm run build
+          git diff --exit-code -- dist/ || {
+            echo "::error::dist/provenza-verify.html is not what the sources build: run npm run build in tools/verifier and commit it"
+            exit 1
+          }
+
+      - name: The page makes no network requests
+        run: |
+          if grep -n -E 'fetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|import\(' dist/provenza-verify.html; then
+            echo "::error::the offline page must not reach the network"
+            exit 1
+          fi
+          grep -q "connect-src 'none'" dist/provenza-verify.html
 
   sdk-go:
     name: Go SDK (vet, race tests)
