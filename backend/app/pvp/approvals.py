@@ -30,7 +30,8 @@ So an approval cannot be stretched to other arguments, another chain or a
 second run, and a later denial (a suspended agent, a tripped breaker, a
 quarantine) still wins: only "pending approval" can turn into "allowed".
 An approval decided before the agent's last release from quarantine
-(app/services/containment.py) is not redeemed at all.
+(app/services/containment.py), or before the last stop that covered it
+(app/services/kill_switch.py), is not redeemed at all.
 When the executor refuses the call after the check (rate limit, disabled
 connection, a tool changed upstream), the approval is released for the
 next repeat.
@@ -72,6 +73,15 @@ async def take(db: AsyncSession, org_id: int, *, agent_id: int, chain_id: Option
     released = await released_at(db, agent_id)
     if released is not None and released > since:
         since = released
+    # ... and one given before a stop that covered the agent is void
+    # (app/services/stop_receipt.py, close_approvals)
+    from app.services.kill_switch import last_stop_at
+
+    stopped = await last_stop_at(db, org_id, agent_id)
+    if stopped is not None:
+        stopped = stopped if stopped.tzinfo else stopped.replace(tzinfo=timezone.utc)
+        if stopped > since:
+            since = stopped
     passed: list = []
     while True:
         row = await _next(db, org_id, since, passed, agent_id=agent_id, chain_id=chain_id, action_type=action_type,

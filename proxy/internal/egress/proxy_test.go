@@ -66,6 +66,10 @@ type fakeProvenza struct {
 	headers    map[string]http.Header // the last request's headers, by path
 	creds      []map[string]any       // what /egress-proxy/credentials serves instead, when set
 	orgID      any                    // the organization the proxy's registration names (default 3)
+	// the stops it serves (GET /egress-proxy/stops; nil: an older server, 404) and the acknowledgements sent
+	stops    []map[string]any
+	stopsTag string
+	stopAcks []map[string]any
 }
 
 func (f *fakeProvenza) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -263,6 +267,20 @@ func (f *fakeProvenza) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/egress-proxy/kill-switch/lifted":
 		f.liftedSHA, _ = body["report_sha256"].(string)
 		reply(200, map[string]any{"ok": true})
+	case "/api/v1/egress-proxy/stops":
+		if f.stops == nil {
+			reply(404, nil)
+			return
+		}
+		if strings.Trim(r.Header.Get("If-None-Match"), `"`) == f.stopsTag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"`+f.stopsTag+`"`)
+		reply(200, map[string]any{"org_id": 3, "proxy_id": 1, "stops": f.stops})
+	case "/api/v1/egress-proxy/stop-acks":
+		f.stopAcks = append(f.stopAcks, body)
+		reply(200, map[string]any{"status": "acknowledged"})
 	default:
 		reply(404, nil)
 	}

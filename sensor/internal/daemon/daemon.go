@@ -42,6 +42,8 @@ type Daemon struct {
 
 	// what becomes of the workloads' processes (contain.go)
 	contain *containment
+	// the sensor's own key, and the stops it acknowledged (stopack.go); nil: none
+	acks *stopAcker
 	// a refresh of the protected places and working directories (protect.go)
 	protectKick chan struct{}
 	// file events: the agents' mount tables, what went out lately (rules.go)
@@ -173,6 +175,12 @@ func New(cfgPath, version string) (*Daemon, error) {
 		cgUnder:   cgroups.Under(cfg.CgroupRoot),
 	}
 	d.contain = newContainment(cfg.CgroupRoot, cfg.StateDir, cl)
+	if a, err := newStopAcker(cfg.StateDir); err != nil {
+		slog.Warn("no key of its own: this sensor cannot acknowledge stops", "err", err)
+	} else {
+		d.acks = a
+		d.contain.after = a.nudge
+	}
 	d.protectKick = make(chan struct{}, 1)
 	if d.signed != nil {
 		if err := d.signed.load(); err != nil {
@@ -288,6 +296,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	start(d.proxyLoop)
 	start(d.killLoop)
 	start(d.containLoop)
+	start(d.ackLoop)
 	start(d.protectLoop)
 	start(d.contain.events.run)
 	d.dns.start(ctx, &wg)

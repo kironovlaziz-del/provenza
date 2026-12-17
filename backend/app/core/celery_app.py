@@ -111,6 +111,12 @@ celery_app.conf.beat_schedule = {
         "task": "pvp.sweep_manifest_revocations",
         "schedule": crontab(),
     },
+    # Stop receipts: sealed when every enforcement point answered or when due
+    # (app/services/stop_receipt.py). Usually finds nothing.
+    "pvp-finalize-stop-receipts": {
+        "task": "pvp.finalize_stop_receipts",
+        "schedule": 10.0,
+    },
     # Old egress checks; each agent's latest verdict stays.
     "pvp-prune-egress-checks": {
         "task": "pvp.prune_egress_checks",

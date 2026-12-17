@@ -22,10 +22,11 @@ router, so an admin key cannot accidentally be used from a host.
 
 import asyncio
 import time
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1010,6 +1011,66 @@ async def get_signing_key(
         previous_fingerprint=key.previous_fingerprint,
         previous_valid_until=key.previous_valid_until,
     )
+
+
+class SensorKeyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    public_key: str = Field(min_length=40, max_length=60)
+
+
+@sensor_router.post("/key", summary="The sensor's own Ed25519 key, generated on its host: registered once")
+async def register_sensor_key(
+    data: SensorKeyIn,
+    db: AsyncSession = Depends(get_db),
+    sensor: EgressSensor = Depends(get_current_sensor),
+):
+    """The key the sensor signs that a stop reached it with
+    (app/services/stop_receipt.py). Registered once; a different key later
+    is refused - a new key is a new sensor (enroll again), so a stolen
+    sensor key cannot swap the key its acknowledgements are signed with.
+    The signed policy's manifest lists its fingerprint from the next
+    release on."""
+    from datetime import datetime, timezone
+
+    from app.core.agent_signing import key_fingerprint, normalize_public_key
+
+    try:
+        key = normalize_public_key(data.public_key)
+    except ValueError:
+        raise api_error(status.HTTP_422_UNPROCESSABLE_CONTENT, "egress_sensor.bad_public_key")
+    if sensor.public_key and sensor.public_key != key:
+        raise api_error(status.HTTP_409_CONFLICT, "egress_sensor.key_changed")
+    org_id, sensor_id = sensor.org_id, sensor.id
+    if not sensor.public_key:
+        sensor.public_key, sensor.key_registered_at = key, datetime.now(timezone.utc)
+        await db.commit()
+        await AuditService(db).log(org_id, None, "egress_sensor", sensor_id, "key_registered",
+                                   {"key_fingerprint": key_fingerprint(key)})
+    return {"sensor_id": sensor_id, "org_id": org_id, "key_fingerprint": key_fingerprint(key)}
+
+
+class StopAckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    statement: Dict[str, Any]
+    signature: str = Field(min_length=80, max_length=100)
+
+
+@sensor_router.post("/stop-acks", summary="The sensor acknowledges a stop, signed with its own key")
+async def sensor_stop_ack(
+    data: StopAckIn,
+    db: AsyncSession = Depends(get_db),
+    sensor: EgressSensor = Depends(get_current_sensor),
+):
+    """What the sensor holds for one stop of its policy (`stops`): each
+    covered workload it governs here, its network cut and what became of its
+    processes. The statement is signed by the sensor's key
+    (app/services/stop_receipt.py)."""
+    from app.services import stop_receipt
+
+    try:
+        return await stop_receipt.acknowledge(db, "egress_sensor", sensor, data.statement, data.signature)
+    except stop_receipt.AckError as e:
+        raise api_error(e.status, e.code)
 
 
 @sensor_router.get(

@@ -320,6 +320,57 @@ func (c *Client) AckCommand(ctx context.Context, id int, status string, result a
 	return c.post(ctx, fmt.Sprintf("/commands/%d/ack", id), body)
 }
 
+// KeyRegistration: what the control plane says of the sensor's own key.
+type KeyRegistration struct {
+	SensorID       int    `json:"sensor_id"`
+	OrgID          int    `json:"org_id"`
+	KeyFingerprint string `json:"key_fingerprint"`
+}
+
+// RegisterKey registers the sensor's own Ed25519 public key (base64) - once:
+// a different key later is refused (409), a new key is a new sensor.
+func (c *Client) RegisterKey(ctx context.Context, publicKey string) (*KeyRegistration, error) {
+	resp, err := c.do(ctx, http.MethodPost, "/key", map[string]string{"public_key": publicKey}, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return nil, &HTTPError{Path: "/key", Status: resp.StatusCode}
+	}
+	var out KeyRegistration
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("/key: %w", err)
+	}
+	if out.SensorID <= 0 || out.OrgID <= 0 {
+		return nil, errors.New("/key: empty response")
+	}
+	return &out, nil
+}
+
+// StopAck sends the sensor's signed acknowledgement of a stop; the answer's
+// status is "acknowledged" or "late".
+func (c *Client) StopAck(ctx context.Context, statement map[string]any, signature string) (string, error) {
+	resp, err := c.do(ctx, http.MethodPost, "/stop-acks", map[string]any{"statement": statement,
+		"signature": signature}, nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return "", &HTTPError{Path: "/stop-acks", Status: resp.StatusCode}
+	}
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return "", fmt.Errorf("/stop-acks: %w", err)
+	}
+	return out.Status, nil
+}
+
 // PolicyRelease fetches the signed policy releases after release `after`
 // (GET /policy-release): the raw body, which the caller verifies itself.
 func (c *Client) PolicyRelease(ctx context.Context, after int) ([]byte, error) {

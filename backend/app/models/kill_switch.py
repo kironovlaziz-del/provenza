@@ -4,7 +4,8 @@
 
 """A kill-switch decision and its undo (services/kill_switch.py)."""
 
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Text, func, text
+from sqlalchemy import (CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Text,
+                        UniqueConstraint, func, text)
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.database import Base
@@ -33,6 +34,8 @@ class KillSwitchEvent(Base):
     __table_args__ = (
         CheckConstraint("scope IN ('agent', 'team', 'all_agents', 'org_traffic')", name="ck_kill_switch_scope"),
         Index("ix_kill_switch_active", "org_id", postgresql_where=text("lifted_at IS NULL")),
+        Index("ix_kill_switch_receipt_due", "receipt_due_at",
+              postgresql_where=text("receipt IS NULL AND receipt_due_at IS NOT NULL")),
     )
 
     id = Column(Integer, primary_key=True)
@@ -50,3 +53,43 @@ class KillSwitchEvent(Base):
     lift_reason = Column(Text)
     lift_result = Column(JSONB)
     lift_proof = Column(JSONB(none_as_null=True))
+    # the stop receipt (services/stop_receipt.py): who stopped what, and which
+    # enforcement points acknowledged it, each signed with its own key. Due
+    # ACK_SECONDS after the stop (or as soon as every point answered); sealed
+    # in the audit log as a "stop_receipt" record (receipt_audit_id). None for
+    # a stop made before receipts.
+    receipt_due_at = Column(DateTime(timezone=True))
+    receipt = Column(JSONB(none_as_null=True))
+    receipt_audit_id = Column(Integer)
+
+
+class StopAcknowledgement(Base):
+    """One enforcement point a stop was expected to reach (an egress sensor
+    or an egress proxy of the organization at the time of the stop), and its
+    signed acknowledgement once it answered (services/stop_receipt.py).
+
+        expected      not answered yet
+        acknowledged  answered within the stop's ACK_SECONDS
+        late          answered after the receipt was made (recorded in the audit log)
+        no_key        the point has no key of its own: it cannot acknowledge"""
+
+    __tablename__ = "stop_acknowledgements"
+    __table_args__ = (
+        UniqueConstraint("event_id", "point", "point_id", name="uq_stop_ack_point"),
+        CheckConstraint("point IN ('egress_sensor', 'egress_proxy')", name="ck_stop_ack_point"),
+        CheckConstraint("status IN ('expected', 'acknowledged', 'late', 'no_key')", name="ck_stop_ack_status"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    event_id = Column(Integer, ForeignKey("kill_switch_events.id", ondelete="CASCADE"), nullable=False, index=True)
+    point = Column(String(16), nullable=False)
+    point_id = Column(Integer, nullable=False)
+    point_name = Column(String(255))
+    status = Column(String(16), nullable=False, server_default="expected")
+    # the point's key when the stop was made: an answer must be signed by it
+    public_key = Column(Text)
+    key_fingerprint = Column(String(60))
+    statement = Column(JSONB)
+    signature = Column(Text)
+    received_at = Column(DateTime(timezone=True))

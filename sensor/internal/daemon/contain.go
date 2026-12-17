@@ -103,6 +103,9 @@ type containment struct {
 	kick   chan struct{}
 	events *eventBuffer[client.Containment]
 	now    func() time.Time
+
+	lastPass time.Time // under mu: when apply last finished
+	after    func()    // called after each pass (the stop acknowledgements, stopack.go)
 }
 
 func newContainment(root, stateDir string, cl *client.Client) *containment {
@@ -453,6 +456,50 @@ func (c *containment) apply(want map[uint32]string, governed map[uint32][]string
 	if changed {
 		c.save()
 	}
+	c.lastPass = c.now()
+	if c.after != nil {
+		go c.after()
+	}
+}
+
+// passedSince: a pass finished after t.
+func (c *containment) passedSince(t time.Time) bool {
+	if c == nil {
+		return true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.lastPass.Before(t)
+}
+
+// held: what this sensor holds of a workload's processes - killed, frozen,
+// not_stopped (refused or failed) - or "" when nothing yet.
+func (c *containment) held(wid uint32) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := ""
+	for _, e := range c.cg {
+		if e.Wid != wid {
+			continue
+		}
+		if e.State == stateKilled || out == "" {
+			out = map[string]string{stateKilled: heldKilled, stateFrozen: heldFrozen}[e.State]
+		}
+	}
+	for _, n := range c.refused {
+		if n.wid == wid {
+			return heldNotStopped
+		}
+	}
+	for _, n := range c.failed {
+		if n.wid == wid {
+			return heldNotStopped
+		}
+	}
+	return out
 }
 
 // fail notes a write that did not go through: one event per cgroup and

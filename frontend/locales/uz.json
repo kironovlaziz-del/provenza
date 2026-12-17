@@ -3120,7 +3120,33 @@
     "result": "Qayta yoqildi: {{restored}} · ushlab turilgan: {{kept}} · qoldirildi: {{skipped}}",
     "details": "batafsil",
     "kept_by": "#{{id}} to'xtatish hali ushlab turibdi",
-    "skipped_status": "o'z holicha qoldirildi ({{status}})"
+    "skipped_status": "o'z holicha qoldirildi ({{status}})",
+    "rc": {
+      "title": "To'xtatish kvitansiyasi",
+      "none": "Bu to'xtatish kvitansiyalar paydo bo'lishidan oldin qilingan.",
+      "waiting": "Nazorat nuqtalari kutilmoqda: {{total}} tadan {{answered}} tasi javob berdi. Kvitansiya {{when}} da yoki barcha nuqtalar javob berishi bilan tuziladi.",
+      "made": "Kvitansiya audit jurnaliga muhrlandi ({{when}}): {{total}} ta nazorat nuqtasidan {{answered}} tasi to'xtatishni o'z kaliti bilan imzolab tasdiqladi.",
+      "server": "Server kutayotgan {{closed}} ta chaqiruvni yopdi va ishlatilmagan {{voided}} ta tasdiqni bekor qildi.",
+      "keys_signed": "Nuqtalarning kalitlari #{{n}} imzolangan siyosat relizida ko'rsatilganlar bilan bir xil.",
+      "keys_unsigned": "Amalda imzolangan siyosat yo'q: nuqtalarning kalitlari serverda ro'yxatdan o'tganidek.",
+      "status": {
+        "acknowledged": "tasdiqladi",
+        "late": "kech tasdiqladi",
+        "expected": "kutilmoqda",
+        "no_key": "o'z kaliti yo'q"
+      },
+      "point": {
+        "egress_sensor": "Sensor",
+        "egress_proxy": "Egress proksi"
+      },
+      "holds_all": "har bir so'rovni rad etadi",
+      "holds_agents": "{{count}} ta agentning so'rovlarini rad etadi",
+      "holds_none_here": "to'xtatilgan ish yuklamalarining hech biri bu xostda ishlamaydi",
+      "holds_workloads": "{{count}} ta ish yuklamasi uzildi; jarayonlar o'ldirildi: {{killed}}, muzlatildi: {{frozen}}, to'xtatilmadi: {{not_stopped}}",
+      "download": "Isbotni yuklab olish",
+      "verify_hint": "Uni bu serversiz tekshiring: python3 tools/provenza_audit.py stop stop-{{id}}.json --fingerprint <audit kaliti>",
+      "proof_later": "Isbot keyingi audit nazorat nuqtasi kvitansiyani qamrab olganda tayyor bo'ladi (5 daqiqa ichida)."
+    }
   },
   "risk": {
     "low": "Past",

@@ -381,12 +381,21 @@ class PolicyWorkload(BaseModel):
     exec_allow: List[str] = Field(default_factory=list)
 
 
+class PolicyStop(BaseModel):
+    """An active stop the sensor acknowledges, signed with its own key
+    (app/services/stop_receipt.py), and the workloads it covers."""
+    id: int
+    workloads: List[int] = Field(default_factory=list)
+
+
 class PolicyOut(BaseModel):
     schema_: int = Field(default=1, alias="schema")
     version: str
     refresh_seconds: int = 30
     heartbeat_seconds: int = 30
     workloads: List[PolicyWorkload] = Field(default_factory=list)
+    # absent when no stop asks for an acknowledgement
+    stops: Optional[List[PolicyStop]] = None
 
     model_config = ConfigDict(populate_by_name=True)
 

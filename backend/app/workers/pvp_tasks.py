@@ -78,3 +78,17 @@ def sweep_manifest_revocations_task() -> int:
     """Agent Manifests of agents that are not active, or replaced by a newer
     one, revoked if they are not yet (app/services/manifest_revocation.py)."""
     return asyncio.run(_sweep_manifest_revocations())
+
+
+async def _finalize_stop_receipts() -> int:
+    from app.services.stop_receipt import finalize_due
+
+    async with CelerySessionLocal() as db:
+        return await finalize_due(db)
+
+
+@celery_app.task(name="pvp.finalize_stop_receipts", ignore_result=True, expires=9)
+def finalize_stop_receipts_task() -> int:
+    """Stop receipts that are due (ACK_SECONDS after the stop) or whose
+    enforcement points have all answered (app/services/stop_receipt.py)."""
+    return asyncio.run(_finalize_stop_receipts())
