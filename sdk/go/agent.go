@@ -303,6 +303,10 @@ type Check struct {
 	// Permit is the signed permit of an allowed check: the tool verifies it
 	// (provenza.permit in Python, permit.ts in JS) and runs nothing without it.
 	Permit string
+	// State is the state the call was checked in (WithState) and StateSHA256
+	// its hash; nil and "" when it came without one.
+	State       map[string]any
+	StateSHA256 string
 }
 
 // Allowed tells whether the call may run.
@@ -326,7 +330,12 @@ type callOptions struct {
 	version    string
 	digest     string
 	failOpen   *bool
+	stateOf    func(ctx context.Context, args map[string]any) (any, error)
+	state      map[string]any // read just before the check
 }
+
+// MaxStateBytes is the most state a call may carry (canonical JSON) - a person reads it.
+const MaxStateBytes = 4096
 
 // Option adjusts one governed call.
 type Option func(*callOptions)
@@ -346,6 +355,40 @@ func WithToolVersion(version, digest string) Option {
 // true runs it unchecked (logged locally), false refuses it - whatever the
 // agent's FailOpen, FailOpenTools and FailClosedTools say.
 func WithFailOpen(open bool) Option { return func(o *callOptions) { o.failOpen = &open } }
+
+// WithState reads the state the call depends on (a balance, a record's
+// version) from its arguments, right before the check: a person approves the
+// call in exactly this state, and the approved call runs only if it is still
+// the same. An error reading it stops the call - it is not checked, and does
+// not run. The state is a JSON object of at most MaxStateBytes.
+func WithState(read func(ctx context.Context, args map[string]any) (any, error)) Option {
+	return func(o *callOptions) { o.stateOf = read }
+}
+
+// WithStateValue is WithState for a state already read.
+func WithStateValue(state any) Option {
+	return WithState(func(context.Context, map[string]any) (any, error) { return state, nil })
+}
+
+// stateValue is the state as it is sent and hashed.
+func stateValue(v any) (map[string]any, error) {
+	j, err := toJSON(v)
+	if err != nil {
+		return nil, fmt.Errorf("provenza: state: %w", err)
+	}
+	m, ok := j.(map[string]any)
+	if !ok {
+		return nil, errors.New("provenza: state must be a JSON object (a map or a struct)")
+	}
+	text, err := Canonical(m)
+	if err != nil {
+		return nil, fmt.Errorf("provenza: state: %w", err)
+	}
+	if len(text) > MaxStateBytes {
+		return nil, fmt.Errorf("provenza: state is more than %d bytes as canonical JSON", MaxStateBytes)
+	}
+	return m, nil
+}
 
 // ToolPattern reports whether a tool name matches a pattern: exact, or with *
 // standing for any run of characters ("search.*", "*.read"). The same in the
@@ -464,6 +507,19 @@ func (a *Agent) check(ctx context.Context, tool string, input map[string]any, o 
 		return nil, err
 	}
 	chain := chainOf(ctx)
+	stateHash := ""
+	if o.stateOf != nil {
+		raw, err := o.stateOf(ctx, input)
+		if err != nil {
+			return nil, &stateError{err}
+		}
+		if o.state, err = stateValue(raw); err != nil {
+			return nil, err
+		}
+		if stateHash, err = ContentHash(o.state); err != nil {
+			return nil, err
+		}
+	}
 	body, err := a.signedRequest(tool, input, o, chain, mandateOf(ctx))
 	if err != nil {
 		return nil, err
@@ -475,8 +531,15 @@ func (a *Agent) check(ctx context.Context, tool string, input map[string]any, o 
 	return &Check{CheckID: str(res, "check_id"), Decision: str(res, "decision"), Reason: str(res, "reason"), Tool: tool,
 		ActionType: o.actionType, Input: input, ChainID: chain, IncidentType: str(res, "incident_type"),
 		PolicyID: optInt(res, "policy_id"), ReasonCode: str(res, "reason_code"), Checked: objects(res, "checked"),
-		Permit: str(res, "permit")}, nil
+		Permit: str(res, "permit"), State: o.state, StateSHA256: stateHash}, nil
 }
+
+// stateError: the state function failed - the call is not checked and does
+// not run, whatever FailOpen says (it is not the server being unreachable).
+type stateError struct{ err error }
+
+func (e *stateError) Error() string { return "provenza: reading the call's state: " + e.err.Error() }
+func (e *stateError) Unwrap() error { return e.err }
 
 // signedRequest is the agent's signed action.request: what /agents/actions/check
 // and the HTTP tool gateway verify.
@@ -507,6 +570,14 @@ func (a *Agent) signedRequest(tool string, input map[string]any, o callOptions, 
 	if mandate != nil {
 		// signed only when named, as the server builds it
 		payload["mandate_id"], body["mandate_id"] = *mandate, *mandate
+	}
+	if o.state != nil {
+		// ... and the state the call depends on only when there is one
+		stateHash, err := ContentHash(o.state)
+		if err != nil {
+			return nil, err
+		}
+		payload["state_sha256"], body["state"] = stateHash, o.state
 	}
 	sig, pq, err := a.identity.Keys.Sign(payload)
 	if err != nil {
@@ -750,7 +821,8 @@ func Call[T any](ctx context.Context, a *Agent, tool string, args any, fn func(c
 	chk, err := a.check(ctx, tool, input, o)
 	if err != nil {
 		var unavailable *UnavailableError
-		if errors.As(err, &unavailable) {
+		var unread *stateError
+		if errors.As(err, &unavailable) && !errors.As(err, &unread) {
 			if a.runsUnchecked(tool, o) {
 				a.logger.Warn("provenza: server unreachable, running unchecked (FailOpen)", "tool", tool)
 				return runLocal(ctx, a, tool, o.actionType, input, fn, out, "unchecked")

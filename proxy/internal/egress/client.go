@@ -203,6 +203,7 @@ type checkResult struct {
 	ChainID  any // json.Number or nil
 	Tool     string
 	InputSHA string
+	StateSHA string         // the state the call was checked in ("" - none)
 	Approval map[string]any // the signed approval that released it, if one did
 	// ToolDigest: the digest of the tool's definition as the proxy found it live
 	// (an MCP tool, an A2A card) or pinned (an HTTP tool) - the signed Tool
@@ -215,7 +216,7 @@ func checkOf(m map[string]any) *checkResult {
 	ap, _ := m["approval"].(map[string]any)
 	return &checkResult{Decision: str("decision"), Reason: str("reason"), CheckID: str("check_id"),
 		AgentID: m["agent_id"], ChainID: m["chain_id"], Tool: str("tool_name"), InputSHA: str("input_sha256"),
-		Approval: ap}
+		StateSHA: str("state_sha256"), Approval: ap}
 }
 
 // check asks the server on the agent's behalf (mediated mode): the proxy's own

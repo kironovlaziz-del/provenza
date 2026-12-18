@@ -820,7 +820,8 @@ async def proxy_check(data: ProxyCheckIn, request: Request, db: AsyncSession = D
     chk = await PVPOrchestrator(db).check(proxy.org_id, req, require_signature=sr is not None,
                                           permit=not enforced)
     return {"decision": chk.decision, "reason": chk.reason, "check_id": chk.check_id, "agent_id": req.agent_id,
-            "chain_id": None, "approval": await approvals.proof_for_check(db, proxy.org_id, chk.check_id)}
+            "chain_id": None, "state_sha256": chk.state_sha256,
+            "approval": await approvals.proof_for_check(db, proxy.org_id, chk.check_id)}
 
 
 @proxy_router.post("/http-tools/plan")

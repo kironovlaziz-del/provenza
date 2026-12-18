@@ -266,6 +266,12 @@ argumentlar, o'sha zanjir) takrorlaydi va u tasdiqdan keyin bir soat
 ichida bir marta bajariladi - istalgan shlyuz yoki SDK orqali
 (`wait_for_approval` qarorni kutadi). Barcha qarorlar auditga yoziladi.
 
+Agent chaqiruv bog'liq bo'lgan holatni (hisob-faktura holati, balans)
+yuborgan bo'lsa, karta uni argumentlar ostida ko'rsatadi va siz chaqiruvni
+aynan shu holatda tasdiqlaysiz. Agent chaqiruvni takrorlaganda holat
+boshqacha bo'lsa, tasdig'ingiz bekor bo'ladi va chaqiruv yana insonni
+kutadi, holat tasdiqdan keyin o'zgargani qayd etiladi.
+
 ---
 
 ## 7. Hodisalar kuzatuvchisi (Incident Tracker)

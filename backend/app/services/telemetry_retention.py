@@ -13,7 +13,8 @@ Retention of agent telemetry, run by services/retention.py.
 
   content   past the content retention, what agents sent and got back is
             erased while the row stays for the audit trail and the charts:
-            agent_actions.input_data / output_data / signed_payload. LLM
+            agent_actions.input_data / output_data / signed_payload, and
+            the state a call depended on (agent_action_checks.state). LLM
             calls through the gateway keep no content to erase.
             Old signatures can no longer be re-verified after that - the
             verdict, time, agent and tool remain.
@@ -24,7 +25,7 @@ None for a period means "keep indefinitely".
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 
-from sqlalchemy import delete, literal, or_, select, update
+from sqlalchemy import delete, literal, null, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import Base
@@ -83,5 +84,11 @@ async def purge(db: AsyncSession, org_id: int, now: datetime, check_days: Option
                     signed_payload=_blank(AgentAction.signed_payload))
             .execution_options(synchronize_session=False))
         counts["scrubbed_content"] = r1.rowcount or 0
+        # the state a call depended on, kept with its check, is content too
+        await db.execute(
+            update(ActionCheck)
+            .where(ActionCheck.org_id == org_id, _check_time() < cutoff, ActionCheck.state.is_not(None))
+            .values(state=null())
+            .execution_options(synchronize_session=False))
 
     return counts

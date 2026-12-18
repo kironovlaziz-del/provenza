@@ -22,8 +22,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from app.core.agent_signing import canonical_bytes, content_hash
-from app.pvp.model import (PVPAction, PVPMandateRef, PVPReleaseRef, PVPRequested, PVPToolDefinition,
-                           signature_of)
+from app.pvp.model import (PVPAction, PVPMandateRef, PVPReleaseRef, PVPRequested, PVPStateRef,
+                           PVPToolDefinition, signature_of)
 
 
 def _unix(dt: datetime) -> int:
@@ -35,8 +35,9 @@ def _unix(dt: datetime) -> int:
 def _authority(check) -> Dict[str, Any]:
     """What the check it was recorded under adds for Proof of Authority
     (docs/proof-of-authority.md): the signed release the verdict was given
-    under, the agent's own signed request, the task a person gave and the
-    tool's definition as the call was checked - each only when there is one."""
+    under, the agent's own signed request, the task a person gave, the
+    tool's definition as the call was checked and the state it was checked
+    in - each only when there is one."""
     out: Dict[str, Any] = {}
     if check is None:
         return out
@@ -49,6 +50,8 @@ def _authority(check) -> Dict[str, Any]:
     if getattr(check, "tool_digest_by", None):
         out["tool_definition"] = PVPToolDefinition(digest=check.tool_digest, pinned=check.tool_pinned_digest,
                                                    by=check.tool_digest_by)
+    if getattr(check, "state_sha256", None):
+        out["state"] = PVPStateRef(sha256=check.state_sha256, by=check.state_by or "agent")
     return out
 
 

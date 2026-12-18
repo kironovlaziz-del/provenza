@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Approval vs state: `WithState(func(ctx, args) (any, error))` and
+  `WithStateValue(v)` on `Call` and `Check`. The state is read right before
+  the check, sent and its hash signed (`state_sha256`); a person approves the
+  call in exactly that state, and the repeat runs only if it is the same. An
+  error reading the state stops the call, also with `FailOpen`.
+  `Check.State` and `Check.StateSHA256`; `MaxStateBytes`.
 - What happens when the server is unreachable is chosen per tool:
   `Config.FailOpenTools` and `Config.FailClosedTools` (names, or `*`
   patterns such as `search.*`), and `WithFailOpen(bool)` on a call. A call's

@@ -91,6 +91,20 @@ describe("PermitVerifier", () => {
     assert.equal(fake.redeemed.size, 0);
   });
 
+  test("a tool that reads the state runs only in the approved one", async () => {
+    const fake = new FakeProvenza();
+    const v = verifierFor(fake, { redeem: false });
+    const state = { balance: 500 };
+    const p = await v.verify(fake.permit({ sth: contentHash(state) }), { tool: "crm.update", input: INPUT, state });
+    assert.equal(p.stateSha256, contentHash(state));
+    assert.equal(await codeOf(v.verify(fake.permit({ sth: contentHash(state) }),
+                                       { tool: "crm.update", input: INPUT, state: { balance: 0 } })), "permit.state_changed");
+    assert.equal(await codeOf(v.verify(fake.permit(), { tool: "crm.update", input: INPUT, stateSha256: contentHash(state) })),
+                 "permit.state_changed");
+    // a tool that does not read the state verifies as before
+    assert.ok((await v.verify(fake.permit({ sth: contentHash(state) }), { tool: "crm.update", input: INPUT })).stateSha256);
+  });
+
   test("a rotated key is fetched when it appears", async () => {
     const fake = new FakeProvenza();
     const v = verifierFor(fake);

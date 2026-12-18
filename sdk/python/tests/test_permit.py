@@ -101,6 +101,29 @@ def test_anything_else_is_refused(fake, tool, input, code):
     assert not fake.redeemed                                     # refused before it was used
 
 
+def test_a_tool_that_reads_the_state_runs_only_in_the_approved_one(fake):
+    state = {"balance": 500}
+    v = verifier(fake, redeem=False)
+    p = v.verify(fake.permit(sth=content_hash(state)), tool="crm.update", input=INPUT, state=state)
+    assert p.state_sha256 == content_hash(state)
+    with pytest.raises(PermitError) as e:                        # the state changed since
+        v.verify(fake.permit(sth=content_hash(state)), tool="crm.update", input=INPUT, state={"balance": 0})
+    assert e.value.code == "permit.state_changed"
+    with pytest.raises(PermitError) as e:                        # the call came without its state
+        v.verify(fake.permit(), tool="crm.update", input=INPUT, state_sha256=content_hash(state))
+    assert e.value.code == "permit.state_changed"
+    # a tool that does not read the state verifies as before
+    assert v.verify(fake.permit(sth=content_hash(state)), tool="crm.update", input=INPUT).state_sha256
+
+
+@pytest.mark.asyncio
+async def test_the_state_async(fake):
+    v = verifier(fake, redeem=False)
+    with pytest.raises(PermitError) as e:
+        await v.averify(fake.permit(sth="a" * 64), tool="crm.update", input=INPUT, state={"x": 1})
+    assert e.value.code == "permit.state_changed"
+
+
 def test_missing_forged_expired_foreign(fake):
     v = verifier(fake)
     for token, code in [

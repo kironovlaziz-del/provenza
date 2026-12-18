@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Approval vs state: `agent.tool({ name, state })`, and `state` in
+  `call(..., { state })` (a function of the arguments, may be async, or the
+  state itself) and in `check(..., { state })`. The state is read right
+  before each check, sent and its hash signed (`state_sha256`); a person
+  approves the call in exactly that state, and the repeat runs only if it is
+  the same. An error reading the state stops the call. `Check.state` and
+  `Check.stateSha256`; `stateValue` and `MAX_STATE_BYTES` are exported.
+  `PermitVerifier.verify(token, { state })` refuses a permit for another state
+  (`permit.state_changed`); `Permit.stateSha256`.
 - What happens when the server is unreachable is chosen per tool:
   `failOpenTools` and `failClosedTools` on the agent (names, or `*`
   patterns such as `search.*`), and `failOpen` on a tool (`agent.tool({ name,

@@ -111,7 +111,7 @@ What each line checks:
 | **delegation** | Each hop that brought the agent into its chain is signed by the delegating agent's key, and that key is in the signed manifest. A hop signed for another chain is a failure. A hop that names its tools passes this one on, and for an allowed action the grant had not expired (`expires_in` from its signed `issued_at`). A task given to the root of the chain counts only for the root reached through those hops. |
 | **agent** | The agent's own signature: on its action record (SDKs), or on the request for this call when a Provenza gateway executed it (agent mode signs each MCP call). |
 | **witness** | When an egress proxy sent the call: its signed receipt names exactly this action (part of the receipt check), and its key is the one the signed manifest lists for a proxy. |
-| **approval** | When a person approved the call: the receipt's signed approval (session key certified by passkey), and that passkey is listed in the signed manifest. |
+| **approval** | When a person approved the call: the receipt's signed approval (session key certified by passkey), and that passkey is listed in the signed manifest. When the call came with the state it depends on (`state` in the evidence), the person approved it in exactly that state: the approval's signed `state_sha256` is the evidence's - and, when the agent reported the state, the hash it signed in its request. |
 | **passkeys** | Every passkey assertion in the file - the release signatures, the task's and the approval's session certificates - was made for the relying party the signed manifest names (`rp_id`): its authenticator data's `rpIdHash` is SHA-256 of that name. A release's signatures are checked against the manifest that governs it. |
 | **record** | Everything in the receipt: the evidence is a leaf of its seal, the seal a record of the audit log, the log signed by the audit key. |
 
@@ -288,6 +288,6 @@ proxy). They are test keys: never use them for anything real.
   own keys.
 
 Formats: [PVP specification](pvp/spec.md), section 3.4 (the evidence's
-`release`, `requested`, `mandate` and `tool_definition`, the seal chain,
+`release`, `requested`, `mandate`, `tool_definition` and `state`, the seal chain,
 the signed task; section 2 for how a tool definition is hashed) and
 section 5.1 (agent mode's `X-Provenza-Action`).

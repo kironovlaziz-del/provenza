@@ -695,6 +695,9 @@ async def action_decision(
         "decided_at": approval.decided_at if approval is not None else None,
         "used": bool(approval is not None and approval.redeemed_at is not None),
         "redeemable_until": until,
+        # "state_changed": the call came again in another state than it was
+        # approved in - the approval is void; the call waits for a person again
+        "void_reason": approval.void_reason if approval is not None else None,
     }
 
 
@@ -714,13 +717,13 @@ async def check_action_endpoint(
     await pvp_guard.admit(
         request, db, current_user, protocol="rest", route="action.request",
         identifiers={"tool_name": data.tool_name, "action_type": data.action_type},
-        values={"input": data.input},
+        values={"input": data.input} if data.state is None else {"input": data.input, "state": data.state},
     )
     req = _pvp(
         PVPActionRequest, agent_id=data.agent_id, chain_id=data.chain_id, action_type=data.action_type,
         tool_name=data.tool_name, input=data.input, tool_version=data.tool_version, tool_digest=data.tool_digest,
         nonce=data.nonce, issued_at=data.issued_at, signature=data.signature, pq_signature=data.pq_signature,
-        mandate_id=data.mandate_id,
+        mandate_id=data.mandate_id, state=data.state,
     )
     # the agent itself (its own key) must sign; a user session acting for an
     # agent - only where the organization relaxed that - cannot
@@ -735,7 +738,7 @@ async def check_action_endpoint(
         decision=chk.decision, reason=chk.reason + (enforcement.OBSERVATION if observe else ""),
         incident_type=chk.incident_type, policy_id=chk.policy_id,
         check_id=chk.check_id, expires_at=datetime.fromtimestamp(chk.expires_at, tz=timezone.utc),
-        permit=chk.permit, reason_code=chk.reason_code, checked=chk.checked,
+        permit=chk.permit, reason_code=chk.reason_code, checked=chk.checked, state_sha256=chk.state_sha256,
     )
 
 
@@ -833,12 +836,13 @@ async def approve_action(
 ):
     service = AgentApprovalService(db)
     result = await service.approve(current_user.org_id, action_id, current_user,
-                                   data.input_sha256, data.confirmation, data.statement, data.signature)
-    await AuditService(db).log(
-        current_user.org_id, current_user.id, "agent_action", action_id, "approved",
-        {"input_sha256": data.input_sha256, "signed_in_session": (data.statement or {}).get("session_id"),
-         **result},
-    )
+                                   data.input_sha256, data.confirmation, data.statement, data.signature,
+                                   state_sha256=data.state_sha256)
+    details = {"input_sha256": data.input_sha256, "signed_in_session": (data.statement or {}).get("session_id"),
+               **result}
+    if data.state_sha256 is not None:
+        details["state_sha256"] = data.state_sha256
+    await AuditService(db).log(current_user.org_id, current_user.id, "agent_action", action_id, "approved", details)
     return await service._action(current_user.org_id, action_id)
 
 

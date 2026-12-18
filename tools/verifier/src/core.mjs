@@ -12,7 +12,7 @@ import {
   b64decode, b64urlDecode, b64urlEncode, b64encode, concat, equalBytes, fromHex, hex, sha256, utf8,
   verifyEd25519, verifyMlDsa, verifyPasskeySig,
 } from "./crypto.mjs";
-import { canonical, eq, get, int, isInt, isNum, numValue, parse, show } from "./json.mjs";
+import { PyNum, canonical, eq, get, int, isInt, isNum, numValue, parse, show } from "./json.mjs";
 
 export const HYBRID = "ed25519+ml-dsa-65";
 export const CLASSIC = "ed25519";
@@ -354,6 +354,22 @@ export function checkConsistency(doc, pinned = null, pin = null) {
 export const APPROVAL_TYPE = "provenza.approval";
 export const CERTIFICATE_TYPE = "provenza.session.certificate";
 export const APPROVAL_FIELDS = ["agent_id", "chain_id", "action_type", "tool_name", "input_sha256"];
+// who may have read the state a call was checked in (docs/pvp/spec.md, 3.4)
+const STATE_SOURCES = ["agent", "http_gateway", "mcp_gateway", "egress_proxy"];
+
+/** The SHA-256 of the state the action was checked in, or null (it came
+ *  without one). A malformed state member is refused. */
+export function stateOf(action) {
+  const st = get(action, "state");
+  if (st === null) return null;
+  const keys = st !== null && typeof st === "object" && !Array.isArray(st) && !(st instanceof PyNum) ? Object.keys(st) : null;
+  if (keys === null || keys.length !== 2 || !keys.includes("sha256") || !keys.includes("by")
+      || !STATE_SOURCES.includes(get(st, "by")) || typeof get(st, "sha256") !== "string"
+      || !/^[0-9a-f]{64}$/.test(st.sha256)) {
+    throw new Fail("the action's state is not a state reference");
+  }
+  return st.sha256;
+}
 
 export function passkeyFingerprint(spkiB64) {
   return "SHA256:" + b64encode(sha256(b64(spkiB64))).replace(/=+$/, "");
@@ -407,6 +423,10 @@ export function checkApproval(ap, action, check, passkeyFps = null) {
   if (get(st, "type") !== APPROVAL_TYPE || get(st, "decision") !== "approved") throw new Fail("approval: not a signed approval");
   for (const k of APPROVAL_FIELDS) {
     if (!eq(get(st, k), get(action, k))) throw new Fail(`approval: it approves another call (${k})`);
+  }
+  // approval vs state: the call ran in exactly the state the person approved it in
+  if (!eq(get(st, "state_sha256"), stateOf(action))) {
+    throw new Fail("approval: it approves the call in another state than it ran in");
   }
   if (check === null || check === undefined || get(check, "decision") !== "allowed") {
     throw new Fail("approval: no allowed check to go with it");
@@ -588,10 +608,11 @@ export const SEAL_ENTITY = "pvp_action_seal";
 export const ACTION_FIELDS = ["check_id", "agent_id", "chain_id", "action_type", "tool_name", "input_sha256", "output_sha256"];
 const REQUEST_FIELDS = ["type", "agent_id", "chain_id", "action_type", "tool_name", "input_sha256", "tool_version",
   "tool_digest", "nonce", "issued_at"];
+const REQUEST_OPTIONAL = ["mandate_id", "state_sha256"];   // signed only when present
 
 export function checkRequested(req, action) {
   const p = get(req, "payload") || {}, sig = get(req, "signed_by") || {};
-  const keys = Object.keys(p).filter((k) => k !== "mandate_id");
+  const keys = Object.keys(p).filter((k) => !REQUEST_OPTIONAL.includes(k));
   if (!(keys.length === REQUEST_FIELDS.length && REQUEST_FIELDS.every((k) => keys.includes(k))) || p.type !== "action.request") {
     throw new Fail("the agent's request: not a signed action.request");
   }
@@ -601,6 +622,11 @@ export function checkRequested(req, action) {
   const named = get(get(action, "mandate") || {}, "id");
   if ((named !== null || get(action, "decision") === "allowed") && !eq(get(p, "mandate_id"), named)) {
     throw new Fail("the agent's request names another task than the action's evidence");
+  }
+  // the state the agent reported is the one the call was checked in
+  const state = stateOf(action);
+  if ((state === null || action.state.by === "agent") && !eq(get(p, "state_sha256"), state)) {
+    throw new Fail("the agent's request names another state than the action's evidence");
   }
   verifyPair("the agent's request", sig.public_key, get(sig, "pq_public_key"), sig.signature, get(sig, "pq_signature"),
     canonicalBytes(p));
@@ -669,6 +695,7 @@ export function checkReceipt(doc, trust = null, agentFp = null, passkeyFps = nul
     for (const k of ["check_id", "agent_id", "chain_id", "action_type", "tool_name", "input_sha256"]) {
       if (!eq(get(check, k), get(action, k))) throw new Fail(`the action differs from its check (${k})`);
     }
+    if (!eq(get(check, "state_sha256"), stateOf(action))) throw new Fail("the action differs from its check (state_sha256)");
     if (get(check, "decision") !== "allowed" && get(action, "decision") === "allowed") {
       throw new Fail("the check refused the action, yet it is recorded as allowed");
     }

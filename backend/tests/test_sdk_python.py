@@ -166,3 +166,79 @@ async def test_sdk_attests_where_it_runs(client, admin_token, tmp_path):
         assert (await agent.aattest(issuer.token(repository="provenza/other")))["ok"] is False
     finally:
         await _default(client, admin_token, 0)
+
+
+@pytest.mark.asyncio
+async def test_sdk_approval_holds_for_the_state_it_was_given_in(client, admin_token, approver_token, tmp_path,
+                                                                db_session):
+    """A tool with a state function: held, approved in the state the person
+    saw; the repeat runs in that state, the tool's verifier compares it - and
+    in another state the call waits for a person again."""
+    from app.models.agent import Agent as AgentRow
+    from app.models.organization import Organization
+    from app.core.agent_signing import content_hash
+    from provenza import ProvenzaApprovalRequired
+    from provenza.permit import PermitError, PermitVerifier
+    from tests import signer
+
+    enrolled = await enroll(client, admin_token, name="state-bot", capabilities=("read",),
+                            allowed_tools=("invoices.pay",))
+    path = tmp_path / "state-bot.json"
+    ids.save(ids.Identity(keys=Keys(enrolled["private_key"], enrolled["public_key"]), server="http://test",
+                          agent_id=enrolled["id"], api_key=enrolled["api_key"], name="state-bot"), path)
+    agent = Agent("state-bot", server_url="http://test", identity_path=str(path),
+                  async_transport=ASGITransport(app=app))
+    r = await client.post("/api/v1/agents/policies/", json={"name": "hold-pay", "priority": 100,
+                                                             "rules": {"require_approval_tools": ["invoices.pay"]}},
+                          headers=auth_headers(admin_token))
+    assert r.status_code == 200, r.text
+    ledger = {"INV-7": "open"}
+    paid = []
+
+    async def state(args):
+        return {"invoice_status": ledger[args["invoice"]]}
+
+    @agent.tool(name="invoices.pay", state=state)
+    async def pay(invoice: str, amount: int) -> dict:
+        paid.append(invoice)
+        return {"ok": True}
+
+    with pytest.raises(ProvenzaApprovalRequired) as held:
+        await pay("INV-7", 120)
+    action_id = held.value.action_id
+    packet = (await client.get(f"/api/v1/agents/actions/{action_id}/review",
+                               headers=auth_headers(approver_token))).json()
+    assert packet["state"]["values"] == {"invoice_status": "open"}
+    r = await signer.approve(client, approver_token, action_id, packet["verified"]["input_sha256"],
+                             state_sha256=packet["state"]["sha256"])
+    assert r.status_code == 200, r.text
+
+    # the same call in the same state: it runs, once; its permit names the state
+    chk = await agent.acheck("invoices.pay", {"invoice": "INV-7", "amount": 120},
+                             state={"invoice_status": "open"})
+    assert chk.allowed and chk.state_sha256 == content_hash({"invoice_status": "open"})
+    org_id = (await db_session.get(AgentRow, agent.agent_id)).org_id
+    slug = (await db_session.get(Organization, org_id)).slug
+    verifier = PermitVerifier("http://test", slug, async_transport=ASGITransport(app=app))
+    with pytest.raises(PermitError) as e:      # the tool reads the state itself: it changed meanwhile
+        await verifier.averify(chk.permit, tool="invoices.pay", input={"invoice": "INV-7", "amount": 120},
+                               state={"invoice_status": "paid"})
+    assert e.value.code == "permit.state_changed"
+    permit = await verifier.averify(chk.permit, tool="invoices.pay", input={"invoice": "INV-7", "amount": 120},
+                                    state={"invoice_status": "open"})
+    assert permit.redeemed and permit.state_sha256 == chk.state_sha256
+    await agent.arecord(chk, {"ok": True})
+
+    # approved again - but the invoice was paid by someone else before the repeat
+    with pytest.raises(ProvenzaApprovalRequired) as held:
+        await pay("INV-7", 120)
+    r = await signer.approve(client, approver_token, held.value.action_id, content_hash(
+        {"invoice": "INV-7", "amount": 120}), state_sha256=content_hash({"invoice_status": "open"}))
+    assert r.status_code == 200, r.text
+    ledger["INV-7"] = "paid"
+    with pytest.raises(ProvenzaApprovalRequired) as again:
+        await pay("INV-7", 120)
+    assert again.value.reason_code == "approval.state_changed" and paid == []
+    decided = await agent.aapproval(held.value.action_id)
+    assert decided["void_reason"] == "state_changed" and decided["redeemable_until"] is None
+    await agent.aclose()

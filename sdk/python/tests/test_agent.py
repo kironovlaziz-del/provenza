@@ -20,6 +20,7 @@ from provenza import (Agent, ProvenzaApprovalRequired, ProvenzaConfigError, Prov
                       ProvenzaWarning)
 from provenza import identity as ids
 from provenza.audit_log import verify
+from provenza.crypto import content_hash
 from tests.conftest import SERVER
 
 # ---------------------------------------------------------------------------
@@ -248,6 +249,72 @@ class TestTools:
         # the fake verified each signature over the payload naming the task
         assert [c.get("mandate_id") for c in server.checks.values()] == [3, 3, None]
 
+    def test_the_state_a_call_depends_on_is_read_sent_and_signed(self, agent, server):
+        balance = {"acct-1": 500}
+        reads = []
+
+        def state(args):
+            reads.append(args)
+            return {"balance": balance[args["account"]]}
+
+        @agent.tool(name="payments.charge", state=state)
+        def charge(account, amount):
+            balance[account] -= amount
+            return {"ok": True}
+
+        charge("acct-1", 120)
+        charge(account="acct-1", amount=5)
+        # read right before each check, from the call's arguments; the fake
+        # verified each signature over the payload naming the state's hash
+        assert reads == [{"account": "acct-1", "amount": 120}, {"account": "acct-1", "amount": 5}]
+        assert [c["state"] for c in server.checks.values()] == [{"balance": 500}, {"balance": 380}]
+        # call(): a function of the arguments, or the state itself
+        agent.call("payments.refund", {"account": "acct-1"}, lambda: 1, state={"balance": 375})
+        agent.call("payments.refund", {"account": "acct-1"}, lambda: 1, state=lambda a: {"seen": a["account"]})
+        chk = agent.check("payments.charge", {"amount": 1}, state={"balance": 375})
+        assert chk.state_sha256 == content_hash({"balance": 375})
+        assert [c.get("state") for c in server.checks.values()][2:] == [
+            {"balance": 375}, {"seen": "acct-1"}, {"balance": 375}]
+        # no state: nothing is sent - requests are as they always were
+        agent.check("db.read", {"q": 1})
+        assert "state" not in list(server.checks.values())[-1]
+
+    def test_a_state_that_cannot_be_read_stops_the_call(self, agent, server):
+        ran = []
+
+        def broken(args):
+            raise ConnectionError("ledger down")
+
+        @agent.tool(name="payments.charge", state=broken)
+        def charge(amount):
+            ran.append(amount)
+
+        with pytest.raises(ConnectionError):
+            charge(1)
+        with pytest.raises(TypeError, match="JSON object"):
+            agent.call("x", {}, lambda: ran.append(2), state=lambda a: [1, 2])
+        with pytest.raises(ValueError, match="bytes"):
+            agent.call("x", {}, lambda: ran.append(3), state={"blob": "a" * 5000})
+        with pytest.raises(TypeError, match="NaN"):
+            agent.call("x", {}, lambda: ran.append(4), state={"v": float("nan")})
+        assert ran == [] and server.checks == {}
+
+    @pytest.mark.asyncio
+    async def test_an_async_tool_may_read_its_state_async(self, agent, server):
+        async def state(args):
+            return {"version": 7}
+
+        @agent.tool(name="docs.update", state=state)
+        async def update(doc):
+            return {"ok": True}
+
+        await update("d1")
+        await agent.acall("docs.update", {"doc": "d2"}, lambda: _done(), state={"version": 8})
+        assert [c["state"] for c in server.checks.values()] == [{"version": 7}, {"version": 8}]
+        # a sync tool cannot wait for an async state function
+        with pytest.raises(TypeError, match="async"):
+            agent.call("docs.update", {"doc": "d3"}, lambda: 1, state=state)
+
     def test_delegation_is_signed(self, agent, server):
         out = agent.delegate(7, "summarize", ["read"], tools=["db.read", "db.read"], expires_in=600)
         assert out["verified"] is True     # the fake verified the payload signature
@@ -408,3 +475,7 @@ class TestApprovals:
     async def test_async_wait(self, agent, server):
         server.decisions[9] = ["pending_approval", "denied"]
         assert (await agent.await_for_approval(9, timeout=10, interval=0.01))["decision"] == "denied"
+
+
+async def _done():
+    return {"ok": True}

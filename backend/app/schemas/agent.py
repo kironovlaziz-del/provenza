@@ -260,6 +260,9 @@ class ActionCheckRequest(BaseModel):
     pq_signature: Optional[str] = Field(default=None, max_length=6000)
     # the task a person gave that this call is for (signed with the rest)
     mandate_id: Optional[int] = Field(default=None, ge=1, le=2**31 - 1)
+    # the state the call depends on, as the agent read it (its hash is signed):
+    # an approval is given for the call in exactly this state
+    state: Optional[Dict[str, Any]] = None
 
     @field_validator("action_capabilities")
     @classmethod
@@ -278,6 +281,8 @@ class ActionCheckResponse(BaseModel):
     # why, for machines (docs/pvp/reason-codes.md), and the argument rules checked, with the values sent
     reason_code: Optional[str] = None
     checked: Optional[List[Dict[str, Any]]] = None
+    # the state the call was checked in, by its hash (when it came with one)
+    state_sha256: Optional[str] = None
 
 
 class ActionRecordRequest(BaseModel):
@@ -405,8 +410,10 @@ class GovernanceGraph(BaseModel):
 
 
 class ApprovalDecision(BaseModel):
-    """ASI09: the reviewer approves the exact arguments they saw."""
+    """ASI09: the reviewer approves the exact arguments they saw - in the state they saw."""
     input_sha256: str = Field(min_length=64, max_length=64)
+    # the state the call came in, as the review showed it (absent: none)
+    state_sha256: Optional[str] = Field(default=None, min_length=64, max_length=64)
     confirmation: Optional[str] = Field(default=None, max_length=255)
     # the provenza.approval statement (POST /actions/{id}/statement) and the
     # session key's signature over it (base64 Ed25519)

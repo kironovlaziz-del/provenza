@@ -326,6 +326,8 @@ export function checkIncident(doc, trust, agentFp = null, passkeyFps = null) {
     const text = `check #${show(c.check_id)} ${show(get(c, "tool_name"))} ${show(get(c, "decision"))}${flag}: ${show(get(c, "reason"))}`;
     if (truthy(get(c, "requested"))) {
       const action = Object.assign(Object.create(null), c, { agent_id: aid, mandate: { id: get(c, "mandate_id") } });
+      action.state = truthy(get(c, "state_sha256"))
+        ? { sha256: c.state_sha256, by: truthy(get(c, "state_by")) ? c.state_by : "agent" } : null;
       const fp = checkRequested(c.requested, action);
       if (agentFp && fp !== agentFp) throw new Fail(`check #${show(c.check_id)}: the request is signed by ${fp}, not the agent key you gave`);
       keys.add(fp);
@@ -369,7 +371,8 @@ export function checkIncident(doc, trust, agentFp = null, passkeyFps = null) {
     const action = at(a, "action");
     if (pget(st, "type") !== APPROVAL_TYPE || !eq(get(st, "action_id"), at(a, "action_id"))
         || !eq(get(st, "decision"), at(a, "decision"))
-        || APPROVAL_FIELDS.some((k) => !eq(get(st, k), pget(action, k))) || !eq(get(st, "agent_id"), aid)) {
+        || APPROVAL_FIELDS.some((k) => !eq(get(st, k), pget(action, k))) || !eq(get(st, "agent_id"), aid)
+        || !eq(get(st, "state_sha256"), pget(action, "state_sha256"))) {
       throw new Fail(`approval ${show(at(a, "approval_id"))}: the signed decision is about another call`);
     }
     signedByPerson(a.signed, "approval", passkeyFps);

@@ -222,6 +222,17 @@
           "default": null,
           "title": "Signed Payload"
         },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PVPStateRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "tool_definition": {
           "anyOf": [
             {
@@ -446,6 +457,19 @@
           "maxItems": 200,
           "title": "Required Capabilities",
           "type": "array"
+        },
+        "state_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "State Sha256"
         },
         "tool_name": {
           "maxLength": 100,
@@ -764,6 +788,33 @@
         "signature"
       ],
       "title": "PVPSignature",
+      "type": "object"
+    },
+    "PVPStateRef": {
+      "additionalProperties": false,
+      "description": "The state the call was checked - and any approval given - in: the\nSHA-256 of its canonical JSON, and who read it (`by`). The values\nthemselves are not evidence: they stay with the check, erased with the\naction's content.",
+      "properties": {
+        "by": {
+          "enum": [
+            "agent",
+            "http_gateway",
+            "mcp_gateway",
+            "egress_proxy"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "by"
+      ],
+      "title": "PVPStateRef",
       "type": "object"
     },
     "PVPToolDefinition": {

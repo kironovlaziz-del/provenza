@@ -65,6 +65,8 @@ class FakeProvenza:
                        "tool_digest": body.get("tool_digest"), "nonce": body["nonce"], "issued_at": body["issued_at"]}
             if body.get("mandate_id") is not None:
                 payload["mandate_id"] = body["mandate_id"]     # signed only when named
+            if body.get("state") is not None:
+                payload["state_sha256"] = content_hash(body["state"])   # ... and the state only when sent
             Ed25519PublicKey.from_public_bytes(base64.b64decode(self.public_key)).verify(
                 base64.b64decode(body["signature"]), canonical(payload))   # raises if the SDK signed wrong
             assert body["nonce"] not in self.nonces, "nonce reused"
@@ -80,7 +82,8 @@ class FakeProvenza:
                         "effect": "deny", "outcome": "violated", "value": 100}] if decision == "denied" else None
             return self._json(200, {"decision": decision, "reason": f"policy says {decision}", "check_id": token,
                                     "incident_type": None, "policy_id": None, "reason_code": code,
-                                    "checked": checked})
+                                    "checked": checked, "state_sha256": content_hash(body["state"])
+                                    if body.get("state") is not None else None})
         if path == "/agents/actions/record":
             if self.record_failures:
                 self.record_failures -= 1

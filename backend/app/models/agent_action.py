@@ -140,6 +140,12 @@ class ActionCheck(Base):
     # the call - without the values (app/core/reason_codes.py)
     reason_code = Column(String(40))
     checked = Column(JSONB)
+    # the state the call depends on, as reported with it (PVPActionRequest.state),
+    # its hash and who read it (agent, or an executor that read it itself);
+    # the values are content - erased with it (services/telemetry_retention.py)
+    state = Column(JSONB)
+    state_sha256 = Column(String(64))
+    state_by = Column(String(20))
     # the agent reached past a boundary it was given (Decision.boundary):
     # what automatic containment counts (app/services/containment.py)
     boundary = Column(Boolean, nullable=False, default=False, server_default="false")

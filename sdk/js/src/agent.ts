@@ -47,6 +47,27 @@ export interface ToolSpec {
   /** when the server is unreachable: true runs the tool unchecked, false
    *  refuses it; unset leaves it to the agent (failOpen, fail*Tools) */
   failOpen?: boolean;
+  /** the state the call depends on, read right before each check from the
+   *  call's arguments (a balance, a record's version) - or the state itself.
+   *  A person approves the call in exactly this state, and the approved call
+   *  runs only if it is still the same. */
+  state?: StateOf;
+}
+
+/** What a call depends on: a function of its arguments (may be async), or the state itself. */
+export type StateOf = ((args: Record<string, unknown>) => unknown) | Record<string, unknown>;
+
+/** The most state a call may carry (canonical JSON, bytes) - a person reads it. */
+export const MAX_STATE_BYTES = 4096;
+
+/** The state as it is sent and hashed: a JSON object of at most MAX_STATE_BYTES canonical bytes. */
+export function stateValue(value: unknown): Json {
+  const v = toJson(value, "state");
+  if (v === null || typeof v !== "object" || Array.isArray(v)) throw new TypeError("state must be a JSON object");
+  if (Buffer.byteLength(canonical(v), "utf8") > MAX_STATE_BYTES) {
+    throw new RangeError(`state is more than ${MAX_STATE_BYTES} bytes as canonical JSON`);
+  }
+  return v;
 }
 
 /** A tool name pattern: exact, or with * standing for any run of characters
@@ -94,6 +115,9 @@ export interface Check {
   /** The agent's signed action.request behind this check, with its public key(s):
    *  an egress proxy that enforces the signed policy verifies it itself (proxyHeaders). */
   request?: SignedRequest | null;
+  /** The state the call was checked in, and its hash (null: it came without one). */
+  state?: Json;
+  stateSha256?: string | null;
 }
 
 export interface SignedRequest {
@@ -130,6 +154,8 @@ export interface CallOptions {
   outputOf?: (result: any) => unknown;
   /** as ToolSpec.failOpen: overrides the agent for this call */
   failOpen?: boolean;
+  /** as ToolSpec.state */
+  state?: StateOf;
 }
 
 export const RECORD_RETRIES_MS = [200, 1000];
@@ -286,12 +312,13 @@ export class Agent {
 
   // ------------------------------------------------------------------ protocol
 
-  private checkBody(spec: ToolSpec, input: Json, chainId: number | null) {
-    return this.signedCheck(spec, input, chainId).body;
+  private checkBody(spec: ToolSpec, input: Json, chainId: number | null, state: Json = null) {
+    return this.signedCheck(spec, input, chainId, state).body;
   }
 
-  /** The check body, and the signed request as an egress proxy verifies it. */
-  private signedCheck(spec: ToolSpec, input: Json, chainId: number | null) {
+  /** The check body, and the signed request as an egress proxy verifies it.
+   *  `state`: what the call depends on - sent, and its hash signed. */
+  private signedCheck(spec: ToolSpec, input: Json, chainId: number | null, state: Json = null) {
     const actionType = spec.actionType ?? "tool_call";
     // signed, with a single-use nonce and the time: the server refuses a check
     // the agent did not sign, so a stolen API key alone gets nothing
@@ -305,6 +332,7 @@ export class Agent {
     const mandateId = mandateStore.getStore() ?? null;
     // signed only when named, as the server builds it
     if (mandateId !== null) payload.mandate_id = mandateId;
+    if (state !== null) payload.state_sha256 = contentHash(state);
     const keys = this.identity.keys;
     const [signature, pqSignature] = keys.sign(payload);
     const body = {
@@ -312,6 +340,7 @@ export class Agent {
       ...(spec.version ? { tool_version: spec.version } : {}), ...(spec.digest ? { tool_digest: spec.digest } : {}),
       nonce, issued_at: issuedAt, signature, ...(pqSignature ? { pq_signature: pqSignature } : {}),
       ...(mandateId !== null ? { mandate_id: mandateId } : {}),
+      ...(state !== null ? { state } : {}),
     };
     const request: SignedRequest = { payload, signature, public_key: keys.publicKey,
       ...(pqSignature ? { pq_signature: pqSignature, pq_public_key: keys.pqPublicKey ?? undefined } : {}) };
@@ -319,20 +348,31 @@ export class Agent {
   }
 
   private static checkOf(res: any, spec: ToolSpec, input: Json, chainId: number | null,
-                         request: SignedRequest | null = null): Check {
+                         request: SignedRequest | null = null, state: Json = null): Check {
     return { checkId: res.check_id, decision: res.decision, reason: res.reason ?? "", tool: spec.name,
              actionType: spec.actionType ?? "tool_call", input, chainId, incidentType: res.incident_type ?? null,
              policyId: res.policy_id ?? null, reasonCode: res.reason_code ?? null, checked: res.checked ?? null,
-             permit: res.permit ?? null, request };
+             permit: res.permit ?? null, request, state, stateSha256: state === null ? null : contentHash(state) };
   }
 
-  /** Ask before doing something that is not a governed tool. */
-  async check(tool: string, input: Record<string, unknown>, opts: { actionType?: string; chainId?: number | null } = {}) {
+  /** The state the call depends on, read now (spec.state). An error reading
+   *  it rejects: the call is not checked, and does not run. */
+  private static async stateOf(spec: ToolSpec, input: Json): Promise<Json> {
+    if (spec.state === undefined || spec.state === null) return null;
+    const v = typeof spec.state === "function" ? await spec.state(input as Record<string, unknown>) : spec.state;
+    return stateValue(v);
+  }
+
+  /** Ask before doing something that is not a governed tool. `state`: what the
+   *  call depends on, read right before - a person approves it in exactly this state. */
+  async check(tool: string, input: Record<string, unknown>,
+              opts: { actionType?: string; chainId?: number | null; state?: Record<string, unknown> } = {}) {
     const spec = { name: tool, actionType: opts.actionType };
     const inp = asInput(input);
+    const st = opts.state === undefined || opts.state === null ? null : stateValue(opts.state);
     const chainId = opts.chainId !== undefined ? opts.chainId : chainStore.getStore() ?? null;
-    const { body, request } = this.signedCheck(spec, inp, chainId);
-    return Agent.checkOf(await this.connected().post("/agents/actions/check", body), spec, inp, chainId, request);
+    const { body, request } = this.signedCheck(spec, inp, chainId, st);
+    return Agent.checkOf(await this.connected().post("/agents/actions/check", body), spec, inp, chainId, request, st);
   }
 
   /** Check a request to send through the egress proxy (SDK mode). Send it with
@@ -548,8 +588,8 @@ export class Agent {
 
   /** Govern one call whose arguments you already have - what integrations use. */
   async call<R>(tool: string, args: Record<string, unknown>, fn: () => R | Promise<R>, opts: CallOptions = {}): Promise<R> {
-    return this.governed({ name: tool, actionType: opts.actionType, failOpen: opts.failOpen }, asInput(args), fn,
-                         opts.outputOf);
+    return this.governed({ name: tool, actionType: opts.actionType, failOpen: opts.failOpen, state: opts.state },
+                         asInput(args), fn, opts.outputOf);
   }
 
   /** When the server can't be reached, does this tool run without its check?
@@ -575,9 +615,10 @@ export class Agent {
       }
       return this.local(spec, input, fn, "recorded", out);
     }
+    const state = await Agent.stateOf(spec, input);
     let res: any;
     try {
-      res = await this.connected().post("/agents/actions/check", this.checkBody(spec, input, chainId));
+      res = await this.connected().post("/agents/actions/check", this.checkBody(spec, input, chainId, state));
     } catch (exc) {
       if (!(exc instanceof ProvenzaUnavailable)) throw exc;
       if (!this.runsUnchecked(spec)) {
@@ -590,7 +631,7 @@ export class Agent {
       process.emitWarning(`${spec.name}: Provenza unreachable, running unchecked (failOpen)`, { code: "PROVENZA_UNCHECKED" });
       return this.local(spec, input, fn, "unchecked", out);
     }
-    const chk = Agent.checkOf(res, spec, input, chainId);
+    const chk = Agent.checkOf(res, spec, input, chainId, null, state);
     if (chk.decision !== "allowed") {
       const action = await this.tryRecord(chk, null, null);
       const Cls = chk.decision === "pending_approval" ? ProvenzaApprovalRequired : ProvenzaDenied;

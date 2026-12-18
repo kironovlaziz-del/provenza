@@ -58,7 +58,7 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
     setError(null);
     try {
       if (kind === "approve") {
-        await approveReviewed(id, p.verified.input_sha256, confirmation);
+        await approveReviewed(id, p.verified.input_sha256, confirmation, p.state?.sha256 ?? null);
       } else {
         const reason = await promptDialog(t("agent_approvals.deny_prompt") as string);
         if (reason === null) {
@@ -101,6 +101,33 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
         </pre>
         <Fact label={t("agent_approvals.tool", "Tool")}><span className="mono">{p.action.tool_name}</span></Fact>
         <Fact label="SHA-256"><span className="mono" style={{ fontSize: 11 }}>{v.input_sha256}</span></Fact>
+        {p.state && (
+          <div style={{ margin: "8px 0" }}>
+            <div className="hint-text" style={{ fontSize: 12, marginBottom: 6 }}>
+              {t("agent_approvals.state_title", "The state the call depends on, as the agent read it")}
+            </div>
+            {p.state.values ? (
+              <pre
+                className="mono"
+                data-testid="approval-state"
+                style={{ fontSize: 12, background: "rgba(100,116,139,0.1)", padding: 10, borderRadius: 6, overflowX: "auto", margin: "0 0 6px" }}
+              >
+                {JSON.stringify(p.state.values, null, 2)}
+              </pre>
+            ) : (
+              <div className="hint-text" style={{ fontSize: 12 }}>{t("agent_approvals.state_erased", "The values were erased by retention.")}</div>
+            )}
+            <Fact label={t("agent_approvals.state_sha", "State SHA-256")}>
+              <span className="mono" style={{ fontSize: 11 }}>{p.state.sha256}</span>
+            </Fact>
+            <div className="hint-text" style={{ fontSize: 12 }}>
+              {t(
+                "agent_approvals.state_hint",
+                "You approve the call in exactly this state. If it is different when the agent repeats the call, this approval is void and the call waits for a person again.",
+              )}
+            </div>
+          </div>
+        )}
         <Fact label={t("agent_approvals.signature", "Agent signature")} bad={!sigOk}>
           {!sig.present
             ? t("agent_approvals.sig_missing", "not signed")

@@ -68,6 +68,23 @@ never the content. You can restrict which tools run with `allowedTools`.
 Tools take **one arguments object**: it is what policies and argument
 rules inspect.
 
+## Approved in the state the person saw
+
+A call that waits for a person can come with the state it depends on, read
+right before the check from its arguments. The person approves it in that
+state; the approved call runs only if it is still the same, and otherwise
+waits for a person again (reason code `approval.state_changed`):
+
+```ts
+const payInvoice = agent.tool({ name: "pay_invoice",
+  state: async (args) => ({ invoice_status: await ledger.status(args.invoice) }) }, pay);
+await agent.call("crm.update", args, fn, { state: { version: record.version } });   // or the state itself
+```
+
+The state is a JSON object of at most 4 KB; its hash is signed with the
+request. If the state cannot be read, the call does not run. A tool that
+reads the state itself passes it to `verify(token, { tool, input, state })`.
+
 ## Identity
 
 An admin issues a one-time enrollment token in Provenza (**Agents → New

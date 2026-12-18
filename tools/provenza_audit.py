@@ -161,6 +161,7 @@ import base64
 import fnmatch
 import hashlib
 import json
+import re
 import sys
 import time
 
@@ -548,6 +549,20 @@ ACTION_FIELDS = ("check_id", "agent_id", "chain_id", "action_type", "tool_name",
 APPROVAL_TYPE = "provenza.approval"
 CERTIFICATE_TYPE = "provenza.session.certificate"
 APPROVAL_FIELDS = ("agent_id", "chain_id", "action_type", "tool_name", "input_sha256")
+# who may have read the state a call was checked in (docs/pvp/spec.md, 3.4)
+STATE_SOURCES = ("agent", "http_gateway", "mcp_gateway", "egress_proxy")
+
+
+def state_of(action):
+    """The SHA-256 of the state the action was checked in, or None (it came
+    without one). A malformed state member is refused."""
+    st = action.get("state")
+    if st is None:
+        return None
+    if not isinstance(st, dict) or set(st) != {"sha256", "by"} or st.get("by") not in STATE_SOURCES \
+            or not isinstance(st.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", st["sha256"]):
+        raise Fail("the action's state is not a state reference")
+    return st["sha256"]
 
 
 def passkey_fingerprint(spki_b64) -> str:
@@ -612,6 +627,9 @@ def check_approval(ap, action, check, passkey_fps=None) -> str:
     for k in APPROVAL_FIELDS:
         if st.get(k) != action.get(k):
             raise Fail(f"approval: it approves another call ({k})")
+    # approval vs state: the call ran in exactly the state the person approved it in
+    if st.get("state_sha256") != state_of(action):
+        raise Fail("approval: it approves the call in another state than it ran in")
     if check is None or check.get("decision") != "allowed":
         raise Fail("approval: no allowed check to go with it")
     if cert.get("type") != CERTIFICATE_TYPE or cert.get("public_key") != ap["session_public_key"]:
@@ -785,6 +803,7 @@ def check_release(doc, passkey_fps=None):
 
 REQUEST_FIELDS = ("type", "agent_id", "chain_id", "action_type", "tool_name", "input_sha256", "tool_version",
                   "tool_digest", "nonce", "issued_at")
+REQUEST_OPTIONAL = ("mandate_id", "state_sha256")   # signed only when present
 
 
 def check_requested(req, action) -> str:
@@ -792,7 +811,7 @@ def check_requested(req, action) -> str:
     for exactly this call, and the agent's key signed it. Returns the key
     fingerprint."""
     p, sig = req.get("payload") or {}, req.get("signed_by") or {}
-    if set(p) - {"mandate_id"} != set(REQUEST_FIELDS) or p.get("type") != "action.request":
+    if set(p) - set(REQUEST_OPTIONAL) != set(REQUEST_FIELDS) or p.get("type") != "action.request":
         raise Fail("the agent's request: not a signed action.request")
     for k in ("agent_id", "chain_id", "action_type", "tool_name", "input_sha256"):
         if p.get(k) != action.get(k):
@@ -800,6 +819,10 @@ def check_requested(req, action) -> str:
     named = (action.get("mandate") or {}).get("id")
     if (named is not None or action.get("decision") == "allowed") and p.get("mandate_id") != named:
         raise Fail("the agent's request names another task than the action's evidence")
+    # the state the agent reported is the one the call was checked in
+    state = state_of(action)
+    if (state is None or action["state"]["by"] == "agent") and p.get("state_sha256") != state:
+        raise Fail("the agent's request names another state than the action's evidence")
     _verify_pair("the agent's request", sig["public_key"], sig.get("pq_public_key"), sig["signature"],
                  sig.get("pq_signature"), canonical(p))
     return fingerprint(sig["public_key"], sig.get("pq_public_key"))
@@ -879,6 +902,8 @@ def check_receipt(doc, trust=None, agent_fp=None, passkey_fps=None, proxy_fps=No
         for k in ("check_id", "agent_id", "chain_id", "action_type", "tool_name", "input_sha256"):
             if check.get(k) != action.get(k):
                 raise Fail(f"the action differs from its check ({k})")
+        if check.get("state_sha256") != state_of(action):
+            raise Fail("the action differs from its check (state_sha256)")
         if check.get("decision") != "allowed" and action.get("decision") == "allowed":
             raise Fail("the check refused the action, yet it is recorded as allowed")
     # 5. the person's approval that let it run, when one did
@@ -1789,7 +1814,10 @@ def check_incident(doc, trust=None, agent_fp=None, passkey_fps=None):
         flag = " [past its boundaries]" if c.get("boundary") else ""
         text = f"check #{c['check_id']} {c.get('tool_name')} {c.get('decision')}{flag}: {c.get('reason')}"
         if c.get("requested"):
-            fp = check_requested(c["requested"], {**c, "agent_id": aid, "mandate": {"id": c.get("mandate_id")}})
+            as_checked = {**c, "agent_id": aid, "mandate": {"id": c.get("mandate_id")}}
+            as_checked["state"] = {"sha256": c["state_sha256"], "by": c.get("state_by") or "agent"} \
+                if c.get("state_sha256") else None
+            fp = check_requested(c["requested"], as_checked)
             if agent_fp and fp != agent_fp:
                 raise Fail(f"check #{c['check_id']}: the request is signed by {fp}, not the agent key you gave")
             keys.add(fp)
@@ -1831,7 +1859,8 @@ def check_incident(doc, trust=None, agent_fp=None, passkey_fps=None):
         st = a["signed"].get("statement") or {}
         if st.get("type") != APPROVAL_TYPE or st.get("action_id") != a["action_id"] \
                 or st.get("decision") != a["decision"] \
-                or any(st.get(k) != a["action"].get(k) for k in APPROVAL_FIELDS) or st.get("agent_id") != aid:
+                or any(st.get(k) != a["action"].get(k) for k in APPROVAL_FIELDS) or st.get("agent_id") != aid \
+                or st.get("state_sha256") != a["action"].get("state_sha256"):
             raise Fail(f"approval {a['approval_id']}: the signed decision is about another call")
         _signed_by_person(a["signed"], "approval", passkey_fps)
         events.append((st["issued_at"], "person's passkey",

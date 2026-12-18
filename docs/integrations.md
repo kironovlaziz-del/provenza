@@ -222,6 +222,44 @@ server like the first one. Only an approval signed for exactly this agent,
 chain, tool and arguments lets it through, and only once, within an hour.
 A later stop, quarantine or tripped breaker still wins.
 
+### Approved in the state the person saw
+
+Some calls are right only while the world is as it was: pay an invoice that
+is still open, write a record at the version that was read. Give the tool a
+`state` function. It reads what the call depends on, from the call's
+arguments, right before each check. The approver sees that state next to the
+arguments and approves the call in exactly that state.
+
+```python
+@agent.tool(state=lambda args: {"invoice_status": ledger.status(args["invoice"])})
+def pay_invoice(invoice: str, amount: int) -> dict: ...
+```
+
+```ts
+const payInvoice = agent.tool({ name: "pay_invoice",
+  state: async (args) => ({ invoice_status: await ledger.status(args.invoice) }) }, pay);
+```
+
+```go
+provenza.Call(ctx, agent, "pay_invoice", args, pay, provenza.WithState(
+    func(ctx context.Context, args map[string]any) (any, error) {
+        status, err := ledger.Status(ctx, args["invoice"].(string))
+        return map[string]any{"invoice_status": status}, err
+    }))
+```
+
+When the approved call is made again, the state is read again. The same
+state: it runs once, as before. Another state - the invoice was paid in the
+meantime: the approval is void, and the call waits for a person again, with
+the note that the state changed since the approval. The state is a small
+JSON object (4 KB at most); its hash is signed by the agent and by the
+approver, and the receipt carries it. If the state cannot be read, the call
+does not run.
+
+A tool that reads the state itself can also check the permit against it:
+`PermitVerifier.verify(..., state=...)` (Python) or `verify(token, { state })`
+(JS) refuses a permit for the call in another state (`permit.state_changed`).
+
 ## When Provenza is unreachable
 
 By default a wrapped tool **fails closed**: if the server cannot be reached

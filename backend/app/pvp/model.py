@@ -74,6 +74,8 @@ CheckToken = Annotated[StrictStr, StringConstraints(min_length=16, max_length=64
 ErrorCode = Annotated[StrictStr, StringConstraints(max_length=100, pattern=r"^[a-z0-9_]+(\.[a-z0-9_]+)+$")]
 
 MAX_LIST = 200
+# the state a call depends on, as reported with it (canonical JSON, bytes)
+MAX_STATE_BYTES = 4096
 MAX_TASK = 10_000
 MAX_DELEGATION_TTL = 30 * 24 * 3600
 
@@ -91,6 +93,17 @@ def _finite(value: Any, path: str = "$") -> None:
             stack.extend((v, f"{where}.{k}") for k, v in node.items())
         elif isinstance(node, list):
             stack.extend((v, f"{where}[{i}]") for i, v in enumerate(node))
+
+
+def _small_state(value: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The state a call depends on: finite JSON, small - a person reads it
+    on the approval card, and its hash is signed."""
+    if value is None:
+        return None
+    _finite(value, "$.state")
+    if len(canonical_bytes(value)) > MAX_STATE_BYTES:
+        raise ValueError(f"$.state: more than {MAX_STATE_BYTES} bytes")
+    return value
 
 
 class _Message(BaseModel):
@@ -230,12 +243,16 @@ class PVPActionRequest(_ActionShape):
     # the task a person gave, signed (app/services/task_mandates.py), that
     # this call is for
     mandate_id: Optional[Id] = None
+    # the state the call depends on, as the agent read it right before
+    # asking (a balance, a record's version): an approval is given for the
+    # call in exactly this state (app/pvp/approvals.py); its hash is signed
+    state: Optional[Dict[StrictStr, Any]] = None
 
     def signed_payload(self) -> Dict[str, Any]:
         """Exactly what POST /agents/actions/check verifies. "type" keeps a
         request signature from ever passing for another kind of statement.
-        mandate_id is signed only when named, so payloads of agents that name
-        none stay as they were."""
+        mandate_id and state_sha256 are signed only when present, so payloads
+        of agents that send neither stay as they were."""
         payload = {
             "type": "action.request",
             "agent_id": self.agent_id,
@@ -250,6 +267,8 @@ class PVPActionRequest(_ActionShape):
         }
         if self.mandate_id is not None:
             payload["mandate_id"] = self.mandate_id
+        if self.state is not None:
+            payload["state_sha256"] = self.state_sha256
         return payload
 
     @field_validator("input")
@@ -258,9 +277,18 @@ class PVPActionRequest(_ActionShape):
         _finite(v, "$.input")
         return v
 
+    @field_validator("state")
+    @classmethod
+    def _state_small(cls, v):
+        return _small_state(v)
+
     @property
     def input_sha256(self) -> str:
         return content_hash(self.input)
+
+    @property
+    def state_sha256(self) -> Optional[str]:
+        return None if self.state is None else content_hash(self.state)
 
 
 class PVPCheck(_ActionShape):
@@ -284,6 +312,8 @@ class PVPCheck(_ActionShape):
     # why, for machines (docs/pvp/reason-codes.md), and the argument rules checked
     reason_code: Optional[ReasonCode] = None
     checked: Optional[Checked] = None
+    # the state the call was checked in (PVPActionRequest.state), by its hash
+    state_sha256: Optional[Sha256Hex] = None
 
 
 class PVPActionRecord(_ActionShape):
@@ -352,6 +382,8 @@ class PVPReleaseRef(BaseModel):
 # what the agent signs when it asks for a check (PVPActionRequest.signed_payload)
 REQUEST_FIELDS = ("type", "agent_id", "chain_id", "action_type", "tool_name", "input_sha256", "tool_version",
                   "tool_digest", "nonce", "issued_at")
+# ... and what it signs only when present
+REQUEST_OPTIONAL = ("mandate_id", "state_sha256")
 
 
 class PVPRequested(BaseModel):
@@ -365,7 +397,7 @@ class PVPRequested(BaseModel):
 
     def problems(self, action: Dict[str, Any]) -> List[str]:
         p, out = self.payload, []
-        if set(p) - {"mandate_id"} != set(REQUEST_FIELDS) or p.get("type") != "action.request":
+        if set(p) - set(REQUEST_OPTIONAL) != set(REQUEST_FIELDS) or p.get("type") != "action.request":
             out.append("requested_fields")
         # a refused call may have named a task that does not exist; an allowed one
         # names in its evidence the task it signed for
@@ -374,6 +406,10 @@ class PVPRequested(BaseModel):
             out.append("requested_mismatch:mandate_id")
         out += [f"requested_mismatch:{k}" for k in ("agent_id", "chain_id", "action_type", "tool_name",
                                                     "input_sha256") if p.get(k) != action.get(k)]
+        # the state the agent reported is the one the call was checked in
+        state = action.get("state") or {}
+        if state.get("by", "agent") == "agent" and p.get("state_sha256") != state.get("sha256"):
+            out.append("requested_mismatch:state_sha256")
         if not self.signed_by.verify(p):
             out.append("requested_signature_invalid")
         return out
@@ -414,9 +450,25 @@ class PVPToolDefinition(BaseModel):
     by: DigestSource
 
 
+# who read the state a call was checked in: the agent itself (its word,
+# signed in its request), or an executor that read it on its own
+StateSource = Literal["agent", "http_gateway", "mcp_gateway", "egress_proxy"]
+
+
+class PVPStateRef(BaseModel):
+    """The state the call was checked - and any approval given - in: the
+    SHA-256 of its canonical JSON, and who read it (`by`). The values
+    themselves are not evidence: they stay with the check, erased with the
+    action's content."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sha256: Sha256Hex
+    by: StateSource
+
+
 # members added after evidence was first written: left out when empty, so the
 # evidence of older actions keeps exactly the form - and the hash - it was sealed with
-_LATER_MEMBERS = ("release", "requested", "mandate", "tool_definition", "reason_code", "checked")
+_LATER_MEMBERS = ("release", "requested", "mandate", "tool_definition", "reason_code", "checked", "state")
 
 
 class PVPAction(_ActionShape):
@@ -452,6 +504,8 @@ class PVPAction(_ActionShape):
     # checked - what and how it came out, never the values (docs/pvp/reason-codes.md)
     reason_code: Optional[ReasonCode] = None
     checked: Optional[Checked] = None
+    # the state the call was checked in, by its hash (approval vs state)
+    state: Optional[PVPStateRef] = None
 
     @model_serializer(mode="wrap")
     def _without_empty_later_members(self, handler):
@@ -649,6 +703,8 @@ class PVPReceipt(_Message):
             out += [f"check_mismatch:{k}" for k in
                     ("check_id", "agent_id", "chain_id", "action_type", "tool_name", "input_sha256")
                     if getattr(a, k) != getattr(c, k)]
+            if (a.state.sha256 if a.state else None) != c.state_sha256:
+                out.append("check_mismatch:state_sha256")
             # an executor may refuse after the check, never the other way round
             if c.decision != ALLOWED and a.decision == ALLOWED:
                 out.append("check_mismatch:decision")

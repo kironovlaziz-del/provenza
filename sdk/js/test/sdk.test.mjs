@@ -215,6 +215,42 @@ describe("governed tools", () => {
     assert.deepEqual([...server.checks.values()].map((c) => c.mandate_id ?? null), [3, null]);
   });
 
+  test("the state a call depends on is read, sent and signed", async () => {
+    const server = new FakeProvenza();
+    const { agent } = await connected(server);
+    const balance = { "acct-1": 500 };
+    const reads = [];
+    const charge = agent.tool({ name: "payments.charge", state: async (args) => {
+      reads.push(args);
+      return { balance: balance[args.account] };
+    } }, ({ account, amount }) => { balance[account] -= amount; return { ok: true }; });
+    await charge({ account: "acct-1", amount: 120 });
+    await charge({ account: "acct-1", amount: 5 });
+    // read right before each check from the call's arguments; the fake verified
+    // each signature over the payload naming the state's hash
+    assert.deepEqual(reads, [{ account: "acct-1", amount: 120 }, { account: "acct-1", amount: 5 }]);
+    await agent.call("payments.refund", { account: "acct-1" }, () => 1, { state: { balance: 375 } });
+    const chk = await agent.check("payments.charge", { amount: 1 }, { state: { balance: 375 } });
+    assert.equal(chk.stateSha256, contentHash({ balance: 375 }));
+    await agent.check("db.read", { q: 1 });
+    assert.deepEqual([...server.checks.values()].map((c) => c.state ?? null),
+                     [{ balance: 500 }, { balance: 380 }, { balance: 375 }, { balance: 375 }, null]);
+  });
+
+  test("a state that cannot be read stops the call", async () => {
+    const server = new FakeProvenza();
+    const { agent } = await connected(server);
+    const ran = [];
+    const t = agent.tool({ name: "payments.charge", state: () => { throw new Error("ledger down"); } },
+                         () => ran.push(1));
+    await assert.rejects(t({ amount: 1 }), /ledger down/);
+    await assert.rejects(agent.call("x", {}, () => ran.push(2), { state: () => [1, 2] }), TypeError);
+    await assert.rejects(agent.call("x", {}, () => ran.push(3), { state: { blob: "a".repeat(5000) } }), RangeError);
+    await assert.rejects(agent.call("x", {}, () => ran.push(4), { state: { v: NaN } }), TypeError);
+    assert.deepEqual(ran, []);
+    assert.equal(server.checks.size, 0);
+  });
+
   test("chains, delegation, background records", async () => {
     const server = new FakeProvenza();
     const { agent } = await connected(server, { recordMode: "background" });

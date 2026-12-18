@@ -96,6 +96,8 @@ class Permit:
     expires_at: int
     issuer: str
     redeemed: bool
+    # the state the call was checked (and approved) in, when it came with one
+    state_sha256: Optional[str] = None
 
 
 def _unb64(text: str) -> bytes:
@@ -173,7 +175,8 @@ class PermitVerifier:
 
     # ------------------------------------------------------------ checks
 
-    def _claims(self, header, claims, signature, signing_input, tool: str, input_sha256: str) -> Permit:
+    def _claims(self, header, claims, signature, signing_input, tool: str, input_sha256: str,
+                state_sha256: Optional[str] = None) -> Permit:
         key = self._keys.get(header["kid"])
         if key is None:
             raise PermitError("permit.invalid", "signed by a key this organization does not publish")
@@ -193,12 +196,17 @@ class PermitVerifier:
             raise PermitError("permit.mismatch", f"issued for {claims.get('aud')!r}, not {tool!r}")
         if claims.get("ish") != input_sha256:
             raise PermitError("permit.mismatch", "issued for another input")
+        # approval vs state: the tool read the state itself - the call runs
+        # only in the state it was checked (and approved) in
+        if state_sha256 is not None and claims.get("sth") != state_sha256:
+            raise PermitError("permit.state_changed", "issued for the call in another state" if claims.get("sth")
+                              else "issued for a call that came without its state")
         sub = str(claims.get("sub", ""))
         if not sub.startswith("agent:") or not sub[6:].isdigit() or not isinstance(claims.get("jti"), str):
             raise PermitError("permit.invalid", "bad subject")
         return Permit(permit_id=claims["jti"], agent_id=int(sub[6:]), tool=tool, action_type=claims.get("act"),
                       chain_id=claims.get("chain"), input_sha256=input_sha256, expires_at=exp,
-                      issuer=self.issuer, redeemed=False)
+                      issuer=self.issuer, redeemed=False, state_sha256=claims.get("sth"))
 
     def _once(self, permit: Permit) -> None:
         now = int(time.time())
@@ -226,14 +234,18 @@ class PermitVerifier:
         return {"permit": token, "tool": permit.tool, "input_sha256": permit.input_sha256}
 
     def verify(self, token: Optional[str], *, tool: str, input: Any = None,
-               input_sha256: Optional[str] = None) -> Permit:
+               input_sha256: Optional[str] = None, state: Any = None,
+               state_sha256: Optional[str] = None) -> Permit:
         """The permit, if it allows exactly this call; else PermitError. Give
-        the input as received (its canonical hash is compared) or its hash."""
+        the input as received (its canonical hash is compared) or its hash -
+        and, for a tool that reads the state the call depends on itself, that
+        state (or its hash): the permit must be for the call in exactly it."""
         header, claims, signature, signing_input = _split(token)
         if self._stale(header["kid"]):
             self._fetch()
         permit = self._claims(header, claims, signature, signing_input, tool,
-                              input_sha256 or content_hash({} if input is None else input))
+                              input_sha256 or content_hash({} if input is None else input),
+                              _state_hash(state, state_sha256))
         if not self.redeem:
             self._once(permit)
             return permit
@@ -245,13 +257,15 @@ class PermitVerifier:
         return self._redeemed(r, permit)
 
     async def averify(self, token: Optional[str], *, tool: str, input: Any = None,
-                      input_sha256: Optional[str] = None) -> Permit:
+                      input_sha256: Optional[str] = None, state: Any = None,
+                      state_sha256: Optional[str] = None) -> Permit:
         """verify() for async code."""
         header, claims, signature, signing_input = _split(token)
         if self._stale(header["kid"]):
             await self._afetch()
         permit = self._claims(header, claims, signature, signing_input, tool,
-                              input_sha256 or content_hash({} if input is None else input))
+                              input_sha256 or content_hash({} if input is None else input),
+                              _state_hash(state, state_sha256))
         if not self.redeem:
             self._once(permit)
             return permit
@@ -261,6 +275,12 @@ class PermitVerifier:
         except httpx.HTTPError as exc:
             raise PermitError("permit.unverifiable", f"could not redeem: {exc}") from exc
         return self._redeemed(r, permit)
+
+
+def _state_hash(state: Any, state_sha256: Optional[str]) -> Optional[str]:
+    if state_sha256 is not None:
+        return state_sha256
+    return None if state is None else content_hash(state)
 
 
 ToolOf = Union[str, Callable[[Dict[str, Any]], Optional[str]]]

@@ -15,11 +15,15 @@ to run without a valid one (sdk/python provenza.permit, sdk/js permit.ts):
              "aud": "<tool name>", "jti": "<permit id>",
              "iat": ..., "nbf": ..., "exp": <the check's expiry>,
              "act": "<action type>", "chain": <chain id or null>,
-             "ish": "<SHA-256 of the canonical input>"}
+             "ish": "<SHA-256 of the canonical input>",
+             "sth": "<SHA-256 of the canonical state>"}   (only for a call
+                                                          that came with one)
 
   - one action: the tool computes the hash of the input it received and
     compares it with "ish"; another input, another tool or another time is
-    refused;
+    refused - and, for a call that came with the state it depends on, a
+    tool that reads that state itself compares its hash with "sth": the call
+    runs only in the state it was checked (and approved) in;
   - one use, by a live agent: POST /pvp/permits/redeem marks the permit
     redeemed exactly once (any replica of the tool, anywhere), and refuses
     it once the agent is suspended or its key revoked - even within the
@@ -138,6 +142,8 @@ async def issue(db: AsyncSession, chk: ActionCheck) -> str:
     claims = {"iss": issuer(slug), "sub": f"agent:{chk.agent_id}", "aud": chk.tool_name, "jti": jti,
               "iat": now, "nbf": now, "exp": _unix(chk.expires_at), "act": chk.action_type,
               "chain": chk.chain_id, "ish": chk.input_sha256}
+    if chk.state_sha256:
+        claims["sth"] = chk.state_sha256   # signed only for a call that came with its state
     header = {"alg": "EdDSA", "typ": TYP, "kid": key.kid}
     signing_input = f"{b64url(jcs.canonicalize(header))}.{b64url(jcs.canonicalize(claims))}".encode("ascii")
     if key.id not in _PRIVATE:

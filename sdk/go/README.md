@@ -71,6 +71,25 @@ hash-chained audit log. Only hashes are written, never content. You can
 restrict which tools run with `AllowedTools`. Check the log with
 `provenza.VerifyAuditLog`.
 
+## Approved in the state the person saw
+
+A call that waits for a person can come with the state it depends on, read
+right before the check from its arguments. The person approves it in that
+state; the approved call runs only if it is still the same, and otherwise
+waits for a person again (`denied.ReasonCode == "approval.state_changed"`):
+
+```go
+v, err := provenza.Call(ctx, agent, "pay_invoice", args, pay, provenza.WithState(
+	func(ctx context.Context, args map[string]any) (any, error) {
+		status, err := ledger.Status(ctx, args["invoice"].(string))
+		return map[string]any{"invoice_status": status}, err
+	}))
+```
+
+`WithStateValue(v)` passes a state already read. The state is a JSON object
+of at most `MaxStateBytes` (4 KB); its hash is signed with the request. If
+the state cannot be read, the call does not run - also with `FailOpen`.
+
 ## Identity
 
 An admin issues a one-time enrollment token in Provenza (**Agents → New
