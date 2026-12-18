@@ -10,7 +10,8 @@ writes a gap: an action that ran but that the server did not record.
 Each line is one entry:
 
     {"v": 1, "seq": n, "prev_hash": <hash of entry n-1, or 64 zeros>,
-     "ts": <unix seconds>, "agent": <name>, "status": "recorded" | "denied" | "unchecked" | "unrecorded",
+     "ts": <unix seconds>, "agent": <name>,
+     "status": "recorded" | "denied" | "unchecked" | "unavailable" | "unrecorded",
      "tool": ..., "action_type": ..., "input_sha256": ..., "output_sha256": ...,
      "duration_ms": ..., "reason": ..., "check_id": ...,
      "signature": <Ed25519 over the canonical entry without signature/pq_signature/hash>,
@@ -20,7 +21,8 @@ status says what happened to the call:
 
     recorded     standalone mode: the call ran; no policy was checked
     denied       standalone mode: refused, the tool is not in allowed_tools; it did not run
-    unchecked    connected mode, fail_open: the server was unreachable, so the call ran unchecked
+    unchecked    connected mode, fail open: the server was unreachable, so the call ran unchecked
+    unavailable  connected mode, fail closed: the server was unreachable, so the call did not run
     unrecorded   connected mode: the server checked and allowed the call (check_id), it ran,
                  but recording it on the server failed
 

@@ -15,7 +15,9 @@ export class ProvenzaConfigError extends ProvenzaError {
 /**
  * The server could not be reached or failed (network error, timeout, 5xx).
  * In connected mode the tool did NOT run - the SDK fails closed unless the
- * agent was created with failOpen: true.
+ * tool may run unchecked (failOpen on the tool or call, failOpenTools or
+ * failOpen on the agent) - and the refusal is in the local audit log as
+ * "unavailable".
  */
 export class ProvenzaUnavailable extends ProvenzaError {
   override name = "ProvenzaUnavailable";

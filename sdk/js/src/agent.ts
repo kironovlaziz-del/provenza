@@ -12,7 +12,11 @@
  * connected   check on the server -> the tool runs only if allowed -> the result
  *             is recorded, signed with the agent's key under the single-use
  *             check_id. Denied / pending calls throw and are recorded. Server
- *             unreachable: the tool does NOT run (fail-closed) unless failOpen.
+ *             unreachable: the tool does NOT run (fail-closed, written to the
+ *             local audit log as "unavailable") unless it may run unchecked -
+ *             failOpen on the tool or the call, failClosedTools / failOpenTools
+ *             on the agent (* in a name matches anything), then the agent's
+ *             failOpen; closed wins over open.
  * standalone  no server: calls run (within allowedTools) and go to the local
  *             signed audit log.
  *
@@ -40,6 +44,35 @@ export interface ToolSpec {
   actionType?: string;
   version?: string;
   digest?: string;
+  /** when the server is unreachable: true runs the tool unchecked, false
+   *  refuses it; unset leaves it to the agent (failOpen, fail*Tools) */
+  failOpen?: boolean;
+}
+
+/** A tool name pattern: exact, or with * standing for any run of characters
+ *  ("search.*", "*.read"). The same in the Python and Go SDKs. */
+export function toolPattern(pattern: string, name: string): boolean {
+  const parts = pattern.split("*");
+  if (parts.length === 1) return pattern === name;
+  const first = parts[0] ?? "", last = parts[parts.length - 1] ?? "";
+  if (!name.startsWith(first) || !name.endsWith(last)) return false;
+  let pos = first.length;
+  const end = name.length - last.length;
+  for (const part of parts.slice(1, -1)) {
+    const i = name.indexOf(part, pos);
+    if (i < 0 || i + part.length > end) return false;
+    pos = i + part.length;
+  }
+  return pos <= end;
+}
+
+function patterns(value: unknown, what: string): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new ProvenzaConfigError(`${what} must be a list of tool names`);
+  for (const p of value) {
+    if (typeof p !== "string" || !p) throw new ProvenzaConfigError(`${what}: every entry must be a non-empty tool name or pattern`);
+  }
+  return [...value];
 }
 
 export interface Check {
@@ -81,6 +114,10 @@ export interface AgentOptions {
   allowedTools?: string[];           // standalone only
   auditLog?: string;
   failOpen?: boolean;
+  /** tools that run unchecked when the server is unreachable (names, * patterns) */
+  failOpenTools?: string[];
+  /** tools that never run unchecked, whatever failOpen says (names, * patterns) */
+  failClosedTools?: string[];
   recordMode?: "sync" | "background";
   timeoutMs?: number;
   fetch?: Fetch;
@@ -91,6 +128,8 @@ export interface AgentOptions {
 export interface CallOptions {
   actionType?: string;
   outputOf?: (result: any) => unknown;
+  /** as ToolSpec.failOpen: overrides the agent for this call */
+  failOpen?: boolean;
 }
 
 export const RECORD_RETRIES_MS = [200, 1000];
@@ -122,6 +161,8 @@ export class Agent {
   readonly name: string;
   readonly mode: "connected" | "standalone";
   readonly failOpen: boolean;
+  readonly failOpenTools: readonly string[];
+  readonly failClosedTools: readonly string[];
   readonly recordMode: "sync" | "background";
   readonly allowedTools: ReadonlySet<string> | null;
   readonly identityPath: string;
@@ -131,10 +172,12 @@ export class Agent {
 
   private constructor(readonly identity: ids.Identity, private readonly client: Client | null, opts: Required<Pick<AgentOptions,
     "failOpen" | "recordMode">> & { name: string; mode: "connected" | "standalone"; identityPath: string;
-    allowedTools: string[] | null; auditLog: string }) {
+    allowedTools: string[] | null; auditLog: string; failOpenTools: string[]; failClosedTools: string[] }) {
     this.name = opts.name;
     this.mode = opts.mode;
     this.failOpen = opts.failOpen;
+    this.failOpenTools = Object.freeze([...opts.failOpenTools]);
+    this.failClosedTools = Object.freeze([...opts.failClosedTools]);
     this.recordMode = opts.recordMode;
     this.identityPath = opts.identityPath;
     this.allowedTools = opts.allowedTools ? new Set(opts.allowedTools) : null;
@@ -183,7 +226,9 @@ export class Agent {
       client = new Client(serverUrl, identity.apiKey, timeoutMs, fetchImpl);
     }
     const agent = new Agent(identity, client, { name, mode, identityPath, auditLog, failOpen: Boolean(options.failOpen),
-                                                recordMode, allowedTools: options.allowedTools ?? null });
+                                                recordMode, allowedTools: options.allowedTools ?? null,
+                                                failOpenTools: patterns(options.failOpenTools, "failOpenTools"),
+                                                failClosedTools: patterns(options.failClosedTools, "failClosedTools") });
     const proxyUrl = options.egressProxy || env.PROVENZA_EGRESS_PROXY;
     if (proxyUrl && client) agent.toolsClient = new Client(proxyUrl, identity.apiKey, Math.max(timeoutMs, 60_000), fetchImpl, "");
     return agent;
@@ -503,7 +548,18 @@ export class Agent {
 
   /** Govern one call whose arguments you already have - what integrations use. */
   async call<R>(tool: string, args: Record<string, unknown>, fn: () => R | Promise<R>, opts: CallOptions = {}): Promise<R> {
-    return this.governed({ name: tool, actionType: opts.actionType }, asInput(args), fn, opts.outputOf);
+    return this.governed({ name: tool, actionType: opts.actionType, failOpen: opts.failOpen }, asInput(args), fn,
+                         opts.outputOf);
+  }
+
+  /** When the server can't be reached, does this tool run without its check?
+   *  The tool's own failOpen first, then failClosedTools (a match always
+   *  refuses), then failOpenTools, then the agent's failOpen. */
+  runsUnchecked(spec: ToolSpec): boolean {
+    if (spec.failOpen !== undefined) return spec.failOpen;
+    if (this.failClosedTools.some((p) => toolPattern(p, spec.name))) return false;
+    if (this.failOpenTools.some((p) => toolPattern(p, spec.name))) return true;
+    return this.failOpen;
   }
 
   private async governed<R>(spec: ToolSpec, input: Json, fn: () => R | Promise<R>,
@@ -523,7 +579,14 @@ export class Agent {
     try {
       res = await this.connected().post("/agents/actions/check", this.checkBody(spec, input, chainId));
     } catch (exc) {
-      if (!(exc instanceof ProvenzaUnavailable) || !this.failOpen) throw exc;
+      if (!(exc instanceof ProvenzaUnavailable)) throw exc;
+      if (!this.runsUnchecked(spec)) {
+        // fail closed: the tool did not run; the refusal is in the local, signed log
+        this.auditLog.append({ status: "unavailable", tool: spec.name, action_type: spec.actionType ?? "tool_call",
+                               input_sha256: contentHash(input),
+                               reason: `${exc.name}: ${String(exc.message).slice(0, 200)}` });
+        throw exc;
+      }
       process.emitWarning(`${spec.name}: Provenza unreachable, running unchecked (failOpen)`, { code: "PROVENZA_UNCHECKED" });
       return this.local(spec, input, fn, "unchecked", out);
     }

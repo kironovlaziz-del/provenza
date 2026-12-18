@@ -4,7 +4,7 @@
 
 /** Provenza SDK - governed, signed and auditable actions for AI agents. See README.md. */
 
-export { Agent } from "./agent.js";
+export { Agent, toolPattern } from "./agent.js";
 export type { AgentOptions, CallOptions, Check, SignedRequest, ToolSpec } from "./agent.js";
 export { verify as verifyAuditLog } from "./auditLog.js";
 export { canonical } from "./canonical.js";

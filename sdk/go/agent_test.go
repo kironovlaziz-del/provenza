@@ -413,6 +413,73 @@ func TestFailClosedAndFailOpen(t *testing.T) {
 	if entries[len(entries)-1]["status"] != "unchecked" {
 		t.Fatal(entries)
 	}
+	refused, _ := a.AuditLog().Entries()
+	last := refused[len(refused)-1]
+	if _, hasOutput := last["output_sha256"]; last["status"] != "unavailable" || last["tool"] != "db.read" || hasOutput {
+		t.Fatal(last)
+	}
+}
+
+func TestFailModePerTool(t *testing.T) {
+	f := newFake(t)
+	f.down["/agents/actions/check"] = true
+	a := connected(t, f, func(c *Config) {
+		c.FailOpenTools = []string{"search.*", "docs.read"}
+		c.FailClosedTools = []string{"*.delete", "search.admin"}
+	})
+	outcome := func(ag *Agent, tool string, opts ...Option) string {
+		v, err := Call(context.Background(), ag, tool, nil, func(ctx context.Context) (string, error) { return "ran", nil }, opts...)
+		var unavailable *UnavailableError
+		if errors.As(err, &unavailable) {
+			return "refused"
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for tool, want := range map[string]string{"search.web": "ran", "docs.read": "ran", "docs.write": "refused",
+		"search.admin": "refused", "files.delete": "refused"} {
+		if got := outcome(a, tool); got != want {
+			t.Errorf("%s: %s, want %s", tool, got, want)
+		}
+	}
+	if outcome(a, "files.delete", WithFailOpen(true)) != "ran" || outcome(a, "search.web", WithFailOpen(false)) != "refused" {
+		t.Error("a call's own setting must win")
+	}
+	open := connected(t, f, func(c *Config) { c.FailOpen = true; c.FailClosedTools = []string{"search.admin"} })
+	if outcome(open, "db.read") != "ran" || outcome(open, "search.admin") != "refused" {
+		t.Error("FailClosedTools must win over FailOpen")
+	}
+	if problems, _ := VerifyAuditLog(a.AuditLog().Path, a.Identity().Keys.PublicKey, ""); len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	entries, _ := a.AuditLog().Entries()
+	count := map[any]int{}
+	for _, e := range entries {
+		count[e["status"]]++
+	}
+	if count["unchecked"] != 3 || count["unavailable"] != 4 {
+		t.Fatal(count)
+	}
+}
+
+func TestToolPattern(t *testing.T) {
+	for _, c := range []struct {
+		pattern, name string
+		want          bool
+	}{{"db.read", "db.read", true}, {"db.read", "db.reads", false}, {"db.*", "db.read", true}, {"db.*", "db.", true},
+		{"db.*", "dbx.read", false}, {"*.delete", "files.delete", true}, {"*.delete", "delete", false},
+		{"*", "anything", true}, {"a*b*c", "abc", true}, {"a*b*c", "axbyc", true}, {"a*b*c", "acb", false},
+		{"a*a", "a", false}, {"a*a", "aa", true}} {
+		if got := ToolPattern(c.pattern, c.name); got != c.want {
+			t.Errorf("%q %q: %v", c.pattern, c.name, got)
+		}
+	}
+	if _, err := New(context.Background(), Config{Mode: Standalone, IdentityPath: filepath.Join(t.TempDir(), "a.json"),
+		FailOpenTools: []string{"db.*", ""}}); err == nil || !strings.Contains(err.Error(), "FailOpenTools") {
+		t.Error("an empty pattern must be refused", err)
+	}
 }
 
 func TestRecordRetriesAndALastingFailureIsASignedGap(t *testing.T) {

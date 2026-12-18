@@ -44,8 +44,22 @@ In **connected** mode (when `PROVENZA_URL` is set):
 3. The result is recorded and signed with the agent's key.
 
 The SDK **fails closed**: if the server cannot be reached, the tool does
-not run and the call rejects with `ProvenzaUnavailable`. Pass
-`failOpen: true` to run it anyway and log it locally.
+not run, the call rejects with `ProvenzaUnavailable`, and the refusal goes
+into the local signed audit log as `unavailable`. You choose per tool which
+ones may run anyway (logged locally as `unchecked`):
+
+```ts
+const agent = await Agent.create({ name: "support-bot",
+  failOpenTools: ["search.*", "docs.read"],       // harmless reads may run unchecked
+  failClosedTools: ["*.delete", "payments.*"] }); // these never do
+const status = agent.tool({ name: "status.page", failOpen: true }, fetchStatus);  // or on the tool
+await agent.call("crm.update", args, fn, { failOpen: false });                   // or on one call
+```
+
+The tool's or call's own `failOpen` decides first; then a match in
+`failClosedTools` refuses; then a match in `failOpenTools` runs; then the
+agent's `failOpen` (default `false`). `*` in a name matches any run of
+characters. Closed wins over open: a tool in both lists is refused.
 
 In **standalone** mode (no server), calls go to a local, signed,
 hash-chained audit log. Only hashes of arguments and results are written,

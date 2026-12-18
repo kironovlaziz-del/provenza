@@ -19,7 +19,9 @@ class ProvenzaConfigError(ProvenzaError):
 class ProvenzaUnavailable(ProvenzaError):
     """The Provenza server could not be reached or failed (network error,
     timeout, 5xx). In connected mode the tool call was NOT made - the SDK
-    fails closed unless the agent was created with fail_open=True."""
+    fails closed unless the tool may run unchecked (fail_open on the tool,
+    fail_open_tools or fail_open on the agent) - and the refusal is in the
+    local audit log as "unavailable"."""
 
 
 class ProvenzaRequestError(ProvenzaError):

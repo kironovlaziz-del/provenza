@@ -222,6 +222,40 @@ server like the first one. Only an approval signed for exactly this agent,
 chain, tool and arguments lets it through, and only once, within an hour.
 A later stop, quarantine or tripped breaker still wins.
 
+## When Provenza is unreachable
+
+By default a wrapped tool **fails closed**: if the server cannot be reached
+for its check, the tool does not run, the call raises `ProvenzaUnavailable`
+(the model is told it was refused), and the refusal is written to the
+agent's local signed audit log as `unavailable`. Nothing runs that the
+server did not see, and the gap is accounted for.
+
+Some tools are harmless enough to run anyway, a search or a read of public
+docs; others must never run unchecked, a payment or a delete. You decide per
+tool, on the agent, and every wrapper above follows it:
+
+```python
+agent = Agent("support-bot",
+              fail_open_tools=["search.*", "docs.read"],     # may run unchecked
+              fail_closed_tools=["*.delete", "payments.*"])  # never do
+```
+
+`*` matches any run of characters. A call that runs unchecked is written to
+the local audit log as `unchecked`, with a warning; it is not in the
+server's record, so the local log is where it is accounted for. The order is:
+the tool's own `fail_open=` (`@agent.tool(...)`, `agent.call(...)`) first,
+then `fail_closed_tools` refuses, then `fail_open_tools` runs, then the
+agent's `fail_open` (default `False`). Closed wins over open: a tool in both
+lists is refused. The JS SDK has the same as `failOpenTools` /
+`failClosedTools` / `failOpen`, the Go SDK as `Config.FailOpenTools` /
+`FailClosedTools` / `WithFailOpen`.
+
+This is the in-process setting. Calls sent **through** Provenza do not
+choose: the LLM, MCP and A2A gateways are the server, so while it is down
+they refuse. The egress proxy keeps working on the last signed policy for a
+signed time, then stops everything
+([PVP edge, section 6](pvp/edge.md#6-when-the-server-is-unreachable)).
+
 ## Tool names
 
 Policies, the agent's rights and the audit log see the **governed name**.

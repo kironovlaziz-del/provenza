@@ -52,8 +52,25 @@ In **connected** mode (when `PROVENZA_URL` is set):
    it that is verifiable offline.
 
 The SDK **fails closed**: if the server cannot be reached, the tool does not
-run and the SDK raises `ProvenzaUnavailable`. Pass `fail_open=True` to run
-anyway and log the call locally as unchecked.
+run, the SDK raises `ProvenzaUnavailable`, and the refusal goes into the
+local signed audit log as `unavailable`. You choose per tool which ones may
+run anyway (logged locally as `unchecked`):
+
+```python
+agent = Agent("support-bot",
+              fail_open_tools=["search.*", "docs.read"],     # harmless reads may run unchecked
+              fail_closed_tools=["*.delete", "payments.*"])  # these never do
+
+@agent.tool(name="status.page", fail_open=True)   # or decide on the tool itself
+def status_page(): ...
+
+agent.call("crm.update", args, fn, fail_open=False)   # or on one call
+```
+
+The tool's or call's own `fail_open` decides first; then a match in
+`fail_closed_tools` refuses; then a match in `fail_open_tools` runs; then
+the agent's `fail_open` (default `False`). `*` in a name matches any run of
+characters. Closed wins over open: a tool in both lists is refused.
 
 In **standalone** mode (no server), calls run and are written to a local,
 signed, hash-chained audit log. You can restrict them with
