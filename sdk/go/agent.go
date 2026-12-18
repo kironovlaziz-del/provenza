@@ -51,6 +51,12 @@ type Config struct {
 	AllowedTools    []string // standalone only
 	AuditLogPath    string
 	FailOpen        bool // run without the server's check when it is unreachable (logged locally)
+	// FailOpenTools run unchecked when the server is unreachable even if
+	// FailOpen is false; FailClosedTools never do, whatever FailOpen says.
+	// Tool names, or patterns with * for any run of characters ("search.*").
+	// A call's own WithFailOpen wins over both; closed wins over open.
+	FailOpenTools   []string
+	FailClosedTools []string
 	RecordMode      RecordMode
 	Timeout         time.Duration // per request, default 10s
 	HTTPClient      *http.Client
@@ -66,18 +72,20 @@ type Config struct {
 
 // Agent governs, records and signs an AI agent's actions.
 type Agent struct {
-	name       string
-	mode       Mode
-	identity   *Identity
-	client     *client
-	log        *AuditLog
-	failOpen   bool
-	recordMode RecordMode
-	allowed    map[string]bool
-	logger     *slog.Logger
-	queue      chan func()
-	pending    sync.WaitGroup
-	startOnce  sync.Once
+	name        string
+	mode        Mode
+	identity    *Identity
+	client      *client
+	log         *AuditLog
+	failOpen    bool
+	openTools   []string
+	closedTools []string
+	recordMode  RecordMode
+	allowed     map[string]bool
+	logger      *slog.Logger
+	queue       chan func()
+	pending     sync.WaitGroup
+	startOnce   sync.Once
 }
 
 func env(v, key string) string {
@@ -132,7 +140,16 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &Agent{name: name, mode: mode, failOpen: cfg.FailOpen, recordMode: recordMode, logger: logger}
+	openTools, err := toolPatterns(cfg.FailOpenTools, "FailOpenTools")
+	if err != nil {
+		return nil, err
+	}
+	closedTools, err := toolPatterns(cfg.FailClosedTools, "FailClosedTools")
+	if err != nil {
+		return nil, err
+	}
+	a := &Agent{name: name, mode: mode, failOpen: cfg.FailOpen, openTools: openTools, closedTools: closedTools,
+		recordMode: recordMode, logger: logger}
 	if cfg.AllowedTools != nil {
 		a.allowed = map[string]bool{}
 		for _, t := range cfg.AllowedTools {
@@ -308,6 +325,7 @@ type callOptions struct {
 	outputOf   func(any) any
 	version    string
 	digest     string
+	failOpen   *bool
 }
 
 // Option adjusts one governed call.
@@ -322,6 +340,70 @@ func WithOutput(f func(any) any) Option { return func(o *callOptions) { o.output
 // WithToolVersion reports the tool's version and manifest digest (Tool Registry pins).
 func WithToolVersion(version, digest string) Option {
 	return func(o *callOptions) { o.version, o.digest = version, digest }
+}
+
+// WithFailOpen sets what this call does when the server is unreachable:
+// true runs it unchecked (logged locally), false refuses it - whatever the
+// agent's FailOpen, FailOpenTools and FailClosedTools say.
+func WithFailOpen(open bool) Option { return func(o *callOptions) { o.failOpen = &open } }
+
+// ToolPattern reports whether a tool name matches a pattern: exact, or with *
+// standing for any run of characters ("search.*", "*.read"). The same in the
+// Python and JS SDKs.
+func ToolPattern(pattern, name string) bool {
+	parts := strings.Split(pattern, "*")
+	if len(parts) == 1 {
+		return pattern == name
+	}
+	first, last := parts[0], parts[len(parts)-1]
+	if !strings.HasPrefix(name, first) || !strings.HasSuffix(name, last) {
+		return false
+	}
+	pos, end := len(first), len(name)-len(last)
+	if pos > end {
+		return false
+	}
+	for _, part := range parts[1 : len(parts)-1] {
+		i := strings.Index(name[pos:end], part)
+		if i < 0 {
+			return false
+		}
+		pos += i + len(part)
+	}
+	return true
+}
+
+func toolPatterns(list []string, what string) ([]string, error) {
+	for _, p := range list {
+		if p == "" {
+			return nil, &ConfigError{what + ": every entry must be a non-empty tool name or pattern"}
+		}
+	}
+	return append([]string(nil), list...), nil
+}
+
+// RunsUnchecked reports whether a tool runs without its check when the
+// server can't be reached (no WithFailOpen on the call): FailClosedTools
+// first (a match always refuses), then FailOpenTools, then FailOpen.
+func (a *Agent) RunsUnchecked(tool string) bool {
+	for _, p := range a.closedTools {
+		if ToolPattern(p, tool) {
+			return false
+		}
+	}
+	for _, p := range a.openTools {
+		if ToolPattern(p, tool) {
+			return true
+		}
+	}
+	return a.failOpen
+}
+
+func (a *Agent) runsUnchecked(tool string, o callOptions) bool {
+	if o.failOpen != nil {
+		return *o.failOpen
+	}
+	return a.RunsUnchecked(tool)
 }
 
 func options(opts []Option) callOptions {
@@ -668,9 +750,15 @@ func Call[T any](ctx context.Context, a *Agent, tool string, args any, fn func(c
 	chk, err := a.check(ctx, tool, input, o)
 	if err != nil {
 		var unavailable *UnavailableError
-		if errors.As(err, &unavailable) && a.failOpen {
-			a.logger.Warn("provenza: server unreachable, running unchecked (FailOpen)", "tool", tool)
-			return runLocal(ctx, a, tool, o.actionType, input, fn, out, "unchecked")
+		if errors.As(err, &unavailable) {
+			if a.runsUnchecked(tool, o) {
+				a.logger.Warn("provenza: server unreachable, running unchecked (FailOpen)", "tool", tool)
+				return runLocal(ctx, a, tool, o.actionType, input, fn, out, "unchecked")
+			}
+			// fail closed: fn did not run; the refusal is in the local, signed log
+			if lerr := a.unavailable(tool, o.actionType, input, err); lerr != nil {
+				a.logger.Warn("provenza: could not write the refusal to the local audit log", "tool", tool, "error", lerr)
+			}
 		}
 		return zero, err
 	}
@@ -717,6 +805,22 @@ func (a *Agent) local(tool, actionType string, input, output any, d time.Duratio
 	}
 	return a.log.Append(map[string]any{"status": status, "tool": tool, "action_type": actionType,
 		"input_sha256": in, "output_sha256": o, "duration_ms": d.Milliseconds(), "reason": reason})
+}
+
+// unavailable writes a fail-closed refusal to the local audit log: the call
+// did not run, so there is no output - only its arguments' hash and why.
+func (a *Agent) unavailable(tool, actionType string, input any, cause error) error {
+	in, err := ContentHash(input)
+	if err != nil {
+		return err
+	}
+	msg := []rune(cause.Error())
+	if len(msg) > 200 {
+		msg = msg[:200]
+	}
+	_, err = a.log.Append(map[string]any{"status": "unavailable", "tool": tool, "action_type": actionType,
+		"input_sha256": in, "reason": "UnavailableError: " + string(msg)})
+	return err
 }
 
 func (a *Agent) recordAfter(ctx context.Context, chk *Check, output any, d time.Duration) {

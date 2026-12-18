@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- What happens when the server is unreachable is chosen per tool:
+  `Config.FailOpenTools` and `Config.FailClosedTools` (names, or `*`
+  patterns such as `search.*`), and `WithFailOpen(bool)` on a call. A call's
+  own setting decides first, then `FailClosedTools`, then `FailOpenTools`,
+  then `Config.FailOpen`; closed wins over open. `Agent.RunsUnchecked(tool)`
+  and `ToolPattern(pattern, name)` are exported.
+- A call refused because the server was unreachable (fail closed) is written
+  to the local signed audit log as `unavailable` (the hash of its arguments
+  and why; no output, it did not run).
+
 ## v0.3.0 (2026-12-13)
 
 - `Delegate`: a delegation that starts a chain is then bound to it - the

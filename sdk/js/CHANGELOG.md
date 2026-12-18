@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- What happens when the server is unreachable is chosen per tool:
+  `failOpenTools` and `failClosedTools` on the agent (names, or `*`
+  patterns such as `search.*`), and `failOpen` on a tool (`agent.tool({ name,
+  failOpen })`) or a call (`call(..., { failOpen })`). The tool's own setting
+  decides first, then `failClosedTools`, then `failOpenTools`, then the
+  agent's `failOpen`; closed wins over open. `agent.runsUnchecked(spec)` and
+  `toolPattern(pattern, name)` are exported.
+- A call refused because the server was unreachable (fail closed) is written
+  to the local signed audit log as `unavailable` (the hash of its arguments
+  and why; no output, it did not run).
+
 ## 0.4.0 (2026-12-13)
 
 - `delegate()`: a delegation that starts a chain is then bound to it - the agent

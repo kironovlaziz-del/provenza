@@ -19,7 +19,11 @@ Every call of a tool becomes a PVP action (docs/pvp/spec.md):
               result is recorded, signed with the agent's key under the
               single-use check_id. Denied and pending calls raise and are
               recorded too. The server unreachable: the call does NOT run
-              (fail-closed) unless fail_open=True.
+              (fail-closed, written to the local audit log as
+              "unavailable") unless the tool may run unchecked - fail_open
+              on the tool or the call, fail_closed_tools / fail_open_tools
+              on the agent (* in a name matches anything), then the
+              agent's fail_open; closed wins over open.
   standalone  no server: the call runs (within allowed_tools if given) and
               is written to the local signed audit log.
 
@@ -71,6 +75,26 @@ class ToolSpec:
     action_type: str = "tool_call"
     version: Optional[str] = None
     digest: Optional[str] = None
+    # when the server is unreachable: True runs the tool unchecked, False
+    # refuses it, None leaves it to the agent (fail_open, fail_*_tools)
+    fail_open: Optional[bool] = None
+
+
+def tool_pattern(pattern: str, name: str) -> bool:
+    """A tool name pattern: exact, or with * standing for any run of
+    characters ("search.*", "*.read"). The same in the JS and Go SDKs."""
+    parts = pattern.split("*")
+    if len(parts) == 1:
+        return pattern == name
+    if not name.startswith(parts[0]) or not name.endswith(parts[-1]):
+        return False
+    pos, end = len(parts[0]), len(name) - len(parts[-1])
+    for part in parts[1:-1]:
+        i = name.find(part, pos, end)
+        if i < 0:
+            return False
+        pos = i + len(part)
+    return pos <= end
 
 
 @dataclass(frozen=True)
@@ -114,6 +138,17 @@ class Check:
         if self.request is not None:
             headers[egress_proxy.REQUEST_HEADER] = egress_proxy.request_header(self.request)
         return headers
+
+
+def _patterns(value: Iterable[str], what: str) -> List[str]:
+    if isinstance(value, str):
+        raise ProvenzaConfigError(f"{what} must be a list of tool names, not one string")
+    out = []
+    for p in value:
+        if not isinstance(p, str) or not p:
+            raise ProvenzaConfigError(f"{what}: every entry must be a non-empty tool name or pattern")
+        out.append(p)
+    return out
 
 
 def _json_value(value: Any, what: str) -> Any:
@@ -185,7 +220,8 @@ class Agent:
                  enrollment_token: Optional[str] = None, identity_path: Optional[str] = None,
                  key_store: str = "file", mode: Optional[str] = None, hybrid: bool = False,
                  allowed_tools: Optional[Iterable[str]] = None, audit_log: Optional[str] = None,
-                 fail_open: bool = False, record_mode: str = "sync", timeout: float = 10.0, transport=None,
+                 fail_open: bool = False, fail_open_tools: Iterable[str] = (), fail_closed_tools: Iterable[str] = (),
+                 record_mode: str = "sync", timeout: float = 10.0, transport=None,
                  async_transport=None, egress_proxy: Optional[str] = None):
         self.name = name or os.environ.get("PROVENZA_AGENT_NAME") or "agent"
         server_url = server_url or os.environ.get("PROVENZA_URL")
@@ -195,6 +231,8 @@ class Agent:
             raise ProvenzaConfigError("mode must be 'connected' or 'standalone'")
         self.identity_path = Path(identity_path or os.environ.get("PROVENZA_IDENTITY") or ids.default_path(self.name))
         self.fail_open = fail_open
+        self.fail_open_tools = tuple(_patterns(fail_open_tools, "fail_open_tools"))
+        self.fail_closed_tools = tuple(_patterns(fail_closed_tools, "fail_closed_tools"))
         if record_mode not in ("sync", "background"):
             raise ProvenzaConfigError("record_mode must be 'sync' or 'background'")
         self.record_mode = record_mode
@@ -649,10 +687,12 @@ class Agent:
     # ------------------------------------------------------------------ tools
 
     def tool(self, fn: Optional[F] = None, *, name: Optional[str] = None, action_type: str = "tool_call",
-             version: Optional[str] = None, digest: Optional[str] = None):
-        """Decorate a function (sync or async) so every call is governed."""
+             version: Optional[str] = None, digest: Optional[str] = None, fail_open: Optional[bool] = None):
+        """Decorate a function (sync or async) so every call is governed.
+        fail_open=True/False sets what this tool does when the server is
+        unreachable, whatever the agent's own setting."""
         def decorate(f: F) -> F:
-            spec = ToolSpec(name or f.__name__, action_type, version, digest)
+            spec = ToolSpec(name or f.__name__, action_type, version, digest, fail_open)
             if inspect.iscoroutinefunction(f):
                 @functools.wraps(f)
                 async def async_wrapper(*args, **kwargs):
@@ -667,6 +707,25 @@ class Agent:
             return wrapper  # type: ignore[return-value]
 
         return decorate(fn) if fn is not None else decorate
+
+    def runs_unchecked(self, spec: ToolSpec) -> bool:
+        """When the server can't be reached, does this tool run without its
+        check? The tool's own fail_open first, then fail_closed_tools (a
+        match always refuses), then fail_open_tools, then the agent's fail_open."""
+        if spec.fail_open is not None:
+            return spec.fail_open
+        if any(tool_pattern(p, spec.name) for p in self.fail_closed_tools):
+            return False
+        if any(tool_pattern(p, spec.name) for p in self.fail_open_tools):
+            return True
+        return self.fail_open
+
+    def _unavailable(self, spec: ToolSpec, inp: Dict[str, Any], exc: ProvenzaUnavailable) -> ProvenzaUnavailable:
+        """Fail closed: the tool did not run. The refusal goes into the local,
+        signed audit log, so the gap in the server's record is accounted for."""
+        self.audit_log.append(status="unavailable", tool=spec.name, action_type=spec.action_type,
+                              input_sha256=content_hash(inp), reason=f"{type(exc).__name__}: {str(exc)[:200]}")
+        return exc
 
     def _local_refusal(self, spec: ToolSpec, inp: Dict[str, Any]) -> None:
         if self.allowed_tools is not None and spec.name not in self.allowed_tools:
@@ -696,17 +755,21 @@ class Agent:
     # the one governed path: everything above and every integration ends here
 
     def call(self, tool: str, arguments: Dict[str, Any], fn: Callable[[], Any], *,
-             action_type: str = "tool_call", output_of: Optional[Callable[[Any], Any]] = None) -> Any:
+             action_type: str = "tool_call", output_of: Optional[Callable[[Any], Any]] = None,
+             fail_open: Optional[bool] = None) -> Any:
         """Govern one call whose arguments you already have as a dict -
         check, run fn() only if allowed, record. What the integrations use.
-        output_of(result) chooses what is recorded (default: the result)."""
-        return self._govern(ToolSpec(tool, action_type), _json_value(arguments, "tool arguments"), fn, output_of)
+        output_of(result) chooses what is recorded (default: the result);
+        fail_open, as on tool(), overrides the agent for this call."""
+        return self._govern(ToolSpec(tool, action_type, fail_open=fail_open),
+                            _json_value(arguments, "tool arguments"), fn, output_of)
 
     async def acall(self, tool: str, arguments: Dict[str, Any], fn: Callable[[], Any], *,
-                    action_type: str = "tool_call", output_of: Optional[Callable[[Any], Any]] = None) -> Any:
+                    action_type: str = "tool_call", output_of: Optional[Callable[[Any], Any]] = None,
+                    fail_open: Optional[bool] = None) -> Any:
         """call() for a coroutine: fn() returns an awaitable."""
-        return await self._agovern(ToolSpec(tool, action_type), _json_value(arguments, "tool arguments"), fn,
-                                   output_of)
+        return await self._agovern(ToolSpec(tool, action_type, fail_open=fail_open),
+                                   _json_value(arguments, "tool arguments"), fn, output_of)
 
     def _run(self, spec: ToolSpec, f: Callable, args: tuple, kwargs: dict) -> Any:
         return self._govern(spec, _arguments(f, args, kwargs), lambda: f(*args, **kwargs))
@@ -721,9 +784,9 @@ class Agent:
             return self._timed_local(spec, fn, inp, "recorded", out)
         try:
             res = self._connected().post("/agents/actions/check", self._check_body(spec, inp, _chain.get()))
-        except ProvenzaUnavailable:
-            if not self.fail_open:
-                raise
+        except ProvenzaUnavailable as exc:
+            if not self.runs_unchecked(spec):
+                raise self._unavailable(spec, inp, exc)
             warnings.warn(f"{spec.name}: Provenza unreachable, running unchecked (fail_open)", ProvenzaWarning,
                           stacklevel=4)
             return self._timed_local(spec, fn, inp, "unchecked", out)
@@ -757,9 +820,9 @@ class Agent:
             return result
         try:
             res = await self._connected().apost("/agents/actions/check", self._check_body(spec, inp, _chain.get()))
-        except ProvenzaUnavailable:
-            if not self.fail_open:
-                raise
+        except ProvenzaUnavailable as exc:
+            if not self.runs_unchecked(spec):
+                raise self._unavailable(spec, inp, exc)
             warnings.warn(f"{spec.name}: Provenza unreachable, running unchecked (fail_open)", ProvenzaWarning,
                           stacklevel=4)
             started = time.monotonic()

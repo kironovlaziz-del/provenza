@@ -11,6 +11,7 @@ actual server.
 import json
 import os
 import stat
+import warnings
 
 import httpx
 import pytest
@@ -122,6 +123,59 @@ class TestTools:
         with pytest.raises(ProvenzaUnavailable):
             read()
         assert ran == []
+        last = list(agent.audit_log.entries())[-1]
+        assert last["status"] == "unavailable" and last["tool"] == "db.read" and "output_sha256" not in last
+        assert verify(agent.audit_log.path, agent.identity.keys.public_key) == []
+
+    def test_fail_mode_per_tool(self, agent, server):
+        """The tool's own setting first, then fail_closed_tools, then
+        fail_open_tools, then the agent's; closed wins over open."""
+        server.down.add("/agents/actions/check")
+        agent.fail_open_tools = ("search.*", "docs.read")
+        agent.fail_closed_tools = ("*.delete", "search.admin")
+
+        def outcome(name, **kw):
+            @agent.tool(name=name, **kw)
+            def t():
+                return "ran"
+            with warnings.catch_warnings(record=True) as seen:
+                warnings.simplefilter("always")
+                try:
+                    out = t()
+                except ProvenzaUnavailable:
+                    return "refused"
+            assert any(issubclass(w.category, ProvenzaWarning) for w in seen)   # running unchecked is said aloud
+            return out
+
+        assert outcome("search.web") == "ran"
+        assert outcome("docs.read") == "ran"
+        assert outcome("docs.write") == "refused"               # the agent: fail closed
+        assert outcome("search.admin") == "refused"             # closed wins over open
+        assert outcome("files.delete") == "refused"
+        assert outcome("files.delete", fail_open=True) == "ran"  # the tool's own setting wins
+        agent.fail_open = True
+        assert outcome("db.read") == "ran"
+        assert outcome("search.admin") == "refused"
+        assert outcome("db.read", fail_open=False) == "refused"
+        with pytest.raises(ProvenzaUnavailable):
+            agent.call("db.read", {}, lambda: "ran", fail_open=False)
+        statuses = [e["status"] for e in agent.audit_log.entries()]
+        assert statuses.count("unchecked") == 4 and statuses.count("unavailable") == 6
+        assert verify(agent.audit_log.path, agent.identity.keys.public_key) == []
+
+    def test_tool_patterns(self):
+        from provenza.agent import tool_pattern
+        for pattern, name, want in [("db.read", "db.read", True), ("db.read", "db.reads", False),
+                                    ("db.*", "db.read", True), ("db.*", "db.", True), ("db.*", "dbx.read", False),
+                                    ("*.delete", "files.delete", True), ("*.delete", "delete", False),
+                                    ("*", "anything", True), ("a*b*c", "abc", True), ("a*b*c", "axbyc", True),
+                                    ("a*b*c", "acb", False), ("a*a", "a", False), ("a*a", "aa", True)]:
+            assert tool_pattern(pattern, name) is want, (pattern, name)
+
+    def test_fail_mode_settings_are_checked(self, tmp_path):
+        for bad in ("db.*", ["db.*", ""], [None]):
+            with pytest.raises(ProvenzaConfigError):
+                Agent("a", mode="standalone", identity_path=str(tmp_path / "a.json"), fail_open_tools=bad)
 
     def test_fail_open_runs_and_logs_locally(self, agent, server):
         agent.fail_open = True

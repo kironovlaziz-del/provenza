@@ -70,12 +70,14 @@ one's `hash`, and the first one points at 64 zeros.
 |---|---|---|
 | `recorded` | standalone | The call ran and was written here; no policy was checked. |
 | `denied` | standalone | Refused: the tool is not in `allowed_tools` (step 5). It did not run. |
-| `unchecked` | connected, `fail_open=True` | The server was unreachable, so the call ran without a check. |
+| `unchecked` | connected, the tool may fail open | The server was unreachable, so the call ran without a check. |
+| `unavailable` | connected, the tool fails closed (the default) | The server was unreachable, so the call was refused. It did not run. |
 | `unrecorded` | connected | The server checked and allowed the call (`check_id`) and it ran, but recording it on the server failed. |
 
-In standalone mode you will only see `recorded` and `denied`. The other two
-are written once the agent is connected, for calls the server's own record
-does not cover.
+In standalone mode you will only see `recorded` and `denied`. The other
+three are written once the agent is connected, for calls the server's own
+record does not cover. Which tools may fail open is set per tool
+([Agent frameworks](integrations.md#when-provenza-is-unreachable)).
 
 ## 4. Verify it
 

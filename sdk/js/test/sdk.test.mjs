@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterEach, test, describe } from "node:test";
 
 import { Agent, canonical, contentHash, ProvenzaApprovalRequired, ProvenzaConfigError, ProvenzaDenied,
-         ProvenzaUnavailable, proxyDescriptor, proxyHeaders, verifyAuditLog } from "../dist/index.js";
+         ProvenzaUnavailable, proxyDescriptor, proxyHeaders, toolPattern, verifyAuditLog } from "../dist/index.js";
 import { RECORD_RETRIES_MS } from "../dist/agent.js";
 import { connection } from "../dist/integrations/mcp.js";
 import { gatewayOptions } from "../dist/integrations/openai.js";
@@ -125,6 +125,57 @@ describe("governed tools", () => {
     const open = await Agent.create({ serverUrl: SERVER, identityPath: agent.identityPath, fetch: server.fetch, failOpen: true });
     assert.equal(await open.tool("db.read", () => 7)({}), 7);
     assert.equal(open.auditLog.entries().at(-1).status, "unchecked");
+  });
+
+  test("fail mode per tool: its own setting, then failClosedTools, then failOpenTools, then the agent", async () => {
+    const server = new FakeProvenza();
+    server.down.add("/agents/actions/check");
+    const { agent: first } = await connected(server);
+    const logPath = first.auditLog.path;
+    assert.equal(first.auditLog.entries().length, 0);
+    await assert.rejects(first.tool("db.read", () => 1)({}), ProvenzaUnavailable);
+    const unavailable = first.auditLog.entries().at(-1);
+    assert.equal(unavailable.status, "unavailable");
+    assert.equal(unavailable.output_sha256, undefined);
+    const agent = await Agent.create({ serverUrl: SERVER, identityPath: first.identityPath, fetch: server.fetch,
+                                       failOpenTools: ["search.*", "docs.read"], failClosedTools: ["*.delete", "search.admin"] });
+    const outcome = async (spec) => {
+      try { return await agent.tool(spec, () => "ran")({}); } catch (e) {
+        if (e instanceof ProvenzaUnavailable) return "refused";
+        throw e;
+      }
+    };
+    assert.equal(await outcome("search.web"), "ran");
+    assert.equal(await outcome("docs.read"), "ran");
+    assert.equal(await outcome("docs.write"), "refused");
+    assert.equal(await outcome("search.admin"), "refused");
+    assert.equal(await outcome("files.delete"), "refused");
+    assert.equal(await outcome({ name: "files.delete", failOpen: true }), "ran");
+    await assert.rejects(agent.call("search.web", {}, () => "ran", { failOpen: false }), ProvenzaUnavailable);
+    const open = await Agent.create({ serverUrl: SERVER, identityPath: first.identityPath, fetch: server.fetch,
+                                      failOpen: true, failClosedTools: ["search.admin"] });
+    assert.equal(await open.tool("db.read", () => "ran")({}), "ran");
+    await assert.rejects(open.tool("search.admin", () => "ran")({}), ProvenzaUnavailable);
+    const statuses = open.auditLog.entries().map((e) => e.status);
+    assert.equal(statuses.filter((x) => x === "unchecked").length, 4);
+    assert.equal(statuses.filter((x) => x === "unavailable").length, 6);
+    assert.deepEqual(verifyAuditLog(logPath, open.identity.keys.publicKey), []);
+  });
+
+  test("tool name patterns are the same as in the other SDKs", () => {
+    for (const [pattern, name, want] of [["db.read", "db.read", true], ["db.read", "db.reads", false],
+      ["db.*", "db.read", true], ["db.*", "db.", true], ["db.*", "dbx.read", false], ["*.delete", "files.delete", true],
+      ["*.delete", "delete", false], ["*", "anything", true], ["a*b*c", "abc", true], ["a*b*c", "axbyc", true],
+      ["a*b*c", "acb", false], ["a*a", "a", false], ["a*a", "aa", true]]) {
+      assert.equal(toolPattern(pattern, name), want, `${pattern} ${name}`);
+    }
+  });
+
+  test("fail mode settings are checked", async () => {
+    for (const bad of ["db.*", ["db.*", ""], [null]]) {
+      await assert.rejects(Agent.create({ mode: "standalone", identityPath: join(tmp(), "a.json"), failOpenTools: bad }),
+                           ProvenzaConfigError);
+    }
   });
 
   test("record retries; a lasting failure is a signed gap and the result stands", async () => {

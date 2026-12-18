@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- What happens when the server is unreachable is chosen per tool:
+  `fail_open_tools=[...]` and `fail_closed_tools=[...]` on the agent (names,
+  or `*` patterns such as `search.*`), and `fail_open=True/False` on
+  `@agent.tool(...)` or `call()` / `acall()`. The tool's own setting decides
+  first, then `fail_closed_tools`, then `fail_open_tools`, then the agent's
+  `fail_open`; closed wins over open. `agent.runs_unchecked(spec)` tells
+  which way a tool goes.
+- A call refused because the server was unreachable (fail closed) is written
+  to the local signed audit log as `unavailable` (the hash of its arguments
+  and why; no output, it did not run).
 - `python -m provenza.audit_log` reports an intact log with its number of
   entries (`intact (3 entries)`), so an empty log does not pass for a full
   check. The command itself came in 0.6.0 (`PATH --agent NAME` or

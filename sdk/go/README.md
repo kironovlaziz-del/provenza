@@ -37,8 +37,21 @@ In **connected** mode (when `PROVENZA_URL` is set):
 3. The result is recorded and signed with the agent's key.
 
 The SDK **fails closed**: if the server cannot be reached, `Call` returns
-an `*UnavailableError` and the function does not run. Set
-`Config.FailOpen` to run it anyway and log it locally.
+an `*UnavailableError`, the function does not run, and the refusal goes
+into the local signed audit log as `unavailable`. You choose per tool which
+ones may run anyway (logged locally as `unchecked`):
+
+```go
+agent, err := provenza.New(ctx, provenza.Config{Name: "support-bot",
+	FailOpenTools:   []string{"search.*", "docs.read"},     // harmless reads may run unchecked
+	FailClosedTools: []string{"*.delete", "payments.*"}})  // these never do
+v, err := provenza.Call(ctx, agent, "status.page", nil, fn, provenza.WithFailOpen(true)) // or on one call
+```
+
+A call's own `WithFailOpen` decides first; then a match in
+`FailClosedTools` refuses; then a match in `FailOpenTools` runs; then
+`Config.FailOpen` (default `false`). `*` in a name matches any run of
+characters. Closed wins over open: a tool in both lists is refused.
 
 ```go
 var denied *provenza.DeniedError
