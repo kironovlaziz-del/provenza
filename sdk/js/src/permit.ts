@@ -57,6 +57,8 @@ export interface Permit {
   expiresAt: number;
   issuer: string;
   redeemed: boolean;
+  /** The state the call was checked (and approved) in, when it came with one. */
+  stateSha256?: string | null;
 }
 
 export interface PermitVerifierOptions {
@@ -147,9 +149,12 @@ export class PermitVerifier {
   }
 
   /** The permit, if it allows exactly this call; else PermitError. Give the
-   *  input as received (its canonical hash is compared) or its hash. */
+   *  input as received (its canonical hash is compared) or its hash - and, for
+   *  a tool that reads the state the call depends on itself, that state (or
+   *  its hash): the permit must be for the call in exactly it. */
   async verify(token: string | null | undefined,
-               opts: { tool: string; input?: unknown; inputSha256?: string }): Promise<Permit> {
+               opts: { tool: string; input?: unknown; inputSha256?: string; state?: unknown;
+                       stateSha256?: string }): Promise<Permit> {
     const { header, claims, signature, signingInput } = split(token);
     if (!this.keys.has(header.kid) || Date.now() - this.fetchedAt > this.ttl) await this.loadKeys();
     const key = this.keys.get(header.kid);
@@ -164,11 +169,19 @@ export class PermitVerifier {
     if (claims.aud !== opts.tool) throw new PermitError("permit.mismatch", `issued for ${claims.aud}, not ${opts.tool}`);
     const inputSha256 = opts.inputSha256 ?? contentHash(opts.input ?? {});
     if (claims.ish !== inputSha256) throw new PermitError("permit.mismatch", "issued for another input");
+    // approval vs state: the tool read the state itself - the call runs only in
+    // the state it was checked (and approved) in
+    const stateSha256 = opts.stateSha256 ?? (opts.state === undefined || opts.state === null ? null : contentHash(opts.state));
+    if (stateSha256 !== null && claims.sth !== stateSha256) {
+      throw new PermitError("permit.state_changed", claims.sth ? "issued for the call in another state"
+        : "issued for a call that came without its state");
+    }
     const sub = String(claims.sub ?? "");
     if (!/^agent:\d+$/.test(sub) || typeof claims.jti !== "string") throw new PermitError("permit.invalid", "bad subject");
     const permit: Permit = {
       permitId: claims.jti, agentId: Number(sub.slice(6)), tool: opts.tool, actionType: claims.act ?? null,
       chainId: claims.chain ?? null, inputSha256, expiresAt: claims.exp, issuer: this.issuer, redeemed: false,
+      stateSha256: typeof claims.sth === "string" ? claims.sth : null,
     };
     if (!this.redeem) {
       this.once(permit);

@@ -6251,6 +6251,16 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
   var APPROVAL_TYPE = "provenza.approval";
   var CERTIFICATE_TYPE = "provenza.session.certificate";
   var APPROVAL_FIELDS = ["agent_id", "chain_id", "action_type", "tool_name", "input_sha256"];
+  var STATE_SOURCES = ["agent", "http_gateway", "mcp_gateway", "egress_proxy"];
+  function stateOf(action) {
+    const st = get(action, "state");
+    if (st === null) return null;
+    const keys = st !== null && typeof st === "object" && !Array.isArray(st) && !(st instanceof PyNum) ? Object.keys(st) : null;
+    if (keys === null || keys.length !== 2 || !keys.includes("sha256") || !keys.includes("by") || !STATE_SOURCES.includes(get(st, "by")) || typeof get(st, "sha256") !== "string" || !/^[0-9a-f]{64}$/.test(st.sha256)) {
+      throw new Fail("the action's state is not a state reference");
+    }
+    return st.sha256;
+  }
   function passkeyFingerprint(spkiB64) {
     return "SHA256:" + b64encode(sha2562(b64(spkiB64))).replace(/=+$/, "");
   }
@@ -6299,6 +6309,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     if (get(st, "type") !== APPROVAL_TYPE || get(st, "decision") !== "approved") throw new Fail("approval: not a signed approval");
     for (const k of APPROVAL_FIELDS) {
       if (!eq(get(st, k), get(action, k))) throw new Fail(`approval: it approves another call (${k})`);
+    }
+    if (!eq(get(st, "state_sha256"), stateOf(action))) {
+      throw new Fail("approval: it approves the call in another state than it ran in");
     }
     if (check2 === null || check2 === void 0 || get(check2, "decision") !== "allowed") {
       throw new Fail("approval: no allowed check to go with it");
@@ -6485,9 +6498,10 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     "nonce",
     "issued_at"
   ];
+  var REQUEST_OPTIONAL = ["mandate_id", "state_sha256"];
   function checkRequested(req, action) {
     const p = get(req, "payload") || {}, sig = get(req, "signed_by") || {};
-    const keys = Object.keys(p).filter((k) => k !== "mandate_id");
+    const keys = Object.keys(p).filter((k) => !REQUEST_OPTIONAL.includes(k));
     if (!(keys.length === REQUEST_FIELDS.length && REQUEST_FIELDS.every((k) => keys.includes(k))) || p.type !== "action.request") {
       throw new Fail("the agent's request: not a signed action.request");
     }
@@ -6497,6 +6511,10 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     const named = get(get(action, "mandate") || {}, "id");
     if ((named !== null || get(action, "decision") === "allowed") && !eq(get(p, "mandate_id"), named)) {
       throw new Fail("the agent's request names another task than the action's evidence");
+    }
+    const state = stateOf(action);
+    if ((state === null || action.state.by === "agent") && !eq(get(p, "state_sha256"), state)) {
+      throw new Fail("the agent's request names another state than the action's evidence");
     }
     verifyPair(
       "the agent's request",
@@ -6581,6 +6599,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       for (const k of ["check_id", "agent_id", "chain_id", "action_type", "tool_name", "input_sha256"]) {
         if (!eq(get(check2, k), get(action, k))) throw new Fail(`the action differs from its check (${k})`);
       }
+      if (!eq(get(check2, "state_sha256"), stateOf(action))) throw new Fail("the action differs from its check (state_sha256)");
       if (get(check2, "decision") !== "allowed" && get(action, "decision") === "allowed") {
         throw new Fail("the check refused the action, yet it is recorded as allowed");
       }
@@ -7450,6 +7469,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       const text = `check #${show(c.check_id)} ${show(get(c, "tool_name"))} ${show(get(c, "decision"))}${flag}: ${show(get(c, "reason"))}`;
       if (truthy(get(c, "requested"))) {
         const action = Object.assign(/* @__PURE__ */ Object.create(null), c, { agent_id: aid, mandate: { id: get(c, "mandate_id") } });
+        action.state = truthy(get(c, "state_sha256")) ? { sha256: c.state_sha256, by: truthy(get(c, "state_by")) ? c.state_by : "agent" } : null;
         const fp = checkRequested(c.requested, action);
         if (agentFp && fp !== agentFp) throw new Fail(`check #${show(c.check_id)}: the request is signed by ${fp}, not the agent key you gave`);
         keys.add(fp);
@@ -7492,7 +7512,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       }
       const st = truthy(pget(a.signed, "statement")) ? a.signed.statement : {};
       const action = at(a, "action");
-      if (pget(st, "type") !== APPROVAL_TYPE || !eq(get(st, "action_id"), at(a, "action_id")) || !eq(get(st, "decision"), at(a, "decision")) || APPROVAL_FIELDS.some((k) => !eq(get(st, k), pget(action, k))) || !eq(get(st, "agent_id"), aid)) {
+      if (pget(st, "type") !== APPROVAL_TYPE || !eq(get(st, "action_id"), at(a, "action_id")) || !eq(get(st, "decision"), at(a, "decision")) || APPROVAL_FIELDS.some((k) => !eq(get(st, k), pget(action, k))) || !eq(get(st, "agent_id"), aid) || !eq(get(st, "state_sha256"), pget(action, "state_sha256"))) {
         throw new Fail(`approval ${show(at(a, "approval_id"))}: the signed decision is about another call`);
       }
       signedByPerson(a.signed, "approval", passkeyFps);

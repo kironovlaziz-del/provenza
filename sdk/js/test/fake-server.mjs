@@ -60,6 +60,7 @@ export class FakeProvenza {
         tool_name: body.tool_name, input_sha256: contentHash(body.input), tool_version: body.tool_version ?? null,
         tool_digest: body.tool_digest ?? null, nonce: body.nonce, issued_at: body.issued_at,
         ...(body.mandate_id != null ? { mandate_id: body.mandate_id } : {}),   // signed only when named
+        ...(body.state != null ? { state_sha256: contentHash(body.state) } : {}),   // ... and the state only when sent
       });
       if (this.nonces.has(body.nonce)) throw new Error("nonce reused");
       this.nonces.add(body.nonce);
@@ -70,7 +71,7 @@ export class FakeProvenza {
       const checked = decision === "denied" ? [{ policy: "limits", tool: "*", arg: "amount", op: "max", limit: 10,
                                                 effect: "deny", outcome: "violated", value: 100 }] : null;
       return ok(200, { decision, reason: `policy says ${decision}`, check_id: token, incident_type: null, policy_id: null,
-                       reason_code, checked });
+                       reason_code, checked, state_sha256: body.state != null ? contentHash(body.state) : null });
     }
     if (path === "/agents/42/mandates/current") {
       return ok(200, { mandate: { id: 3, task: "Reconcile the October invoices", tools: null } });

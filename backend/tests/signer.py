@@ -76,13 +76,15 @@ async def signed_statement(client, token: str, action_id: int, decision: str):
     return st, s.sign(st)
 
 
-async def approve(client, token: str, action_id: int, input_sha256: str, confirmation=None):
+async def approve(client, token: str, action_id: int, input_sha256: str, confirmation=None, state_sha256=None):
     """Approve as the web interface does: the statement, signed with the
-    session key, sent with the reviewed input hash."""
+    session key, sent with the reviewed input hash (and the reviewed state's)."""
     got = await signed_statement(client, token, action_id, "approved")
     if not isinstance(got, tuple):
         return got
     body = {"input_sha256": input_sha256, "statement": got[0], "signature": got[1]}
+    if state_sha256 is not None:
+        body["state_sha256"] = state_sha256
     if confirmation is not None:
         body["confirmation"] = confirmation
     return await client.post(f"{A}/actions/{action_id}/approve", json=body, headers=auth(token))

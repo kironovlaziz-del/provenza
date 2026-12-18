@@ -22,6 +22,9 @@ type Call struct {
 	ActionType  string
 	ToolName    string
 	InputSHA256 string
+	// StateSHA256: the state the call was checked in ("" - it came without
+	// one); an approval names the state it was given in, or none
+	StateSHA256 string
 }
 
 // VerifyApproval checks an approval proof (approvals.proof_for_check on the
@@ -40,6 +43,11 @@ func VerifyApproval(proof map[string]any, manifest map[string]any, call Call) (s
 		str(st["action_type"]) != call.ActionType || str(st["tool_name"]) != call.ToolName ||
 		str(st["input_sha256"]) != call.InputSHA256 {
 		return "", errors.New("approval: it approves another call")
+	}
+	// approval vs state: given in exactly the state the call comes in
+	if stated, named := st["state_sha256"]; (named && (str(stated) == "" || str(stated) != call.StateSHA256)) ||
+		(!named && call.StateSHA256 != "") {
+		return "", errors.New("approval: it approves the call in another state")
 	}
 	sessionKey := str(proof["session_public_key"])
 	if str(cert["type"]) != "provenza.session.certificate" || str(cert["public_key"]) != sessionKey {

@@ -178,6 +178,19 @@
       "title": "Required Capabilities",
       "type": "array"
     },
+    "state_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "State Sha256"
+    },
     "tool_name": {
       "maxLength": 100,
       "minLength": 1,

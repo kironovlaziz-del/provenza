@@ -203,6 +203,17 @@ of the request's chain), a tool the task does not include, a task that
 expired or was ended - and, with the organization's `require_task_mandate`
 on, a call that names no task.
 
+A request can also carry the **state the call depends on**, as the agent
+read it right before asking: `state`, a JSON object of at most 4096 bytes in
+canonical form (a balance, a record's version, an invoice's status). Its
+SHA-256 (`content_hash`, §2) is then a member of the signed payload,
+`state_sha256`; a request without a state is signed without it. The check
+keeps the state and its hash; `action.check` answers `state_sha256`. A
+person approves a held call in exactly that state, and the repeat runs only
+in the same state (approval vs state, below). The values are content: they
+are erased with the action's content by retention, while the hash stays in
+the evidence.
+
 The freshness and replay rules are those of a delegation (§3.3): 300 s old
 at most, 30 s in the future, `nonce` single-use per agent. A missing
 signature is `action.signature_required`, a wrong one
@@ -266,8 +277,22 @@ connection, a changed tool), the approval is released for the next repeat.
 This works the same for `/agents/actions/check` and every gateway. The
 agent reads where a held call stands at `GET /agents/actions/{id}/decision`
 (its own key; `pending_approval`, `approved`, `denied` or `expired`, with
-`redeemable_until`); the SDKs wait for it with `wait_for_approval` (Python)
-and `waitForApproval` (JS).
+`redeemable_until` and `void_reason`); the SDKs wait for it with
+`wait_for_approval` (Python) and `waitForApproval` (JS).
+
+**Approval vs state.** When the held call came with its state, the review
+shows it (`state`: `{"sha256", "by", "values"}`), the reviewer sends the
+`state_sha256` they saw with the decision, and the `provenza.approval`
+statement names it: `state_sha256` is a member of the statement exactly when
+the call came with a state. The repeat must come with the same state: the
+approval is spent only when its `state_sha256` - signed, checked again -
+equals the repeat's (a call that came without a state and its repeat
+without one match as before). When the same call comes again in **another
+state**, or without one where it had one, the approvals of it that could
+still be spent are void (`void_reason` `state_changed`, for good: the state
+coming back releases nothing), and the call is held again with reason code
+`approval.state_changed`, its reason saying that the state changed since a
+person approved it. Other arguments void nothing: they are another call.
 
 An allowed check also carries a **permit** for the tool: a compact JWS
 (`alg` EdDSA, `typ` `provenza-permit+jwt`) signed by the organization's
@@ -279,10 +304,14 @@ permit key, which is separate from its audit key:
  "act": "tool_call", "chain": null, "ish": "<input_sha256>"}
 ```
 
+A check of a call that came with its state adds `"sth": "<state_sha256>"`.
+
 - The tool verifies it against `GET /pvp/permits/{org}/jwks.json`, which is
   public, and refuses without it: another tool (`aud`), another input
   (`ish`, the hash of the JSON body it received), an expired permit or one
-  signed by an unknown key.
+  signed by an unknown key. A tool that reads the state the call depends on
+  itself compares its hash with `sth` and refuses another state, or a permit
+  without `sth` (`permit.state_changed` in the SDKs' verifiers).
 - `POST /pvp/permits/redeem` (`permit`, `tool`, `input_sha256`) marks it used
   exactly once, for any replica of the tool. A permit for anything else is
   refused there too, and stays unused.
@@ -398,7 +427,7 @@ seal before it, so the seals form a chain: a completeness report shows that
 none was left out ([proof-of-authority.md](../proof-of-authority.md)). Seals
 written before the chain existed have neither member.
 
-**Authority members.** Four members of the evidence serve Proof of Authority
+**Authority members.** Five members of the evidence serve Proof of Authority
 and are present only when they have a value, so the evidence of older
 actions keeps exactly the form and hash it was sealed with:
 
@@ -425,7 +454,12 @@ actions keeps exactly the form and hash it was sealed with:
   by; `agent` - the agent reported it, so it is the agent's word (and, when
   the agent signed its request, the `tool_digest` it signed there). Present
   for calls the Tool Registry judges, when there is a digest or a pin;
-  never for egress, proxy routes or model calls.
+  never for egress, proxy routes or model calls;
+- `state` - `{"sha256", "by"}`: the state the call was checked in, by the
+  SHA-256 of its canonical JSON (§3.1), and who read it: `agent` - the agent
+  reported it, so `requested.payload.state_sha256` is the same hash; an
+  executor (`http_gateway`, `mcp_gateway`, `egress_proxy`) - it read the
+  state itself. The values are never evidence.
 
 **Reason members.** Two more members are present only when they have a
 value ([reason-codes.md](reason-codes.md)): `reason_code`, the stable code of
@@ -485,7 +519,9 @@ all of the following hold:
 6. the checkpoint is signed by the organization's audit key;
 7. when a person's approval let the action run, `approval` carries it as
    signed: the statement approves exactly this call (agent, chain, type,
-   tool, `input_sha256`), the session key signed it within its
+   tool, `input_sha256`) in exactly the state it ran in (`state_sha256`
+   equal to the action's `state.sha256`, both absent for a call without a
+   state), the session key signed it within its
    certificate's validity, and the certificate is a WebAuthn assertion of
    the person's passkey (user verified) over that session key;
 8. when the action carries `requested`, its payload is an `action.request`

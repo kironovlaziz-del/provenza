@@ -37,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.agent_signing import content_hash, verify_agent_signature
 from app.services import signing_sessions
 from app.models.agent import Agent, AgentPolicy
-from app.models.agent_action import AgentAction, AgentIncident
+from app.models.agent_action import ActionCheck, AgentAction, AgentIncident
 from app.models.ai_system import AISystem
 from app.models.approval import AgentActionApproval
 from app.models.delegation import DelegationChain, DelegationHop
@@ -128,6 +128,7 @@ class AgentApprovalService:
         action = await self._action(org_id, action_id)
         agent = (await self.db.execute(select(Agent).where(Agent.id == action.agent_id))).scalar_one()
         input_sha = content_hash(action.input_data or {})
+        state = await self.state_of(action)
 
         # signature: does the agent's signature cover exactly these arguments?
         signature = {"present": bool(action.signature and action.signed_payload),
@@ -209,6 +210,9 @@ class AgentApprovalService:
                 "input": action.input_data or {}, "status": action.policy_check_result,
                 "reason": action.reason, "created_at": action.created_at,
             },
+            # the state the call depends on, as it came with the call - what the
+            # person approves it in (approval vs state); None: it came without one
+            "state": state,
             "verified": {
                 "input_sha256": input_sha,
                 "signature": signature,
@@ -228,6 +232,7 @@ class AgentApprovalService:
                 "decision": decision.decision, "decided_by": decision.decided_by,
                 "decided_at": decision.decided_at, "reason": decision.reason,
                 "self_approved": decision.self_approved, "signed": decision.signed is not None,
+                "void_reason": decision.void_reason,
             },
             "reviewer": {
                 "can_decide": action.policy_check_result == "pending_approval" and blocked_reason is None,
@@ -243,8 +248,20 @@ class AgentApprovalService:
             },
         }
 
+    async def state_of(self, action: AgentAction) -> Optional[dict]:
+        """The state the held call came in: {"sha256", "by", "values"} (values
+        None once erased by retention), or None when it came without one."""
+        if not action.check_id:
+            return None
+        chk = (await self.db.execute(select(ActionCheck).where(
+            ActionCheck.id == action.check_id, ActionCheck.org_id == action.org_id))).scalar_one_or_none()
+        if chk is None or not chk.state_sha256:
+            return None
+        return {"sha256": chk.state_sha256, "by": chk.state_by or "agent", "values": chk.state}
+
     # ------------------------------------------------------------------ decisions
-    async def _guard(self, org_id: int, action_id: int, user: User, input_sha256: str) -> tuple:
+    async def _guard(self, org_id: int, action_id: int, user: User, input_sha256: str,
+                     state_sha256: Optional[str] = None) -> tuple:
         packet = await self.review(org_id, action_id, user)
         action = await self._action(org_id, action_id)
         if action.policy_check_result != "pending_approval":
@@ -255,6 +272,9 @@ class AgentApprovalService:
         if input_sha256 != packet["verified"]["input_sha256"]:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                                 detail="The arguments differ from what was reviewed; reload and review again")
+        if state_sha256 != (packet["state"] or {}).get("sha256"):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail="The state differs from what was reviewed; reload and review again")
         return packet, action
 
     async def statement(self, org_id: int, action_id: int, user: User, decision: str) -> dict:
@@ -269,13 +289,14 @@ class AgentApprovalService:
         if action.policy_check_result != "pending_approval":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                                 detail=f"Action is '{action.policy_check_result}', not pending approval")
+        state = await self.state_of(action)
         return signing_sessions.approval_statement(user, session, action, content_hash(action.input_data or {}),
-                                                   decision)
+                                                   decision, state_sha256=state["sha256"] if state else None)
 
     async def approve(self, org_id: int, action_id: int, user: User, input_sha256: str,
                       confirmation: Optional[str], statement: Optional[dict] = None,
-                      signature: Optional[str] = None) -> dict:
-        packet, action = await self._guard(org_id, action_id, user, input_sha256)
+                      signature: Optional[str] = None, *, state_sha256: Optional[str] = None) -> dict:
+        packet, action = await self._guard(org_id, action_id, user, input_sha256, state_sha256)
         rv = packet["reviewer"]
         typed = False
         if rv["requires_typed_confirmation"]:
@@ -290,14 +311,14 @@ class AgentApprovalService:
         signed = await signing_sessions.verify_signed(
             self.db, session,
             signing_sessions.approval_statement(user, signing_sessions.require_certified(session), action,
-                                                input_sha256, "approved"),
+                                                input_sha256, "approved", state_sha256=state_sha256),
             statement, signature)
         action.policy_check_result = "allowed"
         action.reason = (action.reason or "") + f" | approved by user #{user.id}"
         self.db.add(AgentActionApproval(
             org_id=org_id, action_id=action.id, decision="approved", decided_by=user.id,
             input_sha256=input_sha256, self_approved=rv["self_approval"],
-            typed_confirmation=typed, flags=rv["flags"] or None, signed=signed,
+            typed_confirmation=typed, flags=rv["flags"] or None, signed=signed, state_sha256=state_sha256,
         ))
         await self.db.commit()
         return {"flags": rv["flags"], "self_approved": rv["self_approval"]}
@@ -314,19 +335,21 @@ class AgentApprovalService:
         # denying is always allowed (also for the owner) - refusing can't be
         # exploited; signed when the browser could sign it
         input_sha = content_hash(action.input_data or {})
+        state = await self.state_of(action)
         signed = None
         if statement is not None or signature is not None:
             session = getattr(user, "_signing_session", None)
             signed = await signing_sessions.verify_signed(
                 self.db, session,
                 signing_sessions.approval_statement(user, signing_sessions.require_certified(session), action,
-                                                    input_sha, "denied"),
+                                                    input_sha, "denied",
+                                                    state_sha256=state["sha256"] if state else None),
                 statement, signature)
         action.policy_check_result = "denied"
         action.reason = (action.reason or "") + f" | denied by user #{user.id}: {reason or 'no reason given'}"
         self.db.add(AgentActionApproval(
             org_id=org_id, action_id=action.id, decision="denied", decided_by=user.id,
-            input_sha256=input_sha, reason=reason, signed=signed,
+            input_sha256=input_sha, reason=reason, signed=signed, state_sha256=state["sha256"] if state else None,
         ))
         self.db.add(AgentIncident(
             org_id=org_id, chain_id=action.chain_id, agent_id=action.agent_id,

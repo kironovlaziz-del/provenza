@@ -178,9 +178,18 @@ class PVPOrchestrator:
         approval = None
         if decision.result == PENDING_APPROVAL:
             # a person already approved exactly this call: it may run, once (app/pvp/approvals.py)
-            approval = await approvals.take(self.db, org_id, agent_id=req.agent_id, chain_id=req.chain_id,
-                                            action_type=req.action_type, tool_name=req.tool_name,
-                                            input_data=req.input)
+            # - in exactly the state it was approved in (approval vs state)
+            call = dict(agent_id=req.agent_id, chain_id=req.chain_id, action_type=req.action_type,
+                        tool_name=req.tool_name, input_data=req.input, state_sha256=req.state_sha256)
+            approval = await approvals.take(self.db, org_id, **call)
+            voided = [] if approval is not None else await approvals.void_for_state(self.db, org_id, **call)
+            if voided:
+                # the same call came in another state than a person approved it in:
+                # it waits for a person again, and the request says why
+                decision = dataclasses.replace(
+                    decision, code="approval.state_changed",
+                    reason=f"{decision.reason} - the state changed since a person approved this call "
+                           f"(approval #{voided[-1]}, now void); it waits for a person again")
             if approval is not None:
                 caps = decision.required_capabilities
                 decision = Decision(ALLOWED, f"approved by a person (approval #{approval.id} of action "
@@ -207,11 +216,14 @@ class PVPOrchestrator:
         # named in the evidence when it exists - also when the call was outside it
         if mandate is not None:
             chk.mandate_id, chk.mandate_sha256 = mandate.id, mandate.statement_sha256
+        # the state the call depends on, as the agent reported it (approval vs state)
+        if req.state is not None:
+            chk.state, chk.state_sha256, chk.state_by = req.state, req.state_sha256, "agent"
         definition = await self._tool_definition(org_id, req, digest_by)
         if definition is not None:
             chk.tool_digest, chk.tool_digest_by, chk.tool_pinned_digest = definition
         if proof is not None or chk.release_number is not None or chk.mandate_id is not None or \
-                definition is not None:
+                definition is not None or chk.state_sha256 is not None:
             await self.db.commit()
         token = None
         if chk.decision == "allowed" and permit:
@@ -530,6 +542,7 @@ class PVPOrchestrator:
             expires_at=_unix(chk.expires_at), permit=permit, permit_id=chk.permit_jti,
             permit_redeemed_at=_unix(chk.permit_redeemed_at) if chk.permit_redeemed_at else None,
             reason_code=chk.reason_code, checked=checked if checked is not None else chk.checked,
+            state_sha256=chk.state_sha256,
         )
 
     @staticmethod

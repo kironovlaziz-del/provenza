@@ -397,3 +397,66 @@ async def test_trace_records(client, admin_token, tmp_path):
     ]
     n, ok = _cross(tmp_path, cases, mutants=60, seed=19)
     assert ok >= 3 and n > 200
+
+
+async def test_approval_vs_state(client, admin_token, approver_token, db_session, tmp_path):
+    """A call approved in one state ran in it; the same call came again in
+    another, a person refused it: the receipt and the incident bundle, and
+    altered copies, through both verifiers."""
+    from sqlalchemy import select
+
+    from app.core.agent_signing import content_hash
+    from app.models.agent_action import AgentIncident
+    from app.services import audit_proofs
+    from tests import signer
+    from tests.conftest import auth_headers
+    from tests.test_approval_state import INP, S1, S2, _approve, _check, _held, _record
+    from tests.test_incident_bundle import _bundle
+
+    agent, held = await _held(client, admin_token)
+    assert (await _approve(client, approver_token, held)).status_code == 200
+    ran = await _record(client, agent, (await _check(client, agent, INP, S1))["check_id"], INP, output={"ok": 1})
+    # held again, approved in S1 - but by the repeat the state is S2
+    other = dict(INP, amount=7)
+    first = await _check(client, agent, other, S1)
+    assert first["decision"] == "pending_approval"
+    held1 = await _record(client, agent, first["check_id"], other)
+    assert (await signer.approve(client, approver_token, held1["id"], content_hash(other),
+                                 state_sha256=content_hash(S1))).status_code == 200
+    again = await _check(client, agent, other, S2)
+    assert again["reason_code"] == "approval.state_changed"
+    held2 = await _record(client, agent, again["check_id"], other)
+    assert (await signer.deny(client, approver_token, held2["id"], "the invoice is paid")).status_code == 200
+    await audit_proofs.checkpoint(db_session, agent["org_id"])
+    receipt = (await client.get(f"/api/v1/pvp/receipts/{ran['id']}", headers=auth_headers(admin_token))).json()
+    assert receipt["action"]["state"]["by"] == "agent" and receipt["seal"] is not None
+    incident = (await db_session.execute(select(AgentIncident).where(
+        AgentIncident.agent_id == agent["id"]).order_by(AgentIncident.id.desc()))).scalars().first()
+    bundle = await _bundle(client, admin_token, incident.id)
+    assert any(c.get("state_sha256") for c in bundle["checks"])
+    assert any(a["action"].get("state_sha256") for a in bundle["approvals"])
+    def changed(doc, change):
+        doc = copy.deepcopy(doc)
+        change(doc)
+        return doc
+
+    stated = next(i for i, c in enumerate(bundle["checks"]) if c.get("state_sha256"))
+    decided = next(i for i, a in enumerate(bundle["approvals"]) if a["action"].get("state_sha256"))
+    cases = [("receipt in a state", "receipt", receipt, {}),
+             ("incident with states", "incident", bundle, {}),
+             ("approval in another state", "receipt",
+              changed(receipt, lambda d: d["approval"]["statement"].update(state_sha256="1" * 64)), {}),
+             ("approval of no state", "receipt",
+              changed(receipt, lambda d: d["approval"]["statement"].pop("state_sha256")), {}),
+             ("check in another state", "receipt",
+              changed(receipt, lambda d: d["check"].update(state_sha256=None)), {}),
+             ("check state read by a gateway", "incident",
+              changed(bundle, lambda d: d["checks"][stated].update(state_by="mcp_gateway")), {}),
+             ("check state a number", "incident",
+              changed(bundle, lambda d: d["checks"][stated].update(state_sha256=5)), {}),
+             ("check state empty", "incident",
+              changed(bundle, lambda d: d["checks"][stated].update(state_sha256="")), {}),
+             ("decision in another state", "incident",
+              changed(bundle, lambda d: d["approvals"][decided]["action"].update(state_sha256="2" * 64)), {})]
+    n, ok = _cross(tmp_path, cases, mutants=40, seed=17)
+    assert ok >= 3 and n > 300

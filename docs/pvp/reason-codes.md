@@ -51,6 +51,7 @@ stricter verdict is the one whose code and `checked` are given.
 | `ok` | Allowed by every rule that applies. |
 | `approval.granted` | Held by policy and approved by a person for exactly this call. |
 | `approval.required` | A policy rule holds this tool for a person's approval. |
+| `approval.state_changed` | Held again: a person approved this call in another state than the one it came in now; that approval is void. |
 | `agent.inactive` | The agent is not active: stopped (kill switch), suspended, quarantined or revoked. |
 | `chain.halted` | The delegation chain was halted by the circuit breaker (ASI08). |
 | `chain.inactive` | The delegation chain is no longer active. |

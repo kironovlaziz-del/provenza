@@ -130,6 +130,33 @@
       "title": "PVPSignature",
       "type": "object"
     },
+    "PVPStateRef": {
+      "additionalProperties": false,
+      "description": "The state the call was checked - and any approval given - in: the\nSHA-256 of its canonical JSON, and who read it (`by`). The values\nthemselves are not evidence: they stay with the check, erased with the\naction's content.",
+      "properties": {
+        "by": {
+          "enum": [
+            "agent",
+            "http_gateway",
+            "mcp_gateway",
+            "egress_proxy"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "by"
+      ],
+      "title": "PVPStateRef",
+      "type": "object"
+    },
     "PVPToolDefinition": {
       "additionalProperties": false,
       "description": "The tool's definition as the call was checked: the digest the check\nwas given (`digest`; None when none was reported as a SHA-256), the\ndigest pinned for the tool in the Tool Registry at that moment (`pinned`;\nNone when nothing was pinned), the form both were computed in, and who\nobtained `digest` (`by`).",
@@ -455,6 +482,17 @@
       ],
       "default": null,
       "title": "Signed Payload"
+    },
+    "state": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PVPStateRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "tool_definition": {
       "anyOf": [

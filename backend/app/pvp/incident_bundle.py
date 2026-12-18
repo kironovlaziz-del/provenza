@@ -82,11 +82,27 @@ def _check_out(c: ActionCheck) -> Dict[str, Any]:
     # never the token: it is what an agent presents to record the action. The
     # time to the millisecond, for the order of the timeline.
     at = c.created_at if c.created_at.tzinfo else c.created_at.replace(tzinfo=timezone.utc)
-    return {"check_id": c.id, "at": round(at.timestamp(), 3), "chain_id": c.chain_id, "action_type": c.action_type,
+    out = {"check_id": c.id, "at": round(at.timestamp(), 3), "chain_id": c.chain_id, "action_type": c.action_type,
             "tool_name": c.tool_name, "input_sha256": c.input_sha256, "decision": c.decision, "reason": c.reason,
             "incident_type": c.incident_type, "boundary": bool(c.boundary), "policy_id": c.policy_id,
             "mandate_id": c.mandate_id, "mandate_sha256": c.mandate_sha256, "release_number": c.release_number,
             "agent_signed": bool(c.agent_signed), "requested": c.requested}
+    if c.state_sha256:
+        # the state the call was checked in, by its hash (the values stay out)
+        out.update(state_sha256=c.state_sha256, state_by=c.state_by)
+    return out
+
+
+def _approval_out(ap: AgentActionApproval, a: AgentAction) -> Dict[str, Any]:
+    action = {"agent_id": a.agent_id, "chain_id": a.chain_id, "action_type": a.action_type,
+              "tool_name": a.tool_name, "input_sha256": ap.input_sha256}
+    out = {"approval_id": ap.id, "action_id": ap.action_id, "decision": ap.decision,
+           "decided_at": _ts(ap.decided_at), "signed": ap.signed, "action": action}
+    if ap.state_sha256:
+        action["state_sha256"] = ap.state_sha256     # the state the call was decided in
+    if ap.void_reason:
+        out["void_reason"] = ap.void_reason          # e.g. the call came again in another state
+    return out
 
 
 async def build(db: AsyncSession, org_id: int, incident_id: int, since: Optional[int] = None,
@@ -192,11 +208,7 @@ async def build(db: AsyncSession, org_id: int, incident_id: int, since: Optional
         "audit": [proofs[i] for i in log_ids[:MAX_AUDIT]],
         "audit_truncated": len(log_ids) > MAX_AUDIT,
         "tasks": [task_mandates.proof(t) for t in tasks],
-        "approvals": [{"approval_id": ap.id, "action_id": ap.action_id, "decision": ap.decision,
-                       "decided_at": _ts(ap.decided_at), "signed": ap.signed,
-                       "action": {"agent_id": a.agent_id, "chain_id": a.chain_id, "action_type": a.action_type,
-                                  "tool_name": a.tool_name, "input_sha256": ap.input_sha256}}
-                      for ap, a in approvals],
+        "approvals": [_approval_out(ap, a) for ap, a in approvals],
         "release": release,
         "delegation": delegations,
         "stops": stops,

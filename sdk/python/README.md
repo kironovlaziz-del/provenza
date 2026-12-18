@@ -79,6 +79,25 @@ signed, hash-chained audit log. You can restrict them with
 Only hashes of arguments and results are written to the local audit log,
 never the content.
 
+## Approved in the state the person saw
+
+A call that waits for a person can come with the state it depends on, read
+right before the check from its arguments. The person approves it in that
+state; the approved call runs only if it is still the same, and otherwise
+waits for a person again (reason code `approval.state_changed`):
+
+```python
+@agent.tool(state=lambda args: {"invoice_status": ledger.status(args["invoice"])})
+def pay_invoice(invoice: str, amount: int): ...
+
+agent.call("crm.update", args, fn, state={"version": record.version})   # or the state itself
+```
+
+The state is a JSON object of at most 4 KB; its hash is signed with the
+request. An async tool may have an async state function. If the state
+cannot be read, the call does not run. A tool that reads the state itself
+passes it to `PermitVerifier.verify(..., state=...)`.
+
 ## Getting an identity
 
 An admin issues a one-time enrollment token in Provenza (**AI agents →

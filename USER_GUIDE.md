@@ -247,6 +247,12 @@ chain) and it runs once, within an hour of the approval - through any
 gateway or the SDK (`wait_for_approval` waits for the decision). All
 decisions are audit-logged.
 
+When the agent sent the state the call depends on (an invoice's status, a
+balance), the card shows it under the arguments, and you approve the call in
+exactly that state. If the state is different when the agent repeats the
+call, your approval is void and the call waits for a person again, noting
+that the state changed since the approval.
+
 ---
 
 ## 7. Incident Tracker

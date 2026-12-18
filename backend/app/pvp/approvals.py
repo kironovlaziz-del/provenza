@@ -35,11 +35,18 @@ An approval decided before the agent's last release from quarantine
 When the executor refuses the call after the check (rate limit, disabled
 connection, a tool changed upstream), the approval is released for the
 next repeat.
+
+Approval vs state: a call can come with the state it depends on (a balance,
+a record's version - PVPActionRequest.state). The person approves the call
+in exactly that state - its hash is in the signed approval - and the repeat
+must come in the same state. When it comes in another one, the approval is
+void ("state_changed") and the call waits for a person again, the new
+request noting that the state changed since the approval.
 """
 
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import List, Optional
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,11 +59,16 @@ from app.services.signing_sessions import APPROVAL, proof_holds
 REDEEM_MINUTES = float(os.getenv("APPROVAL_REDEEM_MINUTES", "60"))
 
 
+STATE_CHANGED = "state_changed"
+
+
 async def take(db: AsyncSession, org_id: int, *, agent_id: int, chain_id: Optional[int], action_type: str,
-               tool_name: str, input_data: dict) -> Optional[AgentActionApproval]:
-    """The unused approval of exactly this call, locked and marked used (the
-    caller's transaction commits it), or None. Concurrent repeats of the call
-    cannot both take it: the row is locked and a locked row is skipped."""
+               tool_name: str, input_data: dict,
+               state_sha256: Optional[str] = None) -> Optional[AgentActionApproval]:
+    """The unused approval of exactly this call - in exactly this state -
+    locked and marked used (the caller's transaction commits it), or None.
+    Concurrent repeats of the call cannot both take it: the row is locked
+    and a locked row is skipped."""
     now = datetime.now(timezone.utc)
     input_sha256 = content_hash(input_data or {})
     want = {"type": APPROVAL, "org_id": org_id, "agent_id": agent_id, "chain_id": chain_id,
@@ -65,6 +77,51 @@ async def take(db: AsyncSession, org_id: int, *, agent_id: int, chain_id: Option
     from app.pvp import signed_policy
 
     signed = await signed_policy.in_force(db, org_id)
+    since = await _since(db, org_id, agent_id, now)
+    passed: list = []
+    while True:
+        row = await _next(db, org_id, since, passed, agent_id=agent_id, chain_id=chain_id, action_type=action_type,
+                          tool_name=tool_name, input_sha256=input_sha256, state_sha256=state_sha256)
+        if row is None:
+            return None
+        st = (row.signed or {}).get("statement") or {}
+        if (all(st.get(k) == v for k, v in want.items()) and st.get("action_id") == row.action_id
+                and st.get("state_sha256") == state_sha256
+                and proof_holds(row.signed) and (signed is None or listed(signed.manifest, row.signed))):
+            row.redeemed_at = now
+            await db.flush()
+            return row
+        passed.append(row.id)       # not signed for exactly this call: it never runs it
+
+
+async def void_for_state(db: AsyncSession, org_id: int, *, agent_id: int, chain_id: Optional[int],
+                         action_type: str, tool_name: str, input_data: dict,
+                         state_sha256: Optional[str]) -> List[int]:
+    """The call came again with the same arguments but in another state than
+    a person approved it in: those approvals are void - each releases
+    nothing ever after, also if the state comes back - and their ids are
+    returned (the caller's transaction commits it). Approvals that would not
+    be redeemed anyway (too old, decided before a stop) are left as they are."""
+    now = datetime.now(timezone.utc)
+    since = await _since(db, org_id, agent_id, now)
+    rows = list((await db.execute(
+        select(AgentActionApproval)
+        .join(AgentAction, AgentAction.id == AgentActionApproval.action_id)
+        .where(*_redeemable(org_id, since, agent_id=agent_id, chain_id=chain_id, action_type=action_type,
+                            tool_name=tool_name, input_sha256=content_hash(input_data or {})),
+               AgentActionApproval.state_sha256.is_distinct_from(state_sha256))
+        .order_by(AgentActionApproval.id)
+        .with_for_update(of=AgentActionApproval, skip_locked=True)
+    )).scalars())
+    for row in rows:
+        row.void_reason, row.voided_at = STATE_CHANGED, now
+    if rows:
+        await db.flush()
+    return [r.id for r in rows]
+
+
+async def _since(db: AsyncSession, org_id: int, agent_id: int, now: datetime) -> datetime:
+    """The earliest decision that can still be redeemed."""
     # an approval given before the agent was last released from quarantine
     # was given to the agent as it was then: it releases nothing now
     from app.services.containment import released_at
@@ -82,19 +139,7 @@ async def take(db: AsyncSession, org_id: int, *, agent_id: int, chain_id: Option
         stopped = stopped if stopped.tzinfo else stopped.replace(tzinfo=timezone.utc)
         if stopped > since:
             since = stopped
-    passed: list = []
-    while True:
-        row = await _next(db, org_id, since, passed, agent_id=agent_id, chain_id=chain_id, action_type=action_type,
-                          tool_name=tool_name, input_sha256=input_sha256)
-        if row is None:
-            return None
-        st = (row.signed or {}).get("statement") or {}
-        if (all(st.get(k) == v for k, v in want.items()) and st.get("action_id") == row.action_id
-                and proof_holds(row.signed) and (signed is None or listed(signed.manifest, row.signed))):
-            row.redeemed_at = now
-            await db.flush()
-            return row
-        passed.append(row.id)       # not signed for exactly this call: it never runs it
+    return since
 
 
 def listed(manifest: dict, proof: dict) -> bool:
@@ -104,24 +149,34 @@ def listed(manifest: dict, proof: dict) -> bool:
     return bool(key) and key.get("public_key") == (proof.get("passkey") or {}).get("public_key")
 
 
+def _redeemable(org_id: int, since: datetime, *, agent_id: int, chain_id: Optional[int], action_type: str,
+                tool_name: str, input_sha256: str) -> list:
+    """Signed approvals of this call (arguments, not state) not used, not void
+    and decided recently enough."""
+    return [AgentActionApproval.org_id == org_id,
+            AgentActionApproval.decision == "approved",
+            AgentActionApproval.redeemed_at.is_(None),
+            AgentActionApproval.void_reason.is_(None),
+            AgentActionApproval.decided_at >= since,
+            AgentActionApproval.input_sha256 == input_sha256,
+            AgentActionApproval.signed.is_not(None),
+            AgentAction.org_id == org_id,
+            AgentAction.agent_id == agent_id,
+            AgentAction.chain_id.is_not_distinct_from(chain_id),
+            AgentAction.action_type == action_type,
+            AgentAction.tool_name == tool_name]
+
+
 async def _next(db: AsyncSession, org_id: int, since: datetime, passed: list, *, agent_id: int,
-                chain_id: Optional[int], action_type: str, tool_name: str,
-                input_sha256: str) -> Optional[AgentActionApproval]:
+                chain_id: Optional[int], action_type: str, tool_name: str, input_sha256: str,
+                state_sha256: Optional[str]) -> Optional[AgentActionApproval]:
     return (await db.execute(
         select(AgentActionApproval)
         .join(AgentAction, AgentAction.id == AgentActionApproval.action_id)
-        .where(AgentActionApproval.org_id == org_id,
-               AgentActionApproval.decision == "approved",
-               AgentActionApproval.redeemed_at.is_(None),
-               AgentActionApproval.decided_at >= since,
-               AgentActionApproval.input_sha256 == input_sha256,
-               AgentActionApproval.signed.is_not(None),
-               AgentActionApproval.id.not_in(passed or [0]),
-               AgentAction.org_id == org_id,
-               AgentAction.agent_id == agent_id,
-               AgentAction.chain_id.is_not_distinct_from(chain_id),
-               AgentAction.action_type == action_type,
-               AgentAction.tool_name == tool_name)
+        .where(*_redeemable(org_id, since, agent_id=agent_id, chain_id=chain_id, action_type=action_type,
+                            tool_name=tool_name, input_sha256=input_sha256),
+               AgentActionApproval.state_sha256.is_not_distinct_from(state_sha256),
+               AgentActionApproval.id.not_in(passed or [0]))
         .order_by(AgentActionApproval.decided_at, AgentActionApproval.id)
         .limit(1)
         .with_for_update(of=AgentActionApproval, skip_locked=True)
@@ -144,7 +199,8 @@ async def release(db: AsyncSession, check_id: int) -> None:
 
 
 def redeemable_until(approval: AgentActionApproval) -> Optional[datetime]:
-    if approval.decision != "approved" or approval.redeemed_at is not None or approval.decided_at is None:
+    if approval.decision != "approved" or approval.redeemed_at is not None or approval.decided_at is None \
+            or approval.void_reason is not None:
         return None
     decided = approval.decided_at if approval.decided_at.tzinfo else approval.decided_at.replace(tzinfo=timezone.utc)
     return decided + timedelta(minutes=REDEEM_MINUTES)

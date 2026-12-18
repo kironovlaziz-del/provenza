@@ -45,6 +45,9 @@ export interface ReviewPacket {
     inventory: { system_id: number | null; risk_tier: string | null; risk_confirmed: boolean };
     recent_7d: { actions: number; denied: number; denial_rate: number | null };
   };
+  /** the state the call depends on, as it came with the call - the person
+   *  approves it in exactly this state; null: it came without one */
+  state: { sha256: string; by: string; values: Record<string, unknown> | null } | null;
   unverified_statements: { source: string; text: string }[];
   decision: {
     decision: string;
@@ -53,6 +56,8 @@ export interface ReviewPacket {
     reason: string | null;
     self_approved: boolean;
     signed: boolean;
+    /** "state_changed": the call came again in another state; the approval is void */
+    void_reason?: string | null;
   } | null;
   reviewer: {
     can_decide: boolean;
@@ -93,10 +98,13 @@ async function signedDecision(actionId: number, decision: Decision) {
   }
 }
 
-export async function approveReviewed(actionId: number, inputSha256: string, confirmation?: string) {
+/** Approves exactly the reviewed arguments - in the reviewed state, when the call came with one. */
+export async function approveReviewed(actionId: number, inputSha256: string, confirmation?: string,
+                                      stateSha256?: string | null) {
   const signed = await signedDecision(actionId, "approved");
   const { data } = await api.post(`/agents/actions/${actionId}/approve`, {
     input_sha256: inputSha256,
+    ...(stateSha256 ? { state_sha256: stateSha256 } : {}),
     confirmation: confirmation || null,
     ...signed,
   });

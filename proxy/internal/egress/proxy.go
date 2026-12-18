@@ -658,7 +658,8 @@ func (p *Proxy) judge(chk *checkResult, actionType, tool string, input any, inpu
 			KeyFingerprint: fingerprint, ToolDigest: chk.ToolDigest}, float64(p.now().Unix()))
 	if dec.Result == policy.PendingApproval && chk.Approval != nil {
 		_, err := trust.VerifyApproval(chk.Approval, rel.Manifest, trust.Call{AgentID: chk.AgentID,
-			ChainID: chk.ChainID, ActionType: actionType, ToolName: tool, InputSHA256: inputSHA})
+			ChainID: chk.ChainID, ActionType: actionType, ToolName: tool, InputSHA256: inputSHA,
+			StateSHA256: chk.StateSHA})
 		if err == nil {
 			return policy.Allowed, "approved by a person", ref
 		}

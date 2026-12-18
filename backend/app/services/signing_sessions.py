@@ -494,15 +494,21 @@ async def sign_out(db: AsyncSession, s: Optional[SigningSession], revocation: Op
 
 # ---------------------------------------------------------------------- signed decisions
 
-def approval_statement(user: User, s: SigningSession, action, input_sha256: str, decision: str) -> Dict[str, Any]:
+def approval_statement(user: User, s: SigningSession, action, input_sha256: str, decision: str, *,
+                       state_sha256: Optional[str] = None) -> Dict[str, Any]:
     """What a reviewer signs to decide a held action: exactly the call
-    (agent, chain, action type, tool, input hash) and the decision."""
+    (agent, chain, action type, tool, input hash), the state it came in when
+    it came with one (state_sha256 - signed only then, so statements of
+    calls without a state stay as they were) and the decision."""
     if decision not in APPROVAL_DECISIONS:
         raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "approval.bad_decision")
-    return {"type": APPROVAL, "v": STATEMENT_V, "org_id": user.org_id, "user_id": user.id, "session_id": s.id,
-            "action_id": action.id, "agent_id": action.agent_id, "chain_id": action.chain_id,
-            "action_type": action.action_type, "tool_name": action.tool_name, "input_sha256": input_sha256,
-            "decision": decision, "issued_at": int(time.time())}
+    out = {"type": APPROVAL, "v": STATEMENT_V, "org_id": user.org_id, "user_id": user.id, "session_id": s.id,
+           "action_id": action.id, "agent_id": action.agent_id, "chain_id": action.chain_id,
+           "action_type": action.action_type, "tool_name": action.tool_name, "input_sha256": input_sha256,
+           "decision": decision, "issued_at": int(time.time())}
+    if state_sha256 is not None:
+        out["state_sha256"] = state_sha256
+    return out
 
 
 def require_certified(s: Optional[SigningSession]) -> SigningSession:

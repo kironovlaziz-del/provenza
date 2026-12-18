@@ -78,6 +78,25 @@ class ToolSpec:
     # when the server is unreachable: True runs the tool unchecked, False
     # refuses it, None leaves it to the agent (fail_open, fail_*_tools)
     fail_open: Optional[bool] = None
+    # the state the call depends on: a function of the call's arguments that
+    # reads it right before the check (a balance, a record's version) - or a
+    # dict. An approval is given for the call in exactly this state.
+    state: Optional[Any] = field(default=None, compare=False)
+
+
+# the most state a call may carry (canonical JSON, bytes) - a person reads it
+MAX_STATE_BYTES = 4096
+
+
+def state_value(value: Any) -> Dict[str, Any]:
+    """The state as it is sent and hashed: a JSON object (no NaN / Infinity)
+    of at most MAX_STATE_BYTES canonical bytes."""
+    value = _json_value(value, "state")
+    if not isinstance(value, dict):
+        raise TypeError(f"state must be a JSON object, not {type(value).__name__}")
+    if len(canonical(value)) > MAX_STATE_BYTES:
+        raise ValueError(f"state is more than {MAX_STATE_BYTES} bytes as canonical JSON")
+    return value
 
 
 def tool_pattern(pattern: str, name: str) -> bool:
@@ -118,6 +137,12 @@ class Check:
     # the agent's signed action.request behind this check, with its public
     # key(s): an egress proxy that enforces the signed policy verifies it itself
     request: Optional[Dict[str, Any]] = field(default=None, repr=False)
+    # the state the call was checked in (None: it came without one)
+    state: Optional[Dict[str, Any]] = field(default=None, repr=False)
+
+    @property
+    def state_sha256(self) -> Optional[str]:
+        return None if self.state is None else content_hash(self.state)
 
     @property
     def allowed(self) -> bool:
@@ -335,11 +360,14 @@ class Agent:
 
     # ------------------------------------------------------------------ protocol
 
-    def _check_body(self, tool: ToolSpec, input: Dict[str, Any], chain_id: Optional[int]) -> Dict[str, Any]:
-        return self._signed_check(tool, input, chain_id)[0]
+    def _check_body(self, tool: ToolSpec, input: Dict[str, Any], chain_id: Optional[int],
+                    state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        return self._signed_check(tool, input, chain_id, state)[0]
 
-    def _signed_check(self, tool: ToolSpec, input: Dict[str, Any], chain_id: Optional[int]):
-        """(the check body, the signed request as an egress proxy verifies it)."""
+    def _signed_check(self, tool: ToolSpec, input: Dict[str, Any], chain_id: Optional[int],
+                      state: Optional[Dict[str, Any]] = None):
+        """(the check body, the signed request as an egress proxy verifies it).
+        `state`: the state the call depends on - sent, and its hash signed."""
         body = {"agent_id": self.agent_id, "chain_id": chain_id, "action_type": tool.action_type,
                 "tool_name": tool.name, "input": input}
         if tool.version:
@@ -356,6 +384,8 @@ class Agent:
         if mandate_id is not None:
             # signed only when named, as the server builds it
             payload["mandate_id"] = body["mandate_id"] = mandate_id
+        if state is not None:
+            body["state"], payload["state_sha256"] = state, content_hash(state)
         keys = self.identity.keys
         sig, pq = keys.sign(payload)
         body.update({"nonce": nonce, "issued_at": issued_at, "signature": sig})
@@ -367,12 +397,34 @@ class Agent:
 
     @staticmethod
     def _check_of(res: Dict[str, Any], tool: ToolSpec, input: Dict[str, Any], chain_id: Optional[int],
-                  request: Optional[Dict[str, Any]] = None) -> Check:
+                  request: Optional[Dict[str, Any]] = None, state: Optional[Dict[str, Any]] = None) -> Check:
         return Check(check_id=res["check_id"], decision=res["decision"], reason=res.get("reason") or "",
                      tool=tool.name, action_type=tool.action_type, input=input, chain_id=chain_id,
                      incident_type=res.get("incident_type"), policy_id=res.get("policy_id"),
                      reason_code=res.get("reason_code"), checked=res.get("checked"),
-                     permit=res.get("permit"), request=request)
+                     permit=res.get("permit"), request=request, state=state)
+
+    @staticmethod
+    def _state_of(spec: ToolSpec, inp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The state the call depends on, read now (spec.state). An error
+        reading it is raised: the call is not checked, and does not run."""
+        if spec.state is None:
+            return None
+        value = spec.state(inp) if callable(spec.state) else spec.state
+        if inspect.isawaitable(value):
+            if inspect.iscoroutine(value):
+                value.close()
+            raise TypeError(f"{spec.name}: the state function is async; use the async API (acall, an async tool)")
+        return state_value(value)
+
+    @staticmethod
+    async def _astate_of(spec: ToolSpec, inp: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if spec.state is None:
+            return None
+        value = spec.state(inp) if callable(spec.state) else spec.state
+        if inspect.isawaitable(value):
+            value = await value
+        return state_value(value)
 
     def _record_body(self, chk: Check, output: Optional[Dict[str, Any]], duration_ms: Optional[int]) -> Dict[str, Any]:
         payload = {"check_id": chk.check_id, "agent_id": self.agent_id, "chain_id": chk.chain_id,
@@ -389,21 +441,25 @@ class Agent:
         return self._client
 
     def check(self, tool: str, input: Dict[str, Any], *, action_type: str = "tool_call",
-              chain_id: Optional[int] = None) -> Check:
-        """Ask before doing something that is not a decorated tool."""
+              chain_id: Optional[int] = None, state: Optional[Dict[str, Any]] = None) -> Check:
+        """Ask before doing something that is not a decorated tool. `state`:
+        what the call depends on, read right before (a balance, a record's
+        version) - a person approves the call in exactly this state."""
         spec, inp = ToolSpec(tool, action_type), _json_value(input, "input")
+        st = None if state is None else state_value(state)
         cid = chain_id if chain_id is not None else _chain.get()
-        body, request = self._signed_check(spec, inp, cid)
+        body, request = self._signed_check(spec, inp, cid, st)
         res = self._connected().post("/agents/actions/check", body)
-        return self._check_of(res, spec, inp, cid, request)
+        return self._check_of(res, spec, inp, cid, request, st)
 
     async def acheck(self, tool: str, input: Dict[str, Any], *, action_type: str = "tool_call",
-                     chain_id: Optional[int] = None) -> Check:
+                     chain_id: Optional[int] = None, state: Optional[Dict[str, Any]] = None) -> Check:
         spec, inp = ToolSpec(tool, action_type), _json_value(input, "input")
+        st = None if state is None else state_value(state)
         cid = chain_id if chain_id is not None else _chain.get()
-        body, request = self._signed_check(spec, inp, cid)
+        body, request = self._signed_check(spec, inp, cid, st)
         res = await self._connected().apost("/agents/actions/check", body)
-        return self._check_of(res, spec, inp, cid, request)
+        return self._check_of(res, spec, inp, cid, request, st)
 
     def _tools(self):
         """Where HTTP tools are called: the egress proxy when one is set
@@ -687,12 +743,16 @@ class Agent:
     # ------------------------------------------------------------------ tools
 
     def tool(self, fn: Optional[F] = None, *, name: Optional[str] = None, action_type: str = "tool_call",
-             version: Optional[str] = None, digest: Optional[str] = None, fail_open: Optional[bool] = None):
+             version: Optional[str] = None, digest: Optional[str] = None, fail_open: Optional[bool] = None,
+             state: Optional[Callable[[Dict[str, Any]], Any]] = None):
         """Decorate a function (sync or async) so every call is governed.
         fail_open=True/False sets what this tool does when the server is
-        unreachable, whatever the agent's own setting."""
+        unreachable, whatever the agent's own setting. state(arguments)
+        reads what the call depends on right before each check (async for an
+        async tool allowed): a person approves the call in exactly that state,
+        and the approved call runs only if it is still the same."""
         def decorate(f: F) -> F:
-            spec = ToolSpec(name or f.__name__, action_type, version, digest, fail_open)
+            spec = ToolSpec(name or f.__name__, action_type, version, digest, fail_open, state)
             if inspect.iscoroutinefunction(f):
                 @functools.wraps(f)
                 async def async_wrapper(*args, **kwargs):
@@ -756,19 +816,20 @@ class Agent:
 
     def call(self, tool: str, arguments: Dict[str, Any], fn: Callable[[], Any], *,
              action_type: str = "tool_call", output_of: Optional[Callable[[Any], Any]] = None,
-             fail_open: Optional[bool] = None) -> Any:
+             fail_open: Optional[bool] = None, state: Any = None) -> Any:
         """Govern one call whose arguments you already have as a dict -
         check, run fn() only if allowed, record. What the integrations use.
         output_of(result) chooses what is recorded (default: the result);
-        fail_open, as on tool(), overrides the agent for this call."""
-        return self._govern(ToolSpec(tool, action_type, fail_open=fail_open),
+        fail_open, as on tool(), overrides the agent for this call; state, as
+        on tool() - a function of the arguments, or the state itself (a dict)."""
+        return self._govern(ToolSpec(tool, action_type, fail_open=fail_open, state=state),
                             _json_value(arguments, "tool arguments"), fn, output_of)
 
     async def acall(self, tool: str, arguments: Dict[str, Any], fn: Callable[[], Any], *,
                     action_type: str = "tool_call", output_of: Optional[Callable[[Any], Any]] = None,
-                    fail_open: Optional[bool] = None) -> Any:
-        """call() for a coroutine: fn() returns an awaitable."""
-        return await self._agovern(ToolSpec(tool, action_type, fail_open=fail_open),
+                    fail_open: Optional[bool] = None, state: Any = None) -> Any:
+        """call() for a coroutine: fn() returns an awaitable (and state may be async)."""
+        return await self._agovern(ToolSpec(tool, action_type, fail_open=fail_open, state=state),
                                    _json_value(arguments, "tool arguments"), fn, output_of)
 
     def _run(self, spec: ToolSpec, f: Callable, args: tuple, kwargs: dict) -> Any:
@@ -782,15 +843,16 @@ class Agent:
         if self.mode == "standalone":
             self._local_refusal(spec, inp)
             return self._timed_local(spec, fn, inp, "recorded", out)
+        st = self._state_of(spec, inp)
         try:
-            res = self._connected().post("/agents/actions/check", self._check_body(spec, inp, _chain.get()))
+            res = self._connected().post("/agents/actions/check", self._check_body(spec, inp, _chain.get(), st))
         except ProvenzaUnavailable as exc:
             if not self.runs_unchecked(spec):
                 raise self._unavailable(spec, inp, exc)
             warnings.warn(f"{spec.name}: Provenza unreachable, running unchecked (fail_open)", ProvenzaWarning,
                           stacklevel=4)
             return self._timed_local(spec, fn, inp, "unchecked", out)
-        chk = self._check_of(res, spec, inp, _chain.get())
+        chk = self._check_of(res, spec, inp, _chain.get(), state=st)
         if not chk.allowed:
             raise self._refused(spec, chk, self._try_record(spec, chk, None, None))
         started = time.monotonic()
@@ -818,8 +880,10 @@ class Agent:
             result = await fn()
             self._local(spec, inp, "recorded", out(result), int((time.monotonic() - started) * 1000))
             return result
+        st = await self._astate_of(spec, inp)
         try:
-            res = await self._connected().apost("/agents/actions/check", self._check_body(spec, inp, _chain.get()))
+            res = await self._connected().apost("/agents/actions/check",
+                                                self._check_body(spec, inp, _chain.get(), st))
         except ProvenzaUnavailable as exc:
             if not self.runs_unchecked(spec):
                 raise self._unavailable(spec, inp, exc)
@@ -829,7 +893,7 @@ class Agent:
             result = await fn()
             self._local(spec, inp, "unchecked", out(result), int((time.monotonic() - started) * 1000))
             return result
-        chk = self._check_of(res, spec, inp, _chain.get())
+        chk = self._check_of(res, spec, inp, _chain.get(), state=st)
         if not chk.allowed:
             raise self._refused(spec, chk, await self._atry_record(spec, chk, None, None))
         started = time.monotonic()

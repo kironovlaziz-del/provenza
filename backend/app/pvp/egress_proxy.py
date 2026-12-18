@@ -170,7 +170,7 @@ async def check_info(db: AsyncSession, proxy: EgressProxy, check_token: str) -> 
 
     return {"agent_id": chk.agent_id, "chain_id": chk.chain_id, "action_type": chk.action_type,
             "tool_name": chk.tool_name, "input_sha256": chk.input_sha256, "decision": chk.decision,
-            "used": chk.used_at is not None,
+            "used": chk.used_at is not None, "state_sha256": chk.state_sha256,
             "approval": await approvals.proof_for_check(db, proxy.org_id, check_token)}
 
 

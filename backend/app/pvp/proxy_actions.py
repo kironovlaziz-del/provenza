@@ -87,4 +87,5 @@ async def allowed(db: AsyncSession, proxy: EgressProxy, check, input_data: Dict[
     return {"decision": "allowed", "reason": check.reason, "check_id": check.check_id,
             "agent_id": check.agent_id, "chain_id": check.chain_id, "action_type": check.action_type,
             "tool_name": check.tool_name, "input_sha256": content_hash(input_data),
+            "state_sha256": check.state_sha256,
             "approval": await approvals.proof_for_check(db, proxy.org_id, check.check_id)}

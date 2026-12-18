@@ -36,3 +36,10 @@ class AgentActionApproval(Base):
     # without the server (app/services/signing_sessions.verify_signed): only
     # a signed approval lets the call run
     signed = Column(JSONB)
+    # the state the call was approved in (PVPActionRequest.state, by its
+    # hash; NULL - the call came without one): the repeat must come in the
+    # same state, else the approval is void - void_reason "state_changed"
+    # (app/pvp/approvals.py)
+    state_sha256 = Column(String(64))
+    void_reason = Column(String(40))
+    voided_at = Column(DateTime(timezone=True))

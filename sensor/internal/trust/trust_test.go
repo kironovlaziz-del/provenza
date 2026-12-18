@@ -7,6 +7,7 @@ package trust
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -146,6 +147,26 @@ func TestApproval(t *testing.T) {
 	forged["statement"].(map[string]any)["action_id"] = json.Number("78")
 	if _, err := VerifyApproval(forged, m3, c); err == nil {
 		t.Fatal("a changed statement verified")
+	}
+	// approval vs state: an approval given with no state releases no call that
+	// came with one, and one naming a state only a call in exactly that state
+	stated := c
+	stated.StateSHA256 = strings.Repeat("ab", 32)
+	if _, err := VerifyApproval(proof, m3, stated); err == nil || !strings.Contains(err.Error(), "another state") {
+		t.Fatalf("an approval of the call in no state released it in a state: %v", err)
+	}
+	inState := clone(t, proof)
+	inState["statement"].(map[string]any)["state_sha256"] = strings.Repeat("cd", 32)
+	if _, err := VerifyApproval(inState, m3, c); err == nil || !strings.Contains(err.Error(), "another state") {
+		t.Fatalf("an approval in a state released the call in none: %v", err)
+	}
+	if _, err := VerifyApproval(inState, m3, stated); err == nil || !strings.Contains(err.Error(), "another state") {
+		t.Fatalf("an approval in one state released the call in another: %v", err)
+	}
+	same := stated
+	same.StateSHA256 = strings.Repeat("cd", 32)
+	if _, err := VerifyApproval(inState, m3, same); err == nil || strings.Contains(err.Error(), "another state") {
+		t.Fatalf("the state matched, the changed statement still must not verify: %v", err)
 	}
 }
 

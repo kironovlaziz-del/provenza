@@ -114,6 +114,18 @@
       "default": null,
       "title": "Signature"
     },
+    "state": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "State"
+    },
     "tool_digest": {
       "anyOf": [
         {

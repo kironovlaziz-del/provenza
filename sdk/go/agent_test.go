@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,6 +106,9 @@ func (f *fake) handle(w http.ResponseWriter, r *http.Request) {
 			"issued_at": body["issued_at"]}
 		if m, named := body["mandate_id"]; named {
 			payload["mandate_id"] = m // signed only when named
+		}
+		if st, sent := body["state"]; sent {
+			payload["state_sha256"], _ = ContentHash(st) // ... and the state only when sent
 		}
 		sig, _ := body["signature"].(string)
 		nonce, _ := body["nonce"].(string)
@@ -539,6 +543,67 @@ func TestATaskAPersonGave(t *testing.T) {
 	// the fake verified each signature over the payload naming the task
 	if f.checks[f.order[0]]["mandate_id"].(json.Number) != "3" || f.checks[f.order[1]]["mandate_id"] != nil {
 		t.Fatal("task", f.checks)
+	}
+}
+
+func TestTheStateACallDependsOn(t *testing.T) {
+	f := newFake(t)
+	a := connected(t, f)
+	balance := map[string]int{"acct-1": 500}
+	var reads []map[string]any
+	state := WithState(func(ctx context.Context, args map[string]any) (any, error) {
+		reads = append(reads, args)
+		return map[string]any{"balance": balance[args["account"].(string)]}, nil
+	})
+	for _, amount := range []int{120, 5} {
+		_, err := Call(context.Background(), a, "payments.charge", map[string]any{"account": "acct-1", "amount": amount},
+			func(ctx context.Context) (int, error) { balance["acct-1"] -= amount; return 1, nil }, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	chk, err := a.Check(context.Background(), "payments.charge", map[string]any{"amount": 1},
+		WithStateValue(map[string]any{"balance": 375}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := ContentHash(map[string]any{"balance": 375})
+	if chk.StateSHA256 != want || len(reads) != 2 || reads[1]["amount"].(json.Number) != "5" {
+		t.Fatal(chk.StateSHA256, reads)
+	}
+	if _, err := a.Check(context.Background(), "db.read", nil); err != nil {
+		t.Fatal(err)
+	}
+	// the fake verified each signature over the payload naming the state's hash
+	var got []string
+	for _, tok := range f.order {
+		st, _ := json.Marshal(f.checks[tok]["state"])
+		got = append(got, string(st))
+	}
+	if strings.Join(got, " ") != `{"balance":500} {"balance":380} {"balance":375} null` {
+		t.Fatal(got)
+	}
+}
+
+func TestAStateThatCannotBeReadStopsTheCall(t *testing.T) {
+	f := newFake(t)
+	a := connected(t, f, func(c *Config) { c.FailOpen = true })
+	ran := 0
+	run := func(ctx context.Context) (int, error) { ran++; return 1, nil }
+	down := WithState(func(context.Context, map[string]any) (any, error) {
+		return nil, &UnavailableError{Msg: "ledger down"}
+	})
+	if _, err := Call(context.Background(), a, "payments.charge", nil, run, down); err == nil ||
+		!strings.Contains(err.Error(), "reading the call's state") {
+		t.Fatal("ran without its state (even with FailOpen):", err)
+	}
+	for _, bad := range []any{[]int{1, 2}, map[string]any{"blob": strings.Repeat("a", 5000)}, math.NaN()} {
+		if _, err := Call(context.Background(), a, "x", nil, run, WithStateValue(bad)); err == nil {
+			t.Fatalf("state %v accepted", bad)
+		}
+	}
+	if ran != 0 || len(f.checks) != 0 {
+		t.Fatal("nothing must run or reach the server", ran, len(f.checks))
 	}
 }
 
