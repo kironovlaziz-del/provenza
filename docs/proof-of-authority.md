@@ -34,6 +34,29 @@ new one ends the one before, and **End the task** ends it at once. Ending
 is signed the same way, so when a task stopped being in force is a
 person's word too: the proof carries the end statement - or, for a task
 that was replaced, the signed task that replaced it.
+A [stop](kill-switch.md) ends a task too: a task given before the agent
+was last stopped is refused once the stop is lifted (`task.before_stop`),
+so a person gives it again.
+
+Some tools should run only for a task given by the right people: payments
+only for a task from finance, a production change only for a task from an
+administrator. An agent policy rule says so - set through the API
+(`POST /api/v1/agents/policies/`); the Agent policies page keeps it when the
+policy is edited there:
+
+```json
+{"task_from": {"tool_patterns": ["payments.*"], "roles": ["admin"],
+               "emails": ["cfo@example.com"], "effect": "deny"}}
+```
+
+A call to a tool the patterns match must be made for a task a person gave,
+and that person must have one of the roles or one of the e-mail addresses
+(case does not matter). No task, or a task given by someone else, is refused
+(`policy.task_giver_not_allowed`) - or, with `"effect": "approval"`, held
+for a person's approval (`approval.task_giver`). The person is judged as
+they are now: one who lost the role, or is no longer active, gives no such
+task. The rule is part of the signed policy, and an egress proxy judging the
+call under it gets who gave the task from the server with the plan.
 
 The agent names the task on its calls, inside its signed request:
 

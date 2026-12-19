@@ -58,6 +58,11 @@ func TestServerVectors(t *testing.T) {
 		if fp, ok := req["key_fingerprint"]; ok {
 			r.KeyChecked, r.KeyFingerprint = true, str(fp)
 		}
+		if g, ok := req["task_giver"].(map[string]any); ok {
+			role, _ := g["role"].(string)
+			email, _ := g["email"].(string)
+			r.TaskGiver = &TaskGiver{Role: role, Email: email}
+		}
 		if at == "egress" {
 			continue // judged by the server only (the AI domain catalog and its built-in hints)
 		}

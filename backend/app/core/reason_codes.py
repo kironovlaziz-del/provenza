@@ -25,6 +25,8 @@ CODES: Dict[str, str] = {
     "approval.granted": "Held by policy and approved by a person for exactly this call.",
     # held for a person
     "approval.required": "A policy rule holds this tool for a person's approval.",
+    "approval.task_giver": "A policy rule holds this tool for a person's approval unless it is made for a task "
+                           "given by the people it names.",
     "approval.state_changed": "Held again: a person approved this call in another state than the one it "
                               "came in now; that approval is void.",
     # the agent and its chain
@@ -32,6 +34,10 @@ CODES: Dict[str, str] = {
     "chain.halted": "The delegation chain was halted by the circuit breaker (ASI08).",
     "chain.inactive": "The delegation chain is no longer active.",
     "chain.not_member": "The agent is not part of the delegation chain it named.",
+    "chain.delegator_inactive": "An agent that delegated on the way to the chain's root is not active "
+                                "(stopped, suspended, quarantined or revoked).",
+    "chain.stopped_since_delegation": "An agent on the way to the chain's root was stopped after the delegation "
+                                      "was made; lifting the stop does not bring it back - delegate again.",
     "delegation.depth_exceeded": "The delegation chain is deeper than allowed.",
     "delegation.expired": "The delegation the agent acts under has expired.",
     "capability.escalation": "The call needs a capability the delegation did not grant.",
@@ -42,6 +48,8 @@ CODES: Dict[str, str] = {
     "policy.tool_not_allowed": "A policy rule allows only other tools.",
     "policy.model_not_allowed": "A policy rule allows only other models.",
     "policy.action_type_denied": "A policy rule denies this kind of action.",
+    "policy.task_giver_not_allowed": "A policy rule allows this tool only for a task given by the people it "
+                                     "names (by role or e-mail); the call named none, or one given by someone else.",
     # argument rules (tools.arguments, ASI02): which rule, in `checked`
     "argument.missing": "An argument a rule constrains is missing.",
     "argument.not_equal": "An argument is not the value a rule requires (equals).",
@@ -70,6 +78,8 @@ CODES: Dict[str, str] = {
     "task.unsigned": "A task is named only in the agent's own signed request.",
     "task.unknown": "The task named does not exist.",
     "task.ended": "The task named was ended or has expired.",
+    "task.before_stop": "The task named was given before the agent was last stopped; lifting the stop does not "
+                        "bring it back - a person gives it again.",
     "task.outside": "The call is outside the task named (another agent, or a tool it does not include).",
     # direct calls to AI providers (egress actions)
     "egress.invalid": "The egress action does not name its host correctly.",
@@ -91,6 +101,8 @@ CODES: Dict[str, str] = {
     "gateway.upstream_unconfirmed": "The upstream could not confirm the tool or card.",
     "gateway.credential_sealed": "The credential is sealed to the egress proxies; the call must go through one.",
     "gateway.arguments_invalid": "The arguments do not fit the tool's input schema.",
+    "gateway.state_unreadable": "The gateway could not read the state the tool's call depends on; a call whose "
+                                "state is unknown is not run.",
     "gateway.route_unavailable": "No gateway route or enabled AI connection serves the model.",
     # the LLM gateway's own limits
     "provider.not_allowed": "A policy does not allow the AI connection the model is served by.",

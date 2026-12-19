@@ -758,6 +758,42 @@ func (p *Proxy) mcpToolCall(w http.ResponseWriter, r *http.Request, key string, 
 	}
 	planRaw, _ := json.Marshal(plan)
 	m, err := p.srv.plan(ctx, "mcp", key, planRaw)
+	if err == nil && m["decision"] == stateNeeded {
+		// the server judges the call in the state it depends on: its state tool, called here (state.go)
+		sr, _ := m["state_request"].(map[string]any)
+		stateName, _ := sr["name"].(string)
+		stateArgs, _ := sr["arguments"].(map[string]any)
+		if stateArgs == nil {
+			stateArgs = map[string]any{}
+		}
+		var state map[string]any
+		why := "state.credential_missing"
+		if up, ok := p.mcpUpstreamFor(ctx, server, ""); ok && stateName != "" {
+			result, err := up.callTool(ctx, stateName, stateArgs, sr["input_schema"])
+			if err != nil {
+				why = "state.upstream_error"
+				var me *mcpError
+				if errors.As(err, &me) {
+					why = "state." + me.Code
+				}
+			} else {
+				state, why = stateOfResult(result)
+			}
+		}
+		if state != nil {
+			plan["state"] = state
+		} else {
+			if len(why) > 60 {
+				why = why[:60]
+			}
+			plan["state_error"] = why
+		}
+		planRaw, _ = json.Marshal(plan)
+		m, err = p.srv.plan(ctx, "mcp", key, planRaw)
+		if err == nil && m["decision"] == stateNeeded {
+			m = map[string]any{"decision": "refused", "result": textResult("Refused by Provenza: the state was asked for twice")}
+		}
+	}
 	if err != nil {
 		var se *serverError
 		if errors.As(err, &se) {

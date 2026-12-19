@@ -53,13 +53,19 @@ export function AgentRuleBuilder({
     return initial;
   });
 
+  // keys this builder does not edit (task_from, pattern lists, ...) are kept as they are
+  const [kept] = useState<Record<string, unknown>>(() => {
+    const own = new Set<string>([...RULE_META.map((m) => m.kind), "argument_rules"]);
+    return Object.fromEntries(Object.entries(value || {}).filter(([k]) => !own.has(k)));
+  });
+
   const [argRows, setArgRows] = useState<ArgRow[]>(() => {
     const v = value?.argument_rules;
     return Array.isArray(v) ? (v.map(argRowFromRule).filter(Boolean) as ArgRow[]) : [];
   });
 
   useEffect(() => {
-    const rules: Record<string, unknown> = {};
+    const rules: Record<string, unknown> = { ...kept };
     for (const r of rows) {
       const list = toList(r.values);
       if (list.length) rules[r.kind] = list;

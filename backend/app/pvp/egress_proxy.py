@@ -166,11 +166,12 @@ async def check_info(db: AsyncSession, proxy: EgressProxy, check_token: str) -> 
                                                       ActionCheck.org_id == proxy.org_id))).scalar_one_or_none()
     if chk is None or chk.action_type != ACTION_TYPE:
         raise api_error(status.HTTP_404_NOT_FOUND, "egress.unknown_check")
-    from app.pvp import approvals
+    from app.pvp import approvals, proxy_actions
 
     return {"agent_id": chk.agent_id, "chain_id": chk.chain_id, "action_type": chk.action_type,
             "tool_name": chk.tool_name, "input_sha256": chk.input_sha256, "decision": chk.decision,
             "used": chk.used_at is not None, "state_sha256": chk.state_sha256,
+            "task_giver": await proxy_actions.task_giver(db, proxy.org_id, check_token),
             "approval": await approvals.proof_for_check(db, proxy.org_id, check_token)}
 
 

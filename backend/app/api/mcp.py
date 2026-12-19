@@ -359,6 +359,8 @@ class MCPToolOut(BaseModel):
     definition: Dict[str, Any] = {}
     hidden: List[Dict[str, Any]] = []
     hidden_level: str = "clean"
+    # the read-only tool of the same server that reads the state a call depends on (app/pvp/gateway_state.py)
+    state_tool: Optional[str] = None
 
 
 class ApproveToolIn(BaseModel):
@@ -500,7 +502,40 @@ async def list_server_tools(server_id: int, db: AsyncSession = Depends(get_db), 
         served=bool(e and e.status == "approved" and e.pinned_digest == t.digest and t.removed_at is None
                     and server.enabled and hidden_text.level(hidden[t.id]) != "refuse"),
         removed_at=t.removed_at, definition=t.definition or {}, hidden=hidden[t.id],
-        hidden_level=hidden_text.level(hidden[t.id])) for t, e in rows]
+        hidden_level=hidden_text.level(hidden[t.id]), state_tool=t.state_tool) for t, e in rows]
+
+
+class StateToolIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    state_tool: Optional[str] = Field(default=None, min_length=1, max_length=128)   # null: no state is read
+
+
+@admin_router.put("/{server_id}/tools/{tool_id}/state-tool")
+async def set_state_tool(server_id: int, tool_id: int, data: StateToolIn, db: AsyncSession = Depends(get_db),
+                         user: User = Depends(_admin)):
+    """Which tool of the same server reads the state this tool's calls depend
+    on: approved, served as approved and marked read-only (readOnlyHint).
+    The gateway calls it right before the check, with the arguments it takes,
+    and the call - and any approval - is bound to what it returns."""
+    from app.pvp.gateway_state import StateError
+
+    org_id, user_id = user.org_id, user.id
+    server = await _get_server(db, org_id, server_id)
+    tool = await _get_tool(db, server, tool_id)
+    if data.state_tool is not None:
+        if data.state_tool == tool.name:
+            raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "mcp.state_tool_unusable", reason="state.itself")
+        tool.state_tool = data.state_tool
+        try:
+            await MCPGateway(db).state_tool(tool)
+        except StateError as exc:
+            raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "mcp.state_tool_unusable", reason=exc.code)
+    tool.state_tool = data.state_tool
+    exposed_name = tool.exposed_name
+    await db.commit()
+    await AuditService(db).log(org_id, user_id, "mcp_tool", tool_id, "state_tool_set",
+                               {"tool": exposed_name, "state_tool": data.state_tool})
+    return {"tool": exposed_name, "state_tool": data.state_tool}
 
 
 @admin_router.post("/{server_id}/tools/{tool_id}/approve")

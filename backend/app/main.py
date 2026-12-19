@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.pvp.guard import BodyLimitMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.trace_context import TraceContextMiddleware
+from app.core.json_text import JSONTextMiddleware
 from app.api import auth, signing, users, use_cases, incidents, policy_release
 from app.api import providers
 from app.api import audit
@@ -84,6 +85,10 @@ _origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
 # The caller's W3C trace context (traceparent), kept with the checks, actions
 # and LLM calls of the request for the OpenTelemetry export (app/core/trace_context.py)
 app.add_middleware(TraceContextMiddleware)
+
+# A JSON body whose text is not text (a lone UTF-16 surrogate) is refused with
+# 422 before a route reads it (app/core/json_text.py)
+app.add_middleware(JSONTextMiddleware)
 
 # PVP Input Guard, step 1: oversized bodies on the PVP routes are refused
 # before anything reads them (app/pvp/guard.py)

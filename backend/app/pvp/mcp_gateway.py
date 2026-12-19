@@ -36,6 +36,13 @@ What it guarantees, and how:
   the output       NUL characters / oversized structures are refused (they
                    could not even be stored).
 
+The state (approval vs state): a tool with a state_tool - another tool of
+the same server, approved, served and read-only - has the state its call
+depends on read by the gateway right before the check, by calling that tool
+with the arguments it takes (or, for a server whose credential is sealed,
+by the egress proxy). The call is checked, and any approval taken, in that
+state; one that cannot be read is refused (app/pvp/gateway_state.py).
+
 Pending approval (ASI09): the call is recorded as pending and NOT executed;
 the agent is told so. Approvals are given on the recorded action; the same
 call made again after the approval runs once (app/pvp/approvals.py).
@@ -264,24 +271,80 @@ class MCPGateway:
             _live[server.id] = cached
         return cached[1].get(name)
 
+    async def state_tool(self, tool: MCPTool) -> MCPTool:
+        """The tool that reads `tool`'s state: same server, approved and served
+        as approved, and marked read-only by the server."""
+        from app.pvp.gateway_state import StateError
+
+        found = [t for t, s in await self._approved(tool.org_id)
+                 if s.id == tool.server_id and t.name == tool.state_tool]
+        if not found:
+            raise StateError("state.tool_not_served")
+        if ((found[0].definition or {}).get("annotations") or {}).get("readOnlyHint") is not True:
+            raise StateError("state.tool_not_read_only")
+        return found[0]
+
+    async def _read_state(self, tool: MCPTool, server: MCPServer, arguments: Dict[str, Any], agent_id: int):
+        """(state_read for the check, why it could not be read): read here."""
+        from app.pvp import gateway_state
+
+        if not tool.state_tool or tool.exposed_name not in set(own_rights(await self.db.get(Agent, agent_id)).tools):
+            return None, None   # nothing is read for a call the agent holds no right to: it is refused
+        try:
+            reader = await self.state_tool(tool)
+            args = gateway_state.mcp_arguments(reader.definition, arguments)
+            result = await upstream_for(server).call_tool(reader.name, args,
+                                                          (reader.definition or {}).get("inputSchema"))
+            return (gateway_state.from_mcp_result(result), EXECUTOR), None
+        except gateway_state.StateError as exc:
+            return None, exc.code
+        except mcp_client.UpstreamError as exc:
+            return None, f"state.{exc.code}"[:60]
+
     async def plan(self, agent: Agent, name: str, arguments: Dict[str, Any], chain_id: Optional[int],
-                   live_digest: Optional[str], live_error: Optional[str], proxy) -> dict:
+                   live_digest: Optional[str], live_error: Optional[str], proxy,
+                   proxy_read: Optional[Tuple[Optional[dict], Optional[str]]] = None) -> dict:
         """A tool call an egress proxy makes to a server whose credential is
         sealed to it: decided here as call() decides, with the live
-        definition's digest the proxy computed itself from the upstream."""
-        from app.pvp import proxy_actions
+        definition's digest the proxy computed itself from the upstream.
+
+        A tool with a state_tool is not decided until the proxy has read the
+        state: the first answer is `state_needed` with the call to make
+        (nothing checked or recorded yet), and the proxy asks again with
+        what it read (`proxy_read`)."""
+        from app.pvp import gateway_state, proxy_actions
 
         org_id, agent_id = agent.org_id, agent.id
         found = await self._approved(org_id, name)
         if not found:
             raise MCPGatewayError(-32602, f"Unknown tool: {name}")
         tool, server = found[0]
+        state_read, state_error = None, None
+        if tool.state_tool:
+            if proxy_read is None and name in set(own_rights(agent).tools):
+                try:
+                    reader = await self.state_tool(tool)
+                except gateway_state.StateError as exc:
+                    state_error = exc.code
+                else:
+                    return {"decision": "state_needed", "state_request": {
+                        "kind": "mcp", "name": reader.name,
+                        "arguments": gateway_state.mcp_arguments(reader.definition, arguments),
+                        "input_schema": (reader.definition or {}).get("inputSchema")}}
+            elif proxy_read is not None:
+                state, state_error = gateway_state.from_proxy(*proxy_read)
+                state_read = (state, proxy_actions.EXECUTOR) if state is not None else None
+            else:
+                state_error = "state.not_read"
         orc = PVPOrchestrator(self.db)
         check = await orc.check(org_id, PVPActionRequest(
             agent_id=agent_id, chain_id=chain_id, action_type="tool_call", tool_name=name, input=arguments,
-            tool_digest=live_digest), digest_by=proxy_actions.EXECUTOR)
+            tool_digest=live_digest), digest_by=proxy_actions.EXECUTOR, state_read=state_read)
         refusal = None
-        if live_error:
+        if state_error:
+            refusal = Refusal("gateway.state_unreadable",
+                              f"MCP gateway: the state the call depends on could not be read ({state_error})")
+        elif live_error:
             refusal = Refusal("gateway.upstream_unconfirmed",
                               f"MCP gateway: the upstream server could not confirm the tool ({live_error[:100]})")
         elif live_digest != tool.digest:
@@ -326,14 +389,18 @@ class MCPGateway:
             live_error = None if live is not None else "upstream.tool_missing"
         live_digest = digest_of(live) if live is not None else None
 
+        state_read, state_error = await self._read_state(tool, server, arguments, agent_id)
         orc = PVPOrchestrator(self.db)
         check = await orc.check(org_id, PVPActionRequest(
             agent_id=agent_id, chain_id=chain_id, action_type="tool_call", tool_name=name, input=arguments,
-            tool_digest=live_digest), signed_request=signed_request, digest_by=EXECUTOR)
+            tool_digest=live_digest), signed_request=signed_request, digest_by=EXECUTOR, state_read=state_read)
 
         refusal = None
         if await enforcement.enforced(self.db, org_id):
             refusal = Refusal("enforcement.executor_only", "MCP gateway: " + enforcement.REFUSAL)
+        elif state_error:
+            refusal = Refusal("gateway.state_unreadable",
+                              f"MCP gateway: the state the call depends on could not be read ({state_error})")
         elif live_error:
             refusal = Refusal("gateway.upstream_unconfirmed",
                               f"MCP gateway: the upstream server could not confirm the tool ({live_error})")

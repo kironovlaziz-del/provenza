@@ -36,6 +36,10 @@ suspended return to the status they had, unless
   * another active stop still covers them: kept, and that stop now
     restores them when it is lifted.
 Terminated delegation chains stay terminated: the agents start new ones.
+An agent stopped in the middle of a chain is not its root: its chain goes
+on, but every grant through it, and every grant made to it before the stop,
+no longer holds (services/agent_rights.py), also after the lift; a task
+given to it before the stop neither (services/task_mandates.py).
 
 Engaging, lifting and agent creation take one advisory lock per
 organization, so a stop never misses an agent created at the same moment.

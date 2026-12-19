@@ -78,6 +78,9 @@ class ActionContext:
     code: Optional[str] = None       # the reason code of the last rule's verdict
     checked: List[Dict[str, Any]] = field(default_factory=list)   # every argument rule checked
     policy: Optional[str] = None     # the name of the policy whose rules are evaluated now
+    # who gave the task the call is made for (app/services/task_mandates.py), as the
+    # server knows them now: {"role": ..., "email": ...}; None - no task, or not one that counts
+    task_giver: Optional[Dict[str, str]] = None
 
 
 @dataclass
@@ -98,6 +101,8 @@ class ChainView:
     delegation_expires_at: object = None  # datetime or None; None = no time bound
     member: bool = True  # False: the agent is neither the chain's root nor reached by a hop
     root_agent_id: Optional[int] = None
+    # a grant on the way to the root no longer holds (services/agent_rights.py): (code, agent id)
+    blocked: Optional[tuple] = None
 
 
 # Tools that invoke a model and therefore trigger the model-allowlist
@@ -110,6 +115,30 @@ MODEL_ACTION = "model_call"
 
 def _invokes_model(ctx: "ActionContext") -> bool:
     return ctx.action_type == MODEL_ACTION or ctx.tool_name in _MODEL_INVOKING_TOOLS
+
+
+def _texts(v: Any) -> List[str]:
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
+def task_from(spec: Any, tool: Optional[str], giver: Optional[Dict[str, str]]):
+    """A task_from rule: None when it does not apply or the task's giver is one
+    it names; else (effect, why). Malformed rules apply to nothing, as unknown
+    rule keys do."""
+    from app.core.policy_doc import matches
+
+    if not isinstance(spec, dict) or not tool or not matches(tool, _texts(spec.get("tool_patterns"))):
+        return None
+    roles = sorted(set(_texts(spec.get("roles"))))
+    emails = sorted({e.lower() for e in _texts(spec.get("emails"))})
+    if giver is not None and (giver.get("role") in roles or (giver.get("email") or "").lower() in emails):
+        return None
+    # the addresses themselves are not repeated: the agent reads this reason
+    named = "; ".join(x for x in (("roles: " + ", ".join(roles)) if roles else "",
+                                  f"e-mail addresses: {len(emails)}" if emails else "") if x) or "nobody"
+    given = "no task from a person was named" if giver is None else "the task was given by someone else"
+    return ("approval" if spec.get("effect") == "approval" else "deny",
+            f"task_from: {given} (the rule names {named})")
 
 
 def evaluate_custom_rule(rule: Dict[str, Any], ctx: ActionContext) -> str:
@@ -131,6 +160,12 @@ def evaluate_custom_rule(rule: Dict[str, Any], ctx: ActionContext) -> str:
       {"require_approval_tools": ["stripe.charge", "email.send", ...]}
           -> "approval" if the action's tool is in the list (the action
              is otherwise permitted, but a human must approve it first)
+      {"task_from": {"tool_patterns": ["payments.*"], "roles": ["admin"],
+                     "emails": ["cfo@example.com"], "effect": "deny"}}
+          -> for a matching tool, the call must be made for a task a person
+             gave (task mandate) - a person with one of the roles or one of
+             the e-mail addresses; otherwise "deny" (or "approval" with
+             "effect": "approval"). No task at all does not pass either.
 
     Pattern versions (fnmatch, "kb.*"), written by the policy hierarchy
     (services/hier_policy.py), one rule set per level:
@@ -179,6 +214,11 @@ def evaluate_custom_rule(rule: Dict[str, Any], ctx: ActionContext) -> str:
     if "deny_action_types" in rule:
         if ctx.action_type in set(rule.get("deny_action_types") or []):
             return verdict("deny", "policy.action_type_denied")
+    if "task_from" in rule:
+        found = task_from(rule.get("task_from"), tool, ctx.task_giver)
+        if found is not None:
+            effect, ctx.violation = found
+            return verdict(effect, "approval.task_giver" if effect == "approval" else "policy.task_giver_not_allowed")
     if "require_approval_tools" in rule:
         if tool in set(rule.get("require_approval_tools") or []):
             return verdict("approval", "approval.required")
@@ -211,6 +251,12 @@ def check_action(
     if not chain.member:
         return Decision(DENIED, "Agent is not part of this delegation chain", "not_in_chain", boundary=True,
                         code="chain.not_member")
+    if chain.blocked:
+        code, who = chain.blocked
+        why = ("is not active" if code == "chain.delegator_inactive"
+               else "was stopped after the delegation was made; delegate again")
+        return Decision(DENIED, f"A grant on the way to the chain's root no longer holds: agent #{who} {why}",
+                        None, code=code)
 
     # 1. tool allowlist
     if ctx.tool_name and ctx.tool_name not in set(agent.allowed_tools or []):
