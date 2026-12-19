@@ -35,7 +35,7 @@ import dataclasses
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -48,7 +48,7 @@ from app.models.agent import Agent
 from app.models.agent_action import ActionCheck, AgentAction
 from app.models.delegation import ActionNonce, DelegationChain, DelegationHop, DelegationNonce
 from app.pvp.model import (DigestSource, PVPAction, PVPActionRecord, PVPActionRequest, PVPChainBind, PVPCheck,
-                           PVPDelegation, signature_of)
+                           PVPDelegation, StateSource, signature_of)
 from app.pvp import approvals, permits, signed_policy
 from app.services.agent_audit import AgentAudit
 from app.services.agent_policy_engine import ALLOWED, DENIED, PENDING_APPROVAL, Decision
@@ -112,7 +112,8 @@ class PVPOrchestrator:
 
     async def check(self, org_id: int, req: PVPActionRequest, *, require_signature: bool = False,
                     permit: bool = True, signed_request: Optional[PVPActionRequest] = None,
-                    digest_by: Optional[DigestSource] = None) -> PVPCheck:
+                    digest_by: Optional[DigestSource] = None,
+                    state_read: Optional[Tuple[Dict[str, Any], StateSource]] = None) -> PVPCheck:
         """Run the policy engine for a proposed action and issue a single-use
         check bound to exactly this action (agent, chain, tool, input hash,
         capabilities, verdict).
@@ -133,7 +134,11 @@ class PVPOrchestrator:
         digest_by: the gateway or egress proxy that computed req.tool_digest
         itself from the definition it holds or fetched; None - the agent
         reported it. Kept with the digest pinned for the tool at this moment
-        for the action's evidence (PVPToolDefinition)."""
+        for the action's evidence (PVPToolDefinition).
+        state_read: (the state, who read it) - the gateway or egress proxy
+        that read the state the call depends on itself (app/pvp/gateway_state.py);
+        it is what the call is checked, and any approval taken, in, instead of
+        what the agent reported."""
         checked = (await self.db.execute(select(Agent).where(
             Agent.id == req.agent_id, Agent.org_id == org_id))).scalar_one_or_none()
         signed = False
@@ -146,6 +151,9 @@ class PVPOrchestrator:
             await require_attestation(self.db, checked)
         elif require_signature:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="agent.not_found")
+        if state_read is not None:
+            # after the signature: the agent signed what it reported, not what was read
+            req = req.model_copy(update={"state": state_read[0]})
         if req.chain_id is not None:
             # ASI08: trip the chain first if prior events crossed a threshold,
             # so this very request is already refused
@@ -161,16 +169,20 @@ class PVPOrchestrator:
         # before its verdict, so this very call is refused (app/services/containment.py)
         from app.services import containment
         await containment.tripwire(self.db, org_id, req.agent_id, req.tool_name)
+        from app.services import task_mandates
+
         audit = AgentAudit(self.db)
+        # the task a person gave (app/services/task_mandates.py): a call outside
+        # it is refused - before an approval for it could be spent; who gave it
+        # is what task_from rules judge
+        mandate, why, past = await self._mandate(org_id, signed_request or req,
+                                                 agent_signed=signed_request is not None or signed)
         decision = await audit.check(
             org_id=org_id, agent_id=req.agent_id, chain_id=req.chain_id, action_type=req.action_type,
             tool_name=req.tool_name, input_data=req.input,
             tool_version=req.tool_version, tool_digest=req.tool_digest,
+            task_giver=await task_mandates.giver(self.db, mandate) if mandate is not None and why is None else None,
         )
-        # the task a person gave (app/services/task_mandates.py): a call outside
-        # it is refused - before an approval for it could be spent
-        mandate, why, past = await self._mandate(org_id, signed_request or req,
-                                                 agent_signed=signed_request is not None or signed)
         if why is not None and decision.result != DENIED:
             decision = Decision(DENIED, why, "policy_violation", matched_policy_id=decision.matched_policy_id,
                                 checked=decision.checked,
@@ -218,7 +230,8 @@ class PVPOrchestrator:
             chk.mandate_id, chk.mandate_sha256 = mandate.id, mandate.statement_sha256
         # the state the call depends on, as the agent reported it (approval vs state)
         if req.state is not None:
-            chk.state, chk.state_sha256, chk.state_by = req.state, req.state_sha256, "agent"
+            chk.state, chk.state_sha256 = req.state, req.state_sha256
+            chk.state_by = state_read[1] if state_read is not None else "agent"
         definition = await self._tool_definition(org_id, req, digest_by)
         if definition is not None:
             chk.tool_digest, chk.tool_digest_by, chk.tool_pinned_digest = definition
@@ -275,7 +288,8 @@ class PVPOrchestrator:
         if why is None:
             return row, None, False
         # a task that ended or ran out is the person's doing, not the agent reaching past it
-        lapsed = row is not None and (row.status != "active" or not task_mandates.in_force(row))
+        lapsed = row is not None and (row.status != "active" or not task_mandates.in_force(row)
+                                      or code_of(why) == "task.before_stop")
         return row, Refusal(code_of(why) or "task.outside", f"Outside the task a person gave: {why}"), not lapsed
 
     async def verify_signed_request(self, org_id: int, agent: Agent, req: PVPActionRequest) -> None:

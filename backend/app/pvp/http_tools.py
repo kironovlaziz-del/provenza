@@ -38,6 +38,10 @@ Provenza.
                 (Provenza-Permit), so an API behind provenza.permit accepts
                 calls made through Provenza only
   the output    recorded; oversized or malformed structures are withheld
+  the state     a tool with a state_url: the state the call depends on is
+                read here (or by the egress proxy that holds the
+                credential) right before the check, and the call is checked
+                - and any approval taken - in it (app/pvp/gateway_state.py)
 """
 
 import json
@@ -83,6 +87,11 @@ def definition(tool: HttpTool) -> Dict[str, Any]:
            "description": tool.description}
     if getattr(tool, "body_encoding", None) == FORM:
         out["body_encoding"] = FORM
+    if getattr(tool, "state_url", None):
+        # where the state is read decides what an approval is bound to: pinned with the rest
+        out["state_url"] = tool.state_url
+        if tool.state_pointer:
+            out["state_pointer"] = tool.state_pointer
     return out
 
 
@@ -224,20 +233,41 @@ class HttpToolGateway:
                 "input_schema": t.input_schema or {"type": "object"}} for t in rows if t.name in allowed]
         return [d for d in out if servable(d)]   # saved before the hidden-text check existed
 
-    async def _judge(self, agent: Agent, req: PVPActionRequest, executor: str):
+    async def _state(self, agent: Agent, tool: HttpTool, arguments: Dict[str, Any], executor: str,
+                     proxy_read: Optional[Tuple[Optional[dict], Optional[str]]]):
+        """(state_read for the check, why it could not be read) for a tool with a state_url."""
+        from app.pvp import gateway_state
+        from app.services.agent_rights import own_rights
+
+        if not tool.state_url or tool.name not in set(own_rights(agent).tools):
+            return None, None   # nothing is read for a call the agent holds no right to: it is refused
+        if executor != EXECUTOR:
+            state, error = gateway_state.from_proxy(*(proxy_read or (None, "state.not_read")))
+            return ((state, "egress_proxy"), None) if state is not None else (None, error)
+        if (tool.credential_source or "none") != "none":
+            return None, None   # refused below: its credential is sealed to the egress proxies
+        try:
+            return (await gateway_state.read_http(tool, arguments), EXECUTOR), None
+        except gateway_state.StateError as exc:
+            return None, exc.code
+
+    async def _judge(self, agent: Agent, req: PVPActionRequest, executor: str,
+                     proxy_read: Optional[Tuple[Optional[dict], Optional[str]]] = None):
         """The check and everything this gateway refuses before sending. A
         refusal is recorded here and returned; otherwise (None, the context
         to send with). `executor`: this gateway, or the egress proxy that
-        will send it (it holds the credential)."""
+        will send it (it holds the credential). `proxy_read`: (the state,
+        or why not) the egress proxy read for a tool with a state_url."""
         org_id = agent.org_id
         orc = PVPOrchestrator(self.db)
         tool = await self.tool(org_id, req.tool_name)
         await orc.verify_signed_request(org_id, agent, req)
         enforcement.agent_signed.set(True)
         arguments = req.input
+        state_read, state_error = await self._state(agent, tool, arguments, executor, proxy_read)
         check = await orc.check(org_id, req.model_copy(update={
             "action_type": "tool_call", "tool_digest": tool.digest, "signature": None, "pq_signature": None,
-            "nonce": None, "issued_at": None}), signed_request=req, digest_by=EXECUTOR)
+            "nonce": None, "issued_at": None}), signed_request=req, digest_by=EXECUTOR, state_read=state_read)
 
         refusal = None
         if executor == EXECUTOR and await enforcement.enforced(self.db, org_id):
@@ -254,6 +284,9 @@ class HttpToolGateway:
         if problems and not refusal:
             refusal = Refusal("gateway.arguments_invalid",
                               "HTTP tool gateway: arguments refused: " + "; ".join(problems[:5]))
+        if state_error and not refusal:
+            refusal = Refusal("gateway.state_unreadable",
+                              f"HTTP tool gateway: the state the call depends on could not be read ({state_error})")
         built = None
         if not refusal:
             try:
@@ -268,15 +301,30 @@ class HttpToolGateway:
                     "action_id": action.id, "incident_type": None if refusal else check.incident_type}, None
         return None, (orc, check, tool, built, arguments)
 
-    async def plan(self, agent: Agent, req: PVPActionRequest, proxy) -> Dict[str, Any]:
+    async def plan(self, agent: Agent, req: PVPActionRequest, proxy,
+                   proxy_read: Optional[Tuple[Optional[dict], Optional[str]]] = None) -> Dict[str, Any]:
         """The call an egress proxy is to send (app/pvp/proxy_actions.py): judged
         here as call() judges it; the proxy builds the request itself from the
         pinned definition (proxy/internal/egress/tools.go), adds the
         credential sealed to it and reports back. The arguments are the
-        recorded input, as for call()."""
-        from app.pvp import proxy_actions
+        recorded input, as for call().
 
-        refused, ctx = await self._judge(agent, req, proxy_actions.EXECUTOR)
+        A tool with a state_url is not judged until the proxy has read the
+        state: the first answer is `state_needed` with what to read (nothing
+        is checked or recorded yet, the agent's nonce is not spent), and
+        the proxy asks again with what it read (`proxy_read`)."""
+        from app.pvp import gateway_state, proxy_actions
+        from app.services.agent_rights import own_rights
+
+        if proxy_read is None:
+            tool = await self.tool(agent.org_id, req.tool_name)
+            if tool.state_url and req.tool_name in set(own_rights(agent).tools) and \
+                    not argument_problems(tool.input_schema, req.input, tool.url, tool.body_encoding):
+                try:
+                    return {"decision": "state_needed", "state_request": gateway_state.http_request(tool, req.input)}
+                except gateway_state.StateError as exc:
+                    proxy_read = (None, exc.code)
+        refused, ctx = await self._judge(agent, req, proxy_actions.EXECUTOR, proxy_read)
         if refused:
             return refused
         _orc, check, tool, _built, arguments = ctx

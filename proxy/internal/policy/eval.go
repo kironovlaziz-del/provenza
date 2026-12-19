@@ -40,6 +40,15 @@ type Request struct {
 	KeyFingerprint *string
 	ToolVersion    *string
 	ToolDigest     *string
+	// TaskGiver: who gave the task the call is made for, as the server
+	// reported it with the plan; nil - no task (a task_from rule does not pass)
+	TaskGiver *TaskGiver
+}
+
+// TaskGiver: the person who gave an agent the task a call is made for.
+type TaskGiver struct {
+	Role  string
+	Email string
 }
 
 func section(m map[string]any, name string) map[string]any {
@@ -460,7 +469,8 @@ func Evaluate(p *Policy, r Request, now float64) Decision {
 	}
 	mode, entries := p.registry()
 	required := requiredCapabilities(entries, r.ToolName)
-	c := &actionContext{tool: r.ToolName, actionType: r.ActionType, input: inp, capabilities: required}
+	c := &actionContext{tool: r.ToolName, actionType: r.ActionType, input: inp, capabilities: required,
+		taskGiver: r.TaskGiver}
 	d := checkAction(view, capabilities, c, append(hier, p.policies(r.AgentID)...))
 	d.RequiredCapabilities = required
 	if d.Result == Denied || r.ActionType == "proxy" || r.ActionType == modelAction {

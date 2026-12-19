@@ -79,6 +79,22 @@ async def reserve(db: AsyncSession, proxy: EgressProxy, check_token: str, input_
     await db.commit()
 
 
+async def task_giver(db: AsyncSession, org_id: int, check_token: str) -> Optional[Dict[str, str]]:
+    """Who gave the task a check was issued for ({"role", "email"}, as the
+    server knows them now), for an enforcement point judging a task_from rule
+    of the signed policy itself; None - no task."""
+    from sqlalchemy import select
+
+    from app.models.agent_action import ActionCheck
+    from app.models.task_mandate import TaskMandate
+    from app.services import task_mandates
+
+    mandate_id = (await db.execute(select(ActionCheck.mandate_id).where(
+        ActionCheck.token == check_token, ActionCheck.org_id == org_id))).scalar_one_or_none()
+    row = await db.get(TaskMandate, mandate_id) if mandate_id is not None else None
+    return await task_mandates.giver(db, row) if row is not None else None
+
+
 async def allowed(db: AsyncSession, proxy: EgressProxy, check, input_data: Dict[str, Any]) -> Dict[str, Any]:
     """The check fields a proxy needs to judge the action itself under the
     signed policy and to sign its receipt."""
@@ -88,4 +104,5 @@ async def allowed(db: AsyncSession, proxy: EgressProxy, check, input_data: Dict[
             "agent_id": check.agent_id, "chain_id": check.chain_id, "action_type": check.action_type,
             "tool_name": check.tool_name, "input_sha256": content_hash(input_data),
             "state_sha256": check.state_sha256,
+            "task_giver": await task_giver(db, proxy.org_id, check.check_id),
             "approval": await approvals.proof_for_check(db, proxy.org_id, check.check_id)}

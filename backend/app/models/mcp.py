@@ -67,3 +67,6 @@ class MCPTool(Base):
     first_seen_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     last_seen_at = Column(DateTime(timezone=True))
     removed_at = Column(DateTime(timezone=True))        # gone from the server's list at the last sync
+    # the state a call depends on: another read-only tool of the same server (its upstream
+    # name), called by the gateway right before the check (app/pvp/gateway_state.py)
+    state_tool = Column(String(128))

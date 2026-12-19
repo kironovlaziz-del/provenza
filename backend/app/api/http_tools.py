@@ -109,6 +109,15 @@ def _url(v: Optional[str]) -> Optional[str]:
     return url
 
 
+def _pointer(v: Optional[str]) -> Optional[str]:
+    from app.pvp.gateway_state import pointer_problem
+
+    problem = pointer_problem(v)
+    if problem:
+        raise ValueError(problem)
+    return v or None
+
+
 def _schema(v: Optional[dict]) -> Optional[dict]:
     if v is not None and v.get("type", "object") != "object":
         raise ValueError("input_schema must describe an object (the arguments)")
@@ -129,6 +138,19 @@ class HttpToolIn(BaseModel):
     send_permit: bool = True
     body_encoding: Literal["json", "form"] = "json"
     enabled: bool = True
+    # where the state a call depends on is read (app/pvp/gateway_state.py): a GET on the tool's origin
+    state_url: Optional[str] = Field(default=None, max_length=500)
+    state_pointer: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("state_url")
+    @classmethod
+    def _check_state_url(cls, v):
+        return _url(v)
+
+    @field_validator("state_pointer")
+    @classmethod
+    def _check_pointer(cls, v):
+        return _pointer(v)
 
     @field_validator("url")
     @classmethod
@@ -160,6 +182,18 @@ class HttpToolUpdate(BaseModel):
     send_permit: Optional[bool] = None
     body_encoding: Optional[Literal["json", "form"]] = None
     enabled: Optional[bool] = None
+    state_url: Optional[str] = Field(default=None, max_length=500)       # null: no state is read
+    state_pointer: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("state_url")
+    @classmethod
+    def _check_state_url(cls, v):
+        return _url(v)
+
+    @field_validator("state_pointer")
+    @classmethod
+    def _check_pointer(cls, v):
+        return _pointer(v)
 
     @field_validator("url")
     @classmethod
@@ -192,6 +226,8 @@ class HttpToolOut(BaseModel):
     send_permit: bool
     body_encoding: str
     enabled: bool
+    state_url: Optional[str] = None
+    state_pointer: Optional[str] = None
     digest: str
     registry_entry_id: Optional[int]
     created_at: datetime
@@ -204,7 +240,7 @@ def _out(t: HttpTool) -> HttpToolOut:
                        credential_source=t.credential_source,
                        timeout_seconds=t.timeout_seconds, max_response_bytes=t.max_response_bytes,
                        send_permit=t.send_permit, body_encoding=t.body_encoding or "json",
-                       enabled=t.enabled, digest=t.digest,
+                       enabled=t.enabled, state_url=t.state_url, state_pointer=t.state_pointer, digest=t.digest,
                        registry_entry_id=t.registry_entry_id, created_at=t.created_at, updated_at=t.updated_at)
 
 
@@ -218,6 +254,15 @@ def _definition_ok(tool: HttpTool) -> None:
                             problems="; ".join(problems[:5]))
     if (tool.body_encoding or "json") == "form" and tool.method not in ("POST", "PUT", "PATCH"):
         raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "http_tool.form_needs_body")
+    if tool.state_url:
+        from app.pvp.gateway_state import same_origin
+
+        # read with the tool's own credential, if it has one: never sent to another origin
+        if not same_origin(tool.state_url, tool.url):
+            raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "http_tool.state_other_origin")
+        _placeholders_declared(tool.state_url, tool.input_schema)
+    elif tool.state_pointer:
+        raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "http_tool.state_pointer_without_url")
     # what the agent's model reads holds no text a person cannot see (app/pvp/hidden_text.py)
     from app.pvp import hidden_text
 
@@ -265,7 +310,7 @@ async def create_tool(data: HttpToolIn, db: AsyncSession = Depends(get_db), user
                     input_schema=data.input_schema, auth_header=data.auth_header,
                     timeout_seconds=data.timeout_seconds, max_response_bytes=data.max_response_bytes,
                     send_permit=data.send_permit, body_encoding=data.body_encoding, enabled=data.enabled,
-                    digest="", created_by=user_id)
+                    state_url=data.state_url, state_pointer=data.state_pointer, digest="", created_by=user_id)
     _definition_ok(tool)
     try:
         async with db.begin_nested():   # a taken name undoes only this insert
@@ -293,7 +338,7 @@ async def update_tool(tool_id: int, data: HttpToolUpdate, db: AsyncSession = Dep
     tool = await _get(db, org_id, tool_id)
     changes = data.model_dump(exclude_unset=True, exclude={"auth_secret", "clear_secret"})
     for key, value in changes.items():
-        if value is not None or key == "input_schema":
+        if value is not None or key in ("input_schema", "state_url", "state_pointer"):
             setattr(tool, key, value)
     _placeholders_declared(tool.url, tool.input_schema)
     _definition_ok(tool)

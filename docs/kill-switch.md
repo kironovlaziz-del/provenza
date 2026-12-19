@@ -19,6 +19,18 @@ Agents already suspended or quarantined ([automatic containment](containment.md)
 are left out - they were not stopped by this decision. With *End their delegation chains* (default) the active
 and tripped chains the stopped agents root are terminated.
 
+An agent stopped in the middle of a chain cuts off everything it handed
+on: a call whose rights came through it is refused while it is stopped
+(`chain.delegator_inactive`), and a delegation made before the stop does
+not come back when the stop is lifted (`chain.stopped_since_delegation`) -
+resuming is a new grant, not a restore, so the agents delegate again.
+The same holds for a stopped agent's own grant into a chain. Branches of
+the chain that do not pass through the stopped agent keep working.
+
+A task a person gave an agent before its last stop does not come back with
+the lift either (`task.before_stop`): a person gives it again
+([Proof of Authority](proof-of-authority.md)).
+
 A stop also closes what waits on a person for the agents it covers: their
 calls pending approval are denied, and approvals given but not used yet are
 void - an approval decided before the agent's last stop releases nothing,
@@ -94,6 +106,8 @@ For each agent the stop suspended:
   so is an agent whose role now requires a hybrid key it does not have.
 
 Terminated delegation chains stay terminated; the agents start new ones.
+Delegations made before the stop by or to a stopped agent, and tasks given
+to it before the stop, stay cut off: they are made and given again.
 The result is stored on the event (`lift_result`) and shown in the history.
 
 **Retiring a stopped agent** (agent page → Retire) ends the stop that holds

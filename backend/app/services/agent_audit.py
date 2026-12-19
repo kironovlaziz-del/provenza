@@ -144,6 +144,7 @@ class AgentAudit:
             granted_capabilities=rights.capabilities,
             delegation_expires_at=rights.expires_at,
             member=rights.member,
+            blocked=rights.blocked,
         ), rights
 
     async def _custom_policies(self, org_id: int, agent) -> List[dict]:
@@ -185,9 +186,13 @@ class AgentAudit:
         input_data: dict,
         tool_version: Optional[str] = None,
         tool_digest: Optional[str] = None,
+        task_giver: Optional[dict] = None,
     ):
         """Run the policy engine for a proposed action. Returns the
         Decision (does not persist - use record() for that).
+
+        task_giver: who gave the task the call is made for ({"role", "email"},
+        as the server knows them now), for task_from rules; None - no task.
 
         The tools and capabilities the agent holds are its rights in the
         chain, and what the action needs comes from the Tool Registry -
@@ -199,16 +204,16 @@ class AgentAudit:
         from app.pvp import signed_policy
 
         live = await self._evaluate(org_id, agent_id, chain_id, action_type, tool_name, input_data,
-                                    tool_version, tool_digest)
+                                    tool_version, tool_digest, task_giver)
         signed = await signed_policy.in_force(self.db, org_id)
         if signed is None or live.result == DENIED:
             return live
         held = await self._evaluate_signed(signed, org_id, agent_id, chain_id, action_type, tool_name,
-                                           input_data, tool_version, tool_digest)
+                                           input_data, tool_version, tool_digest, task_giver)
         return stricter(live, held, signed.number)
 
     async def _evaluate_signed(self, signed, org_id, agent_id, chain_id, action_type, tool_name, input_data,
-                               tool_version, tool_digest) -> Decision:
+                               tool_version, tool_digest, task_giver=None) -> Decision:
         """The signed policy's verdict (app/pvp/bundle_eval.py), with what only
         the server knows looked up here: the live agent and its key, the rows
         that would carry the call, and the agent's rights in a delegation chain."""
@@ -237,10 +242,11 @@ class AgentAudit:
         return bundle_eval.evaluate(signed, agent_id=agent_id, action_type=action_type, tool_name=tool_name,
                                     input_data=input_data, key_fingerprint=key_fingerprint(live.public_key,
                                                                                            live.pq_public_key),
-                                    tool_version=tool_version, tool_digest=tool_digest, chain=chain)
+                                    tool_version=tool_version, tool_digest=tool_digest, chain=chain,
+                                    task_giver=task_giver)
 
     async def _evaluate(self, org_id, agent_id, chain_id, action_type, tool_name, input_data, tool_version,
-                        tool_digest):
+                        tool_digest, task_giver=None):
         """The working copy's verdict."""
         from app.services.agent_rights import required_capabilities
 
@@ -287,6 +293,7 @@ class AgentAudit:
             action_type=action_type,
             input_data=input_data or {},
             action_capabilities=required,
+            task_giver=task_giver,
         )
         decision = await self._decide(org_id, agent, chain_id, tool_name, input_data, tool_version, tool_digest,
                                       agent_view, chain_view, ctx)

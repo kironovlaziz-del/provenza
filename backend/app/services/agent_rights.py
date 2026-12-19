@@ -16,6 +16,14 @@ Rights only shrink along a chain (monotonic delegation): every hop is
 checked against the delegating agent's rights in the same chain, and every
 agent is additionally capped by its own registration.
 
+Rights live only as long as every grant on the way to the root holds. A
+hop counts only while the agent that made it is active and neither end of
+it has been stopped (kill switch) since it was made: stopping an agent in
+the middle of a chain cuts off everything it handed on, and lifting the
+stop gives none of it back - resuming is a new grant, not a restore, so
+the agents delegate again. Branches that do not pass through the stopped
+agent keep working.
+
 Tools: a hop may name the tools it hands over (a subset of the delegating
 agent's tools). Once a hop on the way named tools, they only narrow from
 there - a hop that names none inherits that list. Until then each agent uses
@@ -33,7 +41,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,6 +65,8 @@ class Rights:
     # True once some hop on the way named its tools: from then on tools only
     # narrow. False = the agent uses its own registered tools.
     tools_narrowed: bool = False
+    # a grant on the way to the root no longer holds: (reason code, agent id)
+    blocked: Optional[Tuple[str, int]] = None
 
 
 def own_rights(agent: Agent) -> Rights:
@@ -83,12 +93,52 @@ def hop_rights(agent: Agent, hop: DelegationHop) -> Rights:
                   expires_at=hop.expires_at, via_hop_id=hop.id, tools_narrowed=narrowed)
 
 
+def _aware(t: Optional[datetime]) -> Optional[datetime]:
+    from datetime import timezone
+
+    return t if t is None or t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+async def _stopped_since(db: AsyncSession, org_id: int, agent_id: int, since: Optional[datetime]) -> bool:
+    from app.services.kill_switch import last_stop_at
+
+    stopped = _aware(await last_stop_at(db, org_id, agent_id))
+    return stopped is not None and since is not None and _aware(since) <= stopped
+
+
+# a chain is never deeper than this; the walk stops here whatever the data says
+MAX_WALK = 64
+
+
+async def grant_refusal(db: AsyncSession, chain: DelegationChain, agent: Agent,
+                        hop: Optional[DelegationHop]) -> Optional[Tuple[str, int]]:
+    """Walk from the agent's incoming hop to the root: (code, agent id) for
+    the first grant that no longer holds, else None."""
+    seen: set = set()
+    current = agent.id
+    while hop is not None and hop.id not in seen and len(seen) < MAX_WALK:
+        seen.add(hop.id)
+        if await _stopped_since(db, chain.org_id, current, hop.created_at):
+            return "chain.stopped_since_delegation", current
+        delegator = hop.from_agent_id
+        state = (await db.execute(select(Agent.status).where(Agent.id == delegator))).scalar_one_or_none()
+        if state != "active":
+            return "chain.delegator_inactive", delegator
+        if await _stopped_since(db, chain.org_id, delegator, hop.created_at):
+            return "chain.stopped_since_delegation", delegator
+        current = delegator
+        hop = await incoming_hop(db, chain.id, current)
+    return None
+
+
 async def rights_in_chain(db: AsyncSession, agent: Agent, chain: Optional[DelegationChain]) -> Rights:
     if chain is None:
         return own_rights(agent)
     hop = await incoming_hop(db, chain.id, agent.id)
     if hop is not None:
-        return hop_rights(agent, hop)
+        rights = hop_rights(agent, hop)
+        rights.blocked = await grant_refusal(db, chain, agent, hop)
+        return rights
     if chain.root_agent_id == agent.id:
         return own_rights(agent)
     return Rights(member=False)

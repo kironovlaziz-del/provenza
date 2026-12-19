@@ -256,6 +256,32 @@ JSON object (4 KB at most); its hash is signed by the agent and by the
 approver, and the receipt carries it. If the state cannot be read, the call
 does not run.
 
+#### Read by the gateway, not reported by the agent
+
+A tool called through Provenza's gateways can have its state read by the
+gateway itself, right before the check - the agent reports nothing, and the
+approval rests on what Provenza read:
+
+- **HTTP tool** (`POST` or `PATCH /api/v1/http-tools`):
+  `state_url` - a `GET` on the same origin as the tool, with the same path
+  placeholders (`https://billing.example/invoices/{invoice}`) - and,
+  optionally, `state_pointer`, a JSON pointer to the part of the answer that
+  counts (`/status`). Both are part of the tool's pinned definition. A tool
+  whose credential is sealed has its state read by the egress proxy that
+  holds the credential.
+- **MCP tool**: another tool of the same server that returns the state -
+  approved, served as approved and marked read-only by the server
+  (`annotations.readOnlyHint`) - set with
+  `PUT /api/v1/mcp-servers/{server}/tools/{tool}/state-tool`
+  (`{"state_tool": "get_invoice"}`). The gateway calls it with the arguments
+  its input schema names.
+
+The state is `{"value": <what was read>}`, 4 KB at most. The approval card
+says that Provenza's gateway read it, and the receipt names the reader
+(`state.by`: `http_gateway`, `mcp_gateway` or `egress_proxy`). A state that
+cannot be read - an error answer, no JSON, the pointer not found - refuses
+the call (`gateway.state_unreadable`).
+
 A tool that reads the state itself can also check the permit against it:
 `PermitVerifier.verify(..., state=...)` (Python) or `verify(token, { state })`
 (JS) refuses a permit for the call in another state (`permit.state_changed`).

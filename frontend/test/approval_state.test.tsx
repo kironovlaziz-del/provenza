@@ -73,6 +73,13 @@ describe("approval vs state on the approval card", () => {
     await waitFor(() => expect(api.approveReviewed).toHaveBeenCalledWith(7, INPUT_SHA, "", null));
   });
 
+  it("says when Provenza's gateway read the state itself", async () => {
+    api.getReviewPacket.mockResolvedValue(packet({ sha256: STATE_SHA, by: "http_gateway", values: { value: "open" } }));
+    await openReview();
+    expect(await screen.findByText("agent_approvals.state_title_gateway")).toBeTruthy();
+    expect(screen.queryByText("agent_approvals.state_title")).toBeNull();
+  });
+
   it("says so when retention erased the values", async () => {
     api.getReviewPacket.mockResolvedValue(packet({ sha256: STATE_SHA, by: "agent", values: null }));
     await openReview();
@@ -82,7 +89,7 @@ describe("approval vs state on the approval card", () => {
   it("has every text in both languages", () => {
     for (const lang of [en, uz]) {
       const s = lang.agent_approvals as unknown as Record<string, string>;
-      for (const k of ["state_title", "state_erased", "state_sha", "state_hint"]) expect(s[k]).toBeTruthy();
+      for (const k of ["state_title", "state_title_gateway", "state_erased", "state_sha", "state_hint"]) expect(s[k]).toBeTruthy();
     }
   });
 });

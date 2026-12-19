@@ -96,6 +96,24 @@ func readAgentRequest(w http.ResponseWriter, r *http.Request) (string, []byte, b
 // planned asks the server; nil when it refused (the agent has its answer then).
 func (p *Proxy) planned(w http.ResponseWriter, r *http.Request, kind, key string, body []byte) *action {
 	m, err := p.srv.plan(r.Context(), kind, key, body)
+	if err == nil && m["decision"] == stateNeeded {
+		// the server judges the call in the state it depends on, read here (state.go)
+		sr, _ := m["state_request"].(map[string]any)
+		var state map[string]any
+		why := "state.unsupported"
+		if sr != nil && sr["kind"] == "http" {
+			state, why = p.readHTTPState(r.Context(), sr)
+		}
+		again, err2 := withState(body, "proxy_state", "proxy_state_error", state, why)
+		if err2 != nil {
+			refuse(w, http.StatusBadRequest, "provenza_body", "the request is not JSON")
+			return nil
+		}
+		m, err = p.srv.plan(r.Context(), kind, key, again)
+		if err == nil && m["decision"] == stateNeeded {
+			m = map[string]any{"decision": policy.Denied, "reason": "the server asked for the state twice"}
+		}
+	}
 	if err != nil {
 		p.serverFailure(w, err)
 		return nil

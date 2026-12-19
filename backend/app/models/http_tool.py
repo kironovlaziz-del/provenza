@@ -34,6 +34,10 @@ class HttpTool(Base):
     send_permit = Column(Boolean, nullable=False, default=True)   # forward the signed permit (body methods)
     # the body of POST / PUT / PATCH: "json", or "form" (application/x-www-form-urlencoded, string arguments)
     body_encoding = Column(String(8), nullable=False, default="json", server_default="json")
+    # the state a call depends on, read by the gateway right before the check (app/pvp/gateway_state.py):
+    # a GET on the tool's origin, placeholders from the arguments; the JSON pointer picks the part that counts
+    state_url = Column(String(500))
+    state_pointer = Column(String(200))
     enabled = Column(Boolean, nullable=False, default=True)
     digest = Column(String(64), nullable=False)               # of the definition; pinned in the Tool Registry
     registry_entry_id = Column(Integer, ForeignKey("tool_registry_entries.id", ondelete="SET NULL"))

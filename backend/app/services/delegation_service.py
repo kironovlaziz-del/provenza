@@ -129,6 +129,11 @@ class DelegationService:
                 await self.db.commit()
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                                     detail="delegation.not_in_chain: the delegating agent is not part of this chain")
+            if parent.blocked:
+                # its own grant no longer holds: it has nothing to hand on
+                code, who = parent.blocked
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                    detail=f"{code}: agent {who} on the way to the chain's root no longer grants this")
             exp = _aware(parent.expires_at)
             if exp is not None and exp <= now:
                 await self._raise_incident(org_id, chain.id, from_agent_id, "delegation_expired", "medium",
@@ -219,6 +224,8 @@ class DelegationService:
             signer_public_key=signer_public_key if signature else None,
             pq_signature=pq_signature if signature else None,
             signer_pq_public_key=signer_pq_public_key if signature else None,
+            # the server's clock, as a stop's: a stop since then cuts this hop off (services/agent_rights.py)
+            created_at=now,
             verified=bool(verified and signature),
         )
         self.db.add(hop)

@@ -34,6 +34,10 @@ word, not the server's: the end statement
 
 or, for a task that was replaced, the statement of the task that replaced it.
 A delegated agent acts under the mandate of its chain's root agent.
+
+A stop (kill switch) ends what was given before it: a task given before the
+agent was last stopped is refused once the stop is lifted (task.before_stop),
+so a person gives it again.
 """
 
 import hashlib
@@ -141,7 +145,8 @@ async def give(db: AsyncSession, user: User, agent_id: int, task: Any, tools: Op
         .values(status="ended", ended_at=now, ended_by=user.id, ended=proof))
     row = TaskMandate(org_id=user.org_id, agent_id=agent.id, user_id=user.id, task=task, tools=tools,
                       expires_at=now + timedelta(hours=hours),
-                      status="active", signed=proof, statement_sha256=statement_sha256(st))
+                      status="active", signed=proof, statement_sha256=statement_sha256(st),
+                      created_at=_now())  # the server's clock, as a stop's (stopped_since_given)
     db.add(row)
     await db.flush()
     await AuditService(db).log(user.org_id, user.id, ENTITY, row.id, "given", {
@@ -205,6 +210,19 @@ async def history(db: AsyncSession, org_id: int, agent_id: int, limit: int = 20)
         .order_by(TaskMandate.id.desc()).limit(limit))).scalars())
 
 
+async def stopped_since_given(db: AsyncSession, row: TaskMandate) -> bool:
+    """A stop ends what was given before it: once lifted, the agent needs a
+    new task (as an approval decided before a stop releases nothing)."""
+    from app.services.kill_switch import last_stop_at
+
+    stopped = await last_stop_at(db, row.org_id, row.agent_id)
+    if stopped is None or row.created_at is None:
+        return False
+    given = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=timezone.utc)
+    stopped = stopped if stopped.tzinfo else stopped.replace(tzinfo=timezone.utc)
+    return given <= stopped
+
+
 async def refusal(db: AsyncSession, org_id: int, mandate_id: int, agent_id: int, chain_id: Optional[int],
                   tool_name: Optional[str], action_type: Optional[str]) -> Tuple[Optional[TaskMandate], Optional[str]]:
     """(the mandate, None) when the call is inside it; (None or it, why) when not."""
@@ -215,6 +233,9 @@ async def refusal(db: AsyncSession, org_id: int, mandate_id: int, agent_id: int,
         return row, Refusal("task.ended", f"task #{row.id} was ended")
     if not in_force(row):
         return row, Refusal("task.ended", f"task #{row.id} expired")
+    if await stopped_since_given(db, row):
+        return row, Refusal("task.before_stop", f"task #{row.id} was given before agent #{row.agent_id} "
+                                                f"was last stopped")
     acting_for = row.agent_id == agent_id
     if not acting_for and chain_id is not None:
         root = (await db.execute(select(DelegationChain.root_agent_id).where(
@@ -225,6 +246,17 @@ async def refusal(db: AsyncSession, org_id: int, mandate_id: int, agent_id: int,
     if row.tools is not None and action_type != "model_call" and tool_name not in row.tools:
         return row, Refusal("task.outside", f"task #{row.id} does not include the tool {tool_name}")
     return row, None
+
+
+async def giver(db: AsyncSession, row: TaskMandate) -> Optional[Dict[str, str]]:
+    """Who gave the task, as the server knows them now - for policy rules on
+    the task's giver (task_from): their role today, not when they signed, so
+    a person who is no longer an administrator gives no administrator's
+    task. None for a person no longer active."""
+    user = await db.get(User, row.user_id)
+    if user is None or user.org_id != row.org_id or (user.status or "active") != "active":
+        return None
+    return {"role": str(user.role or ""), "email": (user.email or "").lower()}
 
 
 def out(row: TaskMandate) -> Dict[str, Any]:

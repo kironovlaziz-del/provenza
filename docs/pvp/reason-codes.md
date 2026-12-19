@@ -51,11 +51,14 @@ stricter verdict is the one whose code and `checked` are given.
 | `ok` | Allowed by every rule that applies. |
 | `approval.granted` | Held by policy and approved by a person for exactly this call. |
 | `approval.required` | A policy rule holds this tool for a person's approval. |
+| `approval.task_giver` | A policy rule holds this tool for a person's approval unless it is made for a task given by the people it names. |
 | `approval.state_changed` | Held again: a person approved this call in another state than the one it came in now; that approval is void. |
 | `agent.inactive` | The agent is not active: stopped (kill switch), suspended, quarantined or revoked. |
 | `chain.halted` | The delegation chain was halted by the circuit breaker (ASI08). |
 | `chain.inactive` | The delegation chain is no longer active. |
 | `chain.not_member` | The agent is not part of the delegation chain it named. |
+| `chain.delegator_inactive` | An agent that delegated on the way to the chain's root is not active (stopped, suspended, quarantined or revoked). |
+| `chain.stopped_since_delegation` | An agent on the way to the chain's root was stopped after the delegation was made; lifting the stop does not bring it back - delegate again. |
 | `delegation.depth_exceeded` | The delegation chain is deeper than allowed. |
 | `delegation.expired` | The delegation the agent acts under has expired. |
 | `capability.escalation` | The call needs a capability the delegation did not grant. |
@@ -65,6 +68,7 @@ stricter verdict is the one whose code and `checked` are given.
 | `policy.tool_not_allowed` | A policy rule allows only other tools. |
 | `policy.model_not_allowed` | A policy rule allows only other models. |
 | `policy.action_type_denied` | A policy rule denies this kind of action. |
+| `policy.task_giver_not_allowed` | A policy rule allows this tool only for a task given by the people it names (by role or e-mail); the call named none, or one given by someone else. |
 | `argument.missing` | An argument a rule constrains is missing. |
 | `argument.not_equal` | An argument is not the value a rule requires (equals). |
 | `argument.not_in_list` | An argument is not one of the values a rule allows (in). |
@@ -88,6 +92,7 @@ stricter verdict is the one whose code and `checked` are given.
 | `task.unsigned` | A task is named only in the agent's own signed request. |
 | `task.unknown` | The task named does not exist. |
 | `task.ended` | The task named was ended or has expired. |
+| `task.before_stop` | The task named was given before the agent was last stopped; lifting the stop does not bring it back - a person gives it again. |
 | `task.outside` | The call is outside the task named (another agent, or a tool it does not include). |
 | `egress.invalid` | The egress action does not name its host correctly. |
 | `egress.host_blocked` | The host is blocked in the organization's AI domain catalog. |
@@ -105,6 +110,7 @@ stricter verdict is the one whose code and `checked` are given.
 | `gateway.upstream_unconfirmed` | The upstream could not confirm the tool or card. |
 | `gateway.credential_sealed` | The credential is sealed to the egress proxies; the call must go through one. |
 | `gateway.arguments_invalid` | The arguments do not fit the tool's input schema. |
+| `gateway.state_unreadable` | The gateway could not read the state the tool's call depends on; a call whose state is unknown is not run. |
 | `gateway.route_unavailable` | No gateway route or enabled AI connection serves the model. |
 | `provider.not_allowed` | A policy does not allow the AI connection the model is served by. |
 | `provider.cloud_not_allowed` | The organization allows only self-hosted AI providers. |

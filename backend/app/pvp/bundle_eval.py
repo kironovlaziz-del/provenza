@@ -57,10 +57,13 @@ def required_capabilities(policy, tool: Optional[str]):
 
 def evaluate(policy, *, agent_id: int, action_type: Optional[str], tool_name: Optional[str], input_data: Any,
              key_fingerprint: Any = UNCHECKED, tool_version: Optional[str] = None,
-             tool_digest: Optional[str] = None, now: Optional[float] = None, chain=None) -> Decision:
+             tool_digest: Optional[str] = None, now: Optional[float] = None, chain=None,
+             task_giver: Optional[dict] = None) -> Decision:
     """The signed policy's verdict. `chain`: (ChainView, Rights, depth limit)
     when the action runs in a delegation chain - the caller computes the
-    agent's rights in it; None: the agent's own rights."""
+    agent's rights in it; None: the agent's own rights. `task_giver`: who
+    gave the task the call is made for ({"role", "email"}), for task_from
+    rules; None - no task (such a rule then does not pass)."""
     from app.pvp.egress import classify_signed
     from app.pvp.egress_proxy import route_rules
     from app.services.agent_rights import own_rights
@@ -105,7 +108,7 @@ def evaluate(policy, *, agent_id: int, action_type: Optional[str], tool_name: Op
             return refusal
     required = required_capabilities(policy, tool_name)
     ctx = ActionContext(tool_name=tool_name, action_type=action_type, input_data=inp,
-                        action_capabilities=required)
+                        action_capabilities=required, task_giver=task_giver)
     decision = check_action(agent_view, chain_view, ctx, hierarchy + policy.policies(agent_id))
     decision.required_capabilities = list(required)
     if decision.result == DENIED or action_type in NO_SUPPLY_CHAIN:

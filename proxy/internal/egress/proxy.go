@@ -655,7 +655,8 @@ func (p *Proxy) judge(chk *checkResult, actionType, tool string, input any, inpu
 	}
 	dec := policy.Evaluate(&policy.Policy{Number: rel.Number, Bundle: rel.Bundle, Manifest: rel.Manifest},
 		policy.Request{AgentID: agentID, ActionType: actionType, ToolName: tool, Input: input, KeyChecked: keyChecked,
-			KeyFingerprint: fingerprint, ToolDigest: chk.ToolDigest}, float64(p.now().Unix()))
+			KeyFingerprint: fingerprint, ToolDigest: chk.ToolDigest, TaskGiver: chk.TaskGiver},
+		float64(p.now().Unix()))
 	if dec.Result == policy.PendingApproval && chk.Approval != nil {
 		_, err := trust.VerifyApproval(chk.Approval, rel.Manifest, trust.Call{AgentID: chk.AgentID,
 			ChainID: chk.ChainID, ActionType: actionType, ToolName: tool, InputSHA256: inputSHA,

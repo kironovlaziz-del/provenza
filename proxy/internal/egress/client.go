@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kironovlaziz-del/provenza/proxy/internal/canon"
+	"github.com/kironovlaziz-del/provenza/proxy/internal/policy"
 )
 
 // Route as the server hands it to proxies (GET /egress-proxy/config).
@@ -209,14 +210,23 @@ type checkResult struct {
 	// (an MCP tool, an A2A card) or pinned (an HTTP tool) - the signed Tool
 	// Registry pins it
 	ToolDigest *string
+	// TaskGiver: who gave the task the call is made for, as the server
+	// reported it (a task_from rule of the signed policy); nil - no task
+	TaskGiver *policy.TaskGiver
 }
 
 func checkOf(m map[string]any) *checkResult {
 	str := func(k string) string { s, _ := m[k].(string); return s }
 	ap, _ := m["approval"].(map[string]any)
-	return &checkResult{Decision: str("decision"), Reason: str("reason"), CheckID: str("check_id"),
+	c := &checkResult{Decision: str("decision"), Reason: str("reason"), CheckID: str("check_id"),
 		AgentID: m["agent_id"], ChainID: m["chain_id"], Tool: str("tool_name"), InputSHA: str("input_sha256"),
 		StateSHA: str("state_sha256"), Approval: ap}
+	if g, ok := m["task_giver"].(map[string]any); ok {
+		role, _ := g["role"].(string)
+		email, _ := g["email"].(string)
+		c.TaskGiver = &policy.TaskGiver{Role: role, Email: email}
+	}
+	return c
 }
 
 // check asks the server on the agent's behalf (mediated mode): the proxy's own

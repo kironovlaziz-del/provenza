@@ -821,11 +821,19 @@ async def proxy_check(data: ProxyCheckIn, request: Request, db: AsyncSession = D
                                           permit=not enforced)
     return {"decision": chk.decision, "reason": chk.reason, "check_id": chk.check_id, "agent_id": req.agent_id,
             "chain_id": None, "state_sha256": chk.state_sha256,
+            "task_giver": await proxy_actions.task_giver(db, proxy.org_id, chk.check_id),
             "approval": await approvals.proof_for_check(db, proxy.org_id, chk.check_id)}
 
 
+class ProxyHttpToolCallIn(HttpToolCallIn):
+    """The agent's request, and - asked again after `state_needed` - the state
+    this proxy read for the tool (app/pvp/gateway_state.py), or why it could not."""
+    proxy_state: Optional[Dict[str, Any]] = None
+    proxy_state_error: Optional[str] = Field(default=None, max_length=60)
+
+
 @proxy_router.post("/http-tools/plan")
-async def proxy_http_tool_plan(data: HttpToolCallIn, request: Request, db: AsyncSession = Depends(get_db),
+async def proxy_http_tool_plan(data: ProxyHttpToolCallIn, request: Request, db: AsyncSession = Depends(get_db),
                                proxy: EgressProxy = Depends(current_proxy),
                                x_agent_key: Optional[str] = Header(None, alias="X-Agent-Key")):
     """An HTTP tool call the agent sent to the proxy (/_tools/call, the body of
@@ -853,7 +861,9 @@ async def proxy_http_tool_plan(data: HttpToolCallIn, request: Request, db: Async
                                mandate_id=data.mandate_id)
     except ValueError as exc:
         raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "pvp.input_rejected", reason=str(exc)[:300])
-    return await HttpToolGateway(db).plan(agent, req, proxy)
+    read = (data.proxy_state, data.proxy_state_error) if data.proxy_state is not None or \
+        data.proxy_state_error is not None else None
+    return await HttpToolGateway(db).plan(agent, req, proxy, read)
 
 
 class LlmPlanIn(BaseModel):
@@ -930,6 +940,9 @@ class McpPlanIn(BaseModel):
     chain_id: Optional[int] = Field(default=None, ge=1, le=2**31 - 1)
     live_digest: Optional[str] = Field(default=None, pattern=HEX64)
     live_error: Optional[str] = Field(default=None, max_length=100)
+    # asked again after `state_needed`: the state this proxy read (app/pvp/gateway_state.py), or why not
+    state: Optional[Dict[str, Any]] = None
+    state_error: Optional[str] = Field(default=None, max_length=60)
 
 
 @proxy_router.post("/mcp/plan")
@@ -948,8 +961,9 @@ async def proxy_mcp_plan(data: McpPlanIn, request: Request, db: AsyncSession = D
     await pvp_guard.admit(request, db, user, protocol="mcp", route="tools/call",
                           identifiers={"tool_name": data.name}, values={"arguments": data.arguments})
     try:
+        read = (data.state, data.state_error) if data.state is not None or data.state_error is not None else None
         return await MCPGateway(db).plan(agent, data.name, data.arguments, data.chain_id, data.live_digest,
-                                         data.live_error, proxy)
+                                         data.live_error, proxy, read)
     except MCPGatewayError as exc:
         return {"decision": "error", "error": {"code": exc.code, "message": exc.message}}
 

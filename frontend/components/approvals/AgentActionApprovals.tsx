@@ -104,7 +104,9 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
         {p.state && (
           <div style={{ margin: "8px 0" }}>
             <div className="hint-text" style={{ fontSize: 12, marginBottom: 6 }}>
-              {t("agent_approvals.state_title", "The state the call depends on, as the agent read it")}
+              {p.state.by === "agent"
+                ? t("agent_approvals.state_title", "The state the call depends on, as the agent read it")
+                : t("agent_approvals.state_title_gateway", "The state the call depends on, read by Provenza's gateway itself")}
             </div>
             {p.state.values ? (
               <pre

@@ -43,6 +43,70 @@ type actionContext struct {
 	input        map[string]any
 	capabilities []string
 	violation    string
+	taskGiver    *TaskGiver // who gave the task the call is made for; nil: no task
+}
+
+// textsOf: the strings of a rule's list (other values are left out, as the server does).
+func textsOf(v any) []string {
+	l, _ := v.([]any)
+	out := []string{}
+	for _, x := range l {
+		if s, ok := x.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func uniqueSorted(l []string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, s := range l {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// taskFrom: a task_from rule (agent_policy_engine.task_from) - "" when it does
+// not apply or the task's giver is one it names; else the effect, and why.
+func taskFrom(spec any, tool string, giver *TaskGiver) (string, string) {
+	m, ok := spec.(map[string]any)
+	if !ok || tool == "" || !matches(tool, textsOf(m["tool_patterns"])) {
+		return "", ""
+	}
+	roles := uniqueSorted(textsOf(m["roles"]))
+	var lowered []string
+	for _, e := range textsOf(m["emails"]) {
+		lowered = append(lowered, strings.ToLower(e))
+	}
+	emails := uniqueSorted(lowered)
+	if giver != nil && (contains(roles, giver.Role) || contains(emails, strings.ToLower(giver.Email))) {
+		return "", ""
+	}
+	var named []string
+	if len(roles) > 0 {
+		named = append(named, "roles: "+strings.Join(roles, ", "))
+	}
+	if len(emails) > 0 {
+		named = append(named, fmt.Sprintf("e-mail addresses: %d", len(emails)))
+	}
+	who := strings.Join(named, "; ")
+	if who == "" {
+		who = "nobody"
+	}
+	given := "the task was given by someone else"
+	if giver == nil {
+		given = "no task from a person was named"
+	}
+	effect := "deny"
+	if m["effect"] == "approval" {
+		effect = "approval"
+	}
+	return effect, "task_from: " + given + " (the rule names " + who + ")"
 }
 
 type customPolicy struct {
@@ -121,6 +185,12 @@ func evaluateCustomRule(rule map[string]any, c *actionContext) string {
 	}
 	if v, ok := rule["deny_action_types"]; ok && containsValue(v, c.actionType) {
 		return "deny"
+	}
+	if v, ok := rule["task_from"]; ok {
+		if effect, why := taskFrom(v, tool, c.taskGiver); effect != "" {
+			c.violation = why
+			return effect
+		}
 	}
 	if v, ok := rule["require_approval_tools"]; ok && containsValue(v, tool) {
 		return "approval"
