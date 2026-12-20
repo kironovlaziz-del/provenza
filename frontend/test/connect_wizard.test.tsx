@@ -4,6 +4,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import ConnectAgentPage from "@/app/(app)/agents/connect/page";
+import { expectAccessible } from "./axe";
 
 const issueEnrollment = vi.fn(async (input: Record<string, unknown>) => ({
   id: 7, state: "open", token: "pvz_enr_x", require_hybrid: input.require_hybrid,
@@ -30,8 +31,9 @@ vi.mock("@/components/EnrollPanel", () => ({
 
 describe("connect an agent", () => {
   it("gives the ticked approved tools and shows the command step", async () => {
-    render(<ConnectAgentPage />);
+    const { container } = render(<ConnectAgentPage />);
     const ask = await screen.findByRole("checkbox", { name: /deepwiki\.ask_wiki_question/ });
+    await expectAccessible(container);
     expect(screen.queryByRole("checkbox", { name: /read_wiki_contents/ })).toBeNull();
     expect(screen.getByText(/1 tool awaits approval and cannot be given yet: deepwiki\.read_wiki_contents/)).toBeTruthy();
     fireEvent.click(ask);

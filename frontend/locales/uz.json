@@ -1743,6 +1743,18 @@
     "sig_revoked_untrusted": "⚠ ISHONCHSIZ: imzo to'g'ri, lekin kalit bekor qilingan va {{time}} dan ishonchsiz ({{reason}}) - bu yozuv undan keyin kelgan."
   },
   "rulebuilder": {
+    "kind_task_from": "Faqat ma'lum odamlar bergan vazifa uchun",
+    "hint_task_from": "Bu yerda ko'rsatilgan vositalar faqat chaqiruv inson agentga bergan vazifa uchun qilinganda ishlaydi - quyidagi rollardan biri yoki e-mail manzillaridan biriga ega inson. Vazifa bo'lmasa yoki uni boshqa odam bergan bo'lsa, chaqiruv rad etiladi yoki tasdiqqa qoldiriladi. Inson hozirgi holati bo'yicha baholanadi.",
+    "tf_tools": "Vositalar (andozalar, vergul bilan)",
+    "tf_roles": "Vazifani shu roldagi inson bergan",
+    "tf_role_admin": "Administrator",
+    "tf_role_approver": "Tasdiqlovchi",
+    "tf_emails": "Yoki shu odamlar (e-mail, vergul bilan)",
+    "tf_effect": "Aks holda",
+    "tf_effect_deny": "Chaqiruvni rad etish",
+    "tf_effect_approval": "Inson tasdig'iga qoldirish",
+    "tf_nobody": "Hech qanday rol yoki manzil ko'rsatilmagan: bu vositalarga har bir chaqiruv rad etiladi yoki tasdiqqa qoldiriladi.",
+    "remove": "O'chirish",
     "empty": "Hozircha qoidalar yo'q. Quyida qo'shing — qoidalarsiz siyosat hamma narsaga ruxsat beradi.",
     "kind_deny_tools": "Muayyan vositalarni bloklash",
     "kind_allow_only_tools": "Faqat shu vositalarga ruxsat",
@@ -3212,6 +3224,10 @@
       "unsynced": "Sinxronlanmagan"
     },
     "mcp": {
+      "state_tool": "Holatni o'qiydi",
+      "state_tool_hint": "Shu serverning faqat o'qish uchun vositasi: shlyuz uni tekshiruvdan oldin o'zi qabul qiladigan argumentlar bilan chaqiradi; tasdiq faqat uning javobi inson ko'rgandek qolsagina amal qiladi.",
+      "state_none": "Holat o'qilmaydi",
+      "state_unusable": "endi tasdiqlanmagan, xizmatda emas yoki faqat o'qish uchun emas - chaqiruvlar rad etiladi",
       "hint": "Agentlar {{url}} manziliga o'z kaliti bilan ulanadi va quyidagi serverlarning faqat tasdiqlangan vositalarini ko'radi. Vosita aniq ta'rifi uchun tasdiqlanadi: server uni o'zgartirsa, qayta tasdiqlanmaguncha to'xtatiladi.",
       "add": "MCP server qo'shish",
       "url": "Server URL",
@@ -3290,7 +3306,16 @@
       "send_permit": "Imzolangan ruxsatnomani chaqiruv bilan yuborish (POST, PUT, PATCH): Provenza ruxsatnoma middleware'idan foydalanadigan API faqat Provenza orqali qilingan chaqiruvlarni qabul qiladi",
       "endpoint": "Manzil",
       "none": "Hali HTTP vositalar yo'q.",
-      "permit_sent": "ruxsatnoma yuboriladi"
+      "permit_sent": "ruxsatnoma yuboriladi",
+      "state_title": "Chaqiruv bog'liq bo'lgan holat (ixtiyoriy)",
+      "state_url": "Holat URL manzili (GET)",
+      "state_pointer": "Javobning qismi (JSON ko'rsatkich)",
+      "state_hint": "Provenza chaqiruvni tekshirishdan oldin shu manzilni o'qiydi - vosita kaliti bilan, vosita manbasida, o'rinbosarlar argumentlardan to'ldiriladi - va tasdiq faqat holat inson ko'rgandek qolsagina amal qiladi. Butun javobni olish uchun ko'rsatkichni bo'sh qoldiring yoki muhim qismini ko'rsating, masalan /status.",
+      "state_other_origin": "Holat URL manzili vosita URL manzili bilan bir xil manbada bo'lishi kerak.",
+      "state_placeholder": "Holat URL manzilida kirish sxemasida e'lon qilinmagan o'rinbosar bor.",
+      "pointer_format": "JSON ko'rsatkich / bilan boshlanadi (masalan /status).",
+      "state_read": "Holat GET {{url}} manzilidan o'qiladi",
+      "state_edit": "Holat"
     },
     "lockdown": {
       "title": "Agentlarni tarmoqda cheklash",

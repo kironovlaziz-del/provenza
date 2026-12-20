@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OtelPanel } from "@/app/(app)/export-keys/OtelPanel";
 import type { OtelExportT } from "@/lib/otel_export_api";
+import { expectAccessible } from "./axe";
 
 const off = (): OtelExportT => ({
   enabled: false, endpoint: null, logs_url: null, outbound_host: null, header_name: null, header_set: false,
@@ -38,8 +39,9 @@ beforeEach(() => {
 describe("OpenTelemetry panel", () => {
   it("sets the export up with a header whose value is sent once", async () => {
     current = off();
-    render(<OtelPanel />);
+    const { container } = render(<OtelPanel />);
     expect(await screen.findByText("not set up")).toBeTruthy();
+    await expectAccessible(container);
     fireEvent.click(screen.getByRole("button", { name: "Set up" }));
     const save = screen.getByRole("button", { name: "Test and save" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);                                   // no endpoint yet

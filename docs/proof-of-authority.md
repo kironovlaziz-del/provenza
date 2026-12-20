@@ -40,9 +40,9 @@ so a person gives it again.
 
 Some tools should run only for a task given by the right people: payments
 only for a task from finance, a production change only for a task from an
-administrator. An agent policy rule says so - set through the API
-(`POST /api/v1/agents/policies/`); the Agent policies page keeps it when the
-policy is edited there:
+administrator. An agent policy rule says so - on the Agent Policies page
+(**Only for a task from certain people**), or through the API
+(`POST /api/v1/agents/policies/`):
 
 ```json
 {"task_from": {"tool_patterns": ["payments.*"], "roles": ["admin"],

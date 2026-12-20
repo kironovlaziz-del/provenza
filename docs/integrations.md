@@ -262,7 +262,7 @@ A tool called through Provenza's gateways can have its state read by the
 gateway itself, right before the check - the agent reports nothing, and the
 approval rests on what Provenza read:
 
-- **HTTP tool** (`POST` or `PATCH /api/v1/http-tools`):
+- **HTTP tool** (Gateways → HTTP tools → **State**, or `POST`/`PATCH /api/v1/http-tools`):
   `state_url` - a `GET` on the same origin as the tool, with the same path
   placeholders (`https://billing.example/invoices/{invoice}`) - and,
   optionally, `state_pointer`, a JSON pointer to the part of the answer that
@@ -271,7 +271,8 @@ approval rests on what Provenza read:
   holds the credential.
 - **MCP tool**: another tool of the same server that returns the state -
   approved, served as approved and marked read-only by the server
-  (`annotations.readOnlyHint`) - set with
+  (`annotations.readOnlyHint`) - chosen under the tool on Gateways → MCP
+  tools (**State read by**), or set with
   `PUT /api/v1/mcp-servers/{server}/tools/{tool}/state-tool`
   (`{"state_tool": "get_invoice"}`). The gateway calls it with the arguments
   its input schema names.
