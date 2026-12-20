@@ -370,13 +370,31 @@ def check_handover(h, org_id=None):
     return old_fp, new_fp, st
 
 
+_FP_BODY = re.compile(r"[A-Za-z0-9+/]{43}")
+
+
+def norm_fingerprint(text):
+    """A key fingerprint as a person types it: "SHA256:" + base64 of SHA-256,
+    the prefix in any case or left out, padding or not. The same key in the one
+    form every fingerprint here is compared in; anything else stays as it was
+    (and matches nothing). The offline page (tools/verifier) does the same."""
+    s = str(text or "").strip()
+    body = s[7:] if s[:7].lower() == "sha256:" else s
+    body = body.rstrip("=")
+    return "SHA256:" + body if _FP_BODY.fullmatch(body) else s
+
+
+# the options that take a key fingerprint (main() below)
+_FP_OPTIONS = ("fingerprint", "publishing_key", "proxy_fingerprint", "approver_passkey", "passkey", "agent_fingerprint")
+
+
 class Trust:
     """Fingerprints the user trusts, with where each one came from."""
 
     def __init__(self, fingerprints=None, pinned=None):
         self.sources = {}
         for fp in fingerprints or []:
-            self.sources.setdefault(fp.strip(), "--fingerprint")
+            self.sources.setdefault(norm_fingerprint(fp), "--fingerprint")
         if pinned:
             self.sources.setdefault(pinned, "the pinned checkpoint file")
 
@@ -2892,6 +2910,12 @@ def main(argv=None) -> int:
     sc.add_argument("--require-all", action="store_true",
                     help="fail (exit 1) unless every enforcement point answered")
     args = p.parse_args(argv)
+    for name in _FP_OPTIONS:   # SHA256:... with or without its prefix
+        v = getattr(args, name, None)
+        if isinstance(v, list):
+            setattr(args, name, [norm_fingerprint(x) for x in v])
+        elif isinstance(v, str):
+            setattr(args, name, norm_fingerprint(v))
     try:
         return {"verify": cmd_verify, "checkpoint": cmd_checkpoint, "consistency": cmd_consistency,
                 "receipt": cmd_receipt, "trace": cmd_trace, "release": cmd_release,

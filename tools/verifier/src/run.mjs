@@ -10,14 +10,20 @@
 //              server's word) | "failed" | "unreadable"
 //     options  {fingerprints: [audit keys you trust], passkeys: [...],
 //               agentFingerprint, nonce, requireAll, publishingKeys: [...],
-//               rekorKeys: [PEM, ...], pinned: the text of a checkpoint you saved}
+//               rekorKeys: [PEM, ...], pinned: the text of a checkpoint you saved,
+//               trustSource: how the trust chain names where your audit keys
+//               came from (default "--fingerprint", as the Python tool prints)}
+//     A fingerprint may be given without its "SHA256:" prefix.
+//     trustFailed  true when the file is refused because a key you trust did
+//                  not sign it (the trust chain says why), not because it broke
+//     unused   the options given that this kind of file does not use
 
 import {
   checkAuthority, checkCompleteness, checkStop, checkStopCheck, firstIsGenesis, pointName, when,
 } from "./authority.mjs";
 import {
   Fail, Trust, TrustFail, checkCheckpoint, checkConsistency, checkProof, checkReceipt, checkRelease, fingerprint,
-  handoverLinks, passkeyFingerprint, requireTrust, signerOf, trustReport,
+  handoverLinks, normFingerprint, passkeyFingerprint, requireTrust, signerOf, trustReport,
 } from "./core.mjs";
 import { JsonError, at, canonical, get, numValue, parse, pget, show, truthy } from "./json.mjs";
 import { checkIncident, checkPublications, checkRevocations, checkTrace, rekorLogs, requireRekor } from "./more.mjs";
@@ -393,17 +399,42 @@ function pems(v) {
 
 function options(opts) {
   const list = (v) => (Array.isArray(v) ? v : (v ? String(v).split(/[\s,]+/) : [])).map((x) => x.trim()).filter(Boolean);
+  const fps = (v) => list(v).map(normFingerprint);
+  const agent = (opts.agentFingerprint || "").trim();
   return {
-    trust: new Trust(list(opts.fingerprints)),
-    passkeys: list(opts.passkeys),
-    proxyFingerprints: list(opts.proxyFingerprints),
-    agentFingerprint: (opts.agentFingerprint || "").trim() || null,
+    trust: new Trust(list(opts.fingerprints), null, opts.trustSource || "--fingerprint"),
+    passkeys: fps(opts.passkeys),
+    proxyFingerprints: fps(opts.proxyFingerprints),
+    agentFingerprint: agent ? normFingerprint(agent) : null,
     nonce: (opts.nonce || "").trim() || null,
     requireAll: !!(opts.requireAll || opts.requireFull),
-    publishingKeys: list(opts.publishingKeys),
+    publishingKeys: fps(opts.publishingKeys),
     rekorKeys: pems(opts.rekorKeys),
     pinned: null,
   };
+}
+
+// Which options each kind of file uses (RUN above, and what tools/provenza_audit.py
+// takes for it). An option given for a file that does not use it changes
+// nothing; the result says so, rather than leaving the person to think it was checked.
+const USES = {
+  fingerprints: Object.keys(KINDS).filter((k) => k !== "release"),
+  passkeys: ["receipt", "release", "authority", "incident", "stop", "stop_check"],
+  agentFingerprint: ["receipt", "authority", "incident"],
+  nonce: ["stop_check"],
+  publishingKeys: ["checkpoint", "consistency"],
+  rekorKeys: ["checkpoint", "consistency"],
+  pinned: ["consistency"],
+  requireAll: ["authority", "completeness", "incident", "revocations", "stop", "stop_check", "checkpoint", "consistency"],
+};
+
+function unusedOptions(kind, o, opts) {
+  const given = {
+    fingerprints: o.trust.size > 0, passkeys: o.passkeys.length > 0, agentFingerprint: o.agentFingerprint !== null,
+    nonce: o.nonce !== null, publishingKeys: o.publishingKeys.length > 0, rekorKeys: o.rekorKeys.length > 0,
+    pinned: typeof opts.pinned === "string" && opts.pinned.trim() !== "", requireAll: o.requireAll,
+  };
+  return Object.keys(USES).filter((k) => given[k] && !USES[k].includes(kind));
 }
 
 /** Check one file. Never throws: every outcome is in the result. */
@@ -429,20 +460,25 @@ export function verify(text, opts = {}) {
         lines: [], gaps: [], notes: [], trust: [] };
     }
   }
+  const unused = unusedOptions(kind, o, opts);
   try {
     const r = RUN[kind](doc, o);
     const gaps = r.gaps || [];
     const failed = gaps.length > 0 && !!r.failIfGaps;
     const notes = r.notes || [];
     return { kind, status: failed ? "failed" : (gaps.length ? "gaps" : "verified"), headline: r.headline,
-      lines: r.lines || [], timeline: r.timeline || [], gaps, notes, trust: [], unpinned: notes.includes(NOTE_NO_PIN) };
+      lines: r.lines || [], timeline: r.timeline || [], gaps, notes, trust: [], unpinned: notes.includes(NOTE_NO_PIN),
+      unused };
   } catch (e) {
     if (e instanceof TrustFail) {
-      return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: e.lines };
+      return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: e.lines,
+        trustFailed: true, unused };
     }
-    if (e instanceof Fail) return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: [] };
+    if (e instanceof Fail) {
+      return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: [], unused };
+    }
     // what the Python tool reports as a malformed file
     return { kind, status: "failed", headline: `malformed file: ${e && e.message ? e.message : String(e)}`,
-      lines: [], gaps: [], notes: [], trust: [] };
+      lines: [], gaps: [], notes: [], trust: [], unused };
   }
 }

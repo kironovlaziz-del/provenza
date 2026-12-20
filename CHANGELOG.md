@@ -48,6 +48,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The offline verifier page no longer says a file "was changed" when it is refused only because a key you trust did not sign it: it says so, and asks you to compare the fingerprint you entered. The trust chain names "what you entered" rather than the command-line `--fingerprint`, and a field the file's kind does not use is named under Notes instead of being dropped silently.
+- `provenza_audit.py` and the offline verifier page take a key fingerprint with or without its `SHA256:` prefix.
 - An Agent Manifest is revoked (`ARTIFACT_CHANGE`) as soon as what it binds changes - a tool of its catalog changed upstream, withdrawn or removed, the agent's tools, team, role or identity, the approval requirement - not only when a new one is downloaded; a check every five minutes catches changes made without an audit record. [docs/agent-manifest.md](docs/agent-manifest.md#the-tool-catalog) now states how to recompute the tool catalog's hashes.
 - The action columns of the HTTP tool and MCP server tables have a name for screen readers.
 - Lifting a stop no longer brings back delegations made by or to the stopped agent, or tasks given to it, before the stop: they are made and given again (`chain.stopped_since_delegation`, `chain.delegator_inactive`, `task.before_stop`).

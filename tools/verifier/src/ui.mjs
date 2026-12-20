@@ -18,7 +18,7 @@ const T = {
     check: "Check",
     pinsTitle: "What you trust (optional, but it is what turns \"untouched\" into \"from them\")",
     audit: "Audit key fingerprints you trust",
-    auditHelp: "From the organization (its Audit Log page, or where it published it) - never from the file itself. SHA256:…, one per line.",
+    auditHelp: "From the organization (its Audit Log page, or where it published it) - never from the file itself. One per line (SHA256:…, with or without SHA256:).",
     passkeys: "Administrator or approver passkey fingerprints you trust",
     passkeysHelp: "From the people themselves (My profile → Passkeys). One per line.",
     agent: "The agent's key fingerprint",
@@ -42,6 +42,9 @@ const T = {
     sumFailed: "Something in this file does not hold: it was changed, or it is not what it says. Do not rely on it.",
     sumUnreadable: "This is not a Provenza evidence file this page can read.",
     sumUnpinned: "Who signed it is not checked yet: add the organization's audit key fingerprint under \"What you trust\" and check again.",
+    sumUntrusted: "It is not signed by a key you said you trust, so it is not shown to come from them. Compare the fingerprint you entered with the one the organization gives: a wrong or outdated fingerprint is the usual cause. If they match, do not rely on this file.",
+    youEntered: "what you entered",
+    unused: "Not used for this kind of file, so not checked",
     kind: "What it is",
     details: "What was checked",
     notProven: "Not proven",
@@ -61,7 +64,7 @@ const T = {
     check: "Tekshirish",
     pinsTitle: "Nimaga ishonasiz (ixtiyoriy, lekin aynan bu \"o'zgarmagan\"ni \"ulardan\"ga aylantiradi)",
     audit: "Siz ishonadigan audit kaliti barmoq izlari",
-    auditHelp: "Tashkilotning o'zidan (Audit jurnali sahifasi yoki u e'lon qilgan joy) - hech qachon faylning o'zidan emas. SHA256:…, har biri alohida qatorda.",
+    auditHelp: "Tashkilotning o'zidan (Audit jurnali sahifasi yoki u e'lon qilgan joy) - hech qachon faylning o'zidan emas. Har biri alohida qatorda (SHA256:…, SHA256: bilan yoki usiz).",
     passkeys: "Siz ishonadigan administrator yoki tasdiqlovchi passkey barmoq izlari",
     passkeysHelp: "Odamlarning o'zidan (Mening profilim → Passkeylar). Har biri alohida qatorda.",
     agent: "Agent kalitining barmoq izi",
@@ -85,6 +88,9 @@ const T = {
     sumFailed: "Bu fayldagi nimadir to'g'ri emas: u o'zgartirilgan yoki o'zi aytgan narsa emas. Unga tayanmang.",
     sumUnreadable: "Bu sahifa o'qiy oladigan Provenza dalil fayli emas.",
     sumUnpinned: "Kim imzolagani hali tekshirilmagan: \"Nimaga ishonasiz\" bo'limiga tashkilotning audit kaliti barmoq izini qo'shing va qayta tekshiring.",
+    sumUntrusted: "U siz ishonaman degan kalit bilan imzolanmagan, shuning uchun uning o'sha tashkilotdan ekani ko'rsatilmagan. Kiritgan barmoq izingizni tashkilot bergani bilan solishtiring: odatda sabab - noto'g'ri yoki eskirgan barmoq izi. Agar ular mos kelsa, bu faylga tayanmang.",
+    youEntered: "siz kiritgan",
+    unused: "Bu turdagi fayl uchun ishlatilmaydi, shuning uchun tekshirilmadi",
     kind: "Bu nima",
     details: "Nima tekshirildi",
     notProven: "Isbotlanmagan",
@@ -109,6 +115,12 @@ const KINDS_UZ = {
   incident: "Hodisa to'plami (incident bundle)",
   revocations: "Agent Manifest bekor qilishlar ro'yxati",
   trace: "TRACE ishonch yozuvi",
+};
+
+// the field each option of verify() comes from, by its label on the page
+const FIELD_LABEL = {
+  fingerprints: (t) => t.audit, passkeys: (t) => t.passkeys, agentFingerprint: (t) => t.agent, nonce: (t) => t.nonce,
+  publishingKeys: (t) => t.publishing, rekorKeys: (t) => t.rekor, pinned: (t) => t.pinned, requireAll: (t) => t.requireAll,
 };
 
 let lang = (navigator.language || "en").toLowerCase().startsWith("uz") ? "uz" : "en";
@@ -148,6 +160,7 @@ function check(text) {
     fingerprints: $("pin-audit").value, passkeys: $("pin-passkeys").value,
     agentFingerprint: $("pin-agent").value, nonce: $("pin-nonce").value, requireAll: $("require-all").checked,
     publishingKeys: $("pin-publishing").value, rekorKeys: $("pin-rekor").value, pinned: pinnedText,
+    trustSource: T[lang].youEntered,
   };
   const r = verify(text, opts);
   const out = $("result");
@@ -156,8 +169,9 @@ function check(text) {
   const t = T[lang];
   const head = el("div", "verdict");
   head.append(el("div", "badge", t[r.status]));
-  head.append(el("p", "summary", { verified: t.sumVerified, gaps: t.sumGaps, failed: t.sumFailed,
-    unreadable: t.sumUnreadable }[r.status]));
+  // refused for a key you trust that did not sign it: the file itself may be whole
+  head.append(el("p", "summary", r.trustFailed ? t.sumUntrusted : { verified: t.sumVerified, gaps: t.sumGaps,
+    failed: t.sumFailed, unreadable: t.sumUnreadable }[r.status]));
   if (r.unpinned && r.status !== "failed") head.append(el("p", "summary", t.sumUnpinned));
   out.append(head);
   if (r.kind) {
@@ -171,7 +185,9 @@ function check(text) {
   if (r.timeline && r.timeline.length) out.append(section(t.timeline, r.timeline, "timeline"));
   if (r.gaps.length) out.append(section(t.notProven, r.gaps, "gaps"));
   if (r.trust.length) out.append(section(t.trustChain, r.trust, "trust"));
-  if (r.notes.length) out.append(section(t.notes, r.notes, "notes"));
+  const notes = [...r.notes];
+  if (r.unused && r.unused.length) notes.push(`${t.unused}: ${r.unused.map((k) => FIELD_LABEL[k](t).split(" (")[0]).join("; ")}`);
+  if (notes.length) out.append(section(t.notes, notes, "notes"));
   out.hidden = false;
   out.scrollIntoView({ behavior: "smooth", block: "start" });
 }

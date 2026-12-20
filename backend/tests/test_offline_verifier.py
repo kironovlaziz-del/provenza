@@ -199,8 +199,23 @@ def test_pins_given_or_wrong(tmp_path):
         ("authority, unknown passkey", "authority", approved, {"passkeys": ["SHA256:" + "B" * 43]}),
         ("authority, wrong agent key", "authority", approved, {"agentFingerprint": "SHA256:" + "C" * 43}),
         ("authority, require full", "authority", approved, {"requireAll": True}),
+        ("receipt, audit key without SHA256:", "receipt", receipt, {"fingerprints": [audit_fp[7:]]}),
+        ("authority, keys in lower case, no prefix", "authority", approved,
+         {"fingerprints": ["sha256:" + audit_fp[7:]], "passkeys": [p[7:] for p in passkeys]}),
     ]
     _cross(tmp_path, cases, mutants=0)
+
+
+def test_a_fingerprint_without_its_prefix_is_the_same_key(tmp_path):
+    receipt = json.loads((SAMPLES / "receipt-allowed.json").read_text())
+    fp = receipt["audit_proof"]["checkpoint"]["key_fingerprint"]
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(receipt))
+    for given in (fp, fp[7:], "sha256:" + fp[7:], fp[7:] + "="):
+        assert _py("receipt", path, {"fingerprints": [given]}) == (True, False), given
+    assert _py("receipt", path, {"fingerprints": ["A" * 43]})[0] is False
+    assert tool.norm_fingerprint(" " + fp[7:] + " ") == fp
+    assert tool.norm_fingerprint("not a fingerprint") == "not a fingerprint"
 
 
 # ---------------------------------------------------------------------------- the audit vectors

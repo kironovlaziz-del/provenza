@@ -5933,10 +5933,16 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       this.lines = lines2;
     }
   };
+  function normFingerprint(text) {
+    const s = String(text || "").trim();
+    const m = /^sha256:(.*)$/i.exec(s);
+    const body = (m ? m[1] : s).replace(/=+$/, "");
+    return /^[A-Za-z0-9+/]{43}$/.test(body) ? "SHA256:" + body : s;
+  }
   var Trust = class {
-    constructor(fingerprints = [], pinned = null) {
+    constructor(fingerprints = [], pinned = null, source = "--fingerprint") {
       this.sources = /* @__PURE__ */ new Map();
-      for (const fp of fingerprints) if (fp && fp.trim()) this.sources.set(fp.trim(), "--fingerprint");
+      for (const fp of fingerprints) if (fp && fp.trim()) this.sources.set(normFingerprint(fp), source);
       if (pinned && !this.sources.has(pinned)) this.sources.set(pinned, "the pinned checkpoint file");
     }
     get size() {
@@ -8077,17 +8083,42 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
   }
   function options(opts) {
     const list2 = (v) => (Array.isArray(v) ? v : v ? String(v).split(/[\s,]+/) : []).map((x) => x.trim()).filter(Boolean);
+    const fps = (v) => list2(v).map(normFingerprint);
+    const agent = (opts.agentFingerprint || "").trim();
     return {
-      trust: new Trust(list2(opts.fingerprints)),
-      passkeys: list2(opts.passkeys),
-      proxyFingerprints: list2(opts.proxyFingerprints),
-      agentFingerprint: (opts.agentFingerprint || "").trim() || null,
+      trust: new Trust(list2(opts.fingerprints), null, opts.trustSource || "--fingerprint"),
+      passkeys: fps(opts.passkeys),
+      proxyFingerprints: fps(opts.proxyFingerprints),
+      agentFingerprint: agent ? normFingerprint(agent) : null,
       nonce: (opts.nonce || "").trim() || null,
       requireAll: !!(opts.requireAll || opts.requireFull),
-      publishingKeys: list2(opts.publishingKeys),
+      publishingKeys: fps(opts.publishingKeys),
       rekorKeys: pems(opts.rekorKeys),
       pinned: null
     };
+  }
+  var USES = {
+    fingerprints: Object.keys(KINDS).filter((k) => k !== "release"),
+    passkeys: ["receipt", "release", "authority", "incident", "stop", "stop_check"],
+    agentFingerprint: ["receipt", "authority", "incident"],
+    nonce: ["stop_check"],
+    publishingKeys: ["checkpoint", "consistency"],
+    rekorKeys: ["checkpoint", "consistency"],
+    pinned: ["consistency"],
+    requireAll: ["authority", "completeness", "incident", "revocations", "stop", "stop_check", "checkpoint", "consistency"]
+  };
+  function unusedOptions(kind, o, opts) {
+    const given = {
+      fingerprints: o.trust.size > 0,
+      passkeys: o.passkeys.length > 0,
+      agentFingerprint: o.agentFingerprint !== null,
+      nonce: o.nonce !== null,
+      publishingKeys: o.publishingKeys.length > 0,
+      rekorKeys: o.rekorKeys.length > 0,
+      pinned: typeof opts.pinned === "string" && opts.pinned.trim() !== "",
+      requireAll: o.requireAll
+    };
+    return Object.keys(USES).filter((k) => given[k] && !USES[k].includes(kind));
   }
   function verify(text, opts = {}) {
     let doc;
@@ -8132,6 +8163,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         };
       }
     }
+    const unused = unusedOptions(kind, o, opts);
     try {
       const r = RUN[kind](doc, o);
       const gaps = r.gaps || [];
@@ -8146,13 +8178,26 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         gaps,
         notes,
         trust: [],
-        unpinned: notes.includes(NOTE_NO_PIN)
+        unpinned: notes.includes(NOTE_NO_PIN),
+        unused
       };
     } catch (e) {
       if (e instanceof TrustFail) {
-        return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: e.lines };
+        return {
+          kind,
+          status: "failed",
+          headline: e.message,
+          lines: [],
+          gaps: [],
+          notes: [],
+          trust: e.lines,
+          trustFailed: true,
+          unused
+        };
       }
-      if (e instanceof Fail) return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: [] };
+      if (e instanceof Fail) {
+        return { kind, status: "failed", headline: e.message, lines: [], gaps: [], notes: [], trust: [], unused };
+      }
       return {
         kind,
         status: "failed",
@@ -8160,7 +8205,8 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
         lines: [],
         gaps: [],
         notes: [],
-        trust: []
+        trust: [],
+        unused
       };
     }
   }
@@ -8176,7 +8222,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       check: "Check",
       pinsTitle: 'What you trust (optional, but it is what turns "untouched" into "from them")',
       audit: "Audit key fingerprints you trust",
-      auditHelp: "From the organization (its Audit Log page, or where it published it) - never from the file itself. SHA256:\u2026, one per line.",
+      auditHelp: "From the organization (its Audit Log page, or where it published it) - never from the file itself. One per line (SHA256:\u2026, with or without SHA256:).",
       passkeys: "Administrator or approver passkey fingerprints you trust",
       passkeysHelp: "From the people themselves (My profile \u2192 Passkeys). One per line.",
       agent: "The agent's key fingerprint",
@@ -8200,6 +8246,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       sumFailed: "Something in this file does not hold: it was changed, or it is not what it says. Do not rely on it.",
       sumUnreadable: "This is not a Provenza evidence file this page can read.",
       sumUnpinned: `Who signed it is not checked yet: add the organization's audit key fingerprint under "What you trust" and check again.`,
+      sumUntrusted: "It is not signed by a key you said you trust, so it is not shown to come from them. Compare the fingerprint you entered with the one the organization gives: a wrong or outdated fingerprint is the usual cause. If they match, do not rely on this file.",
+      youEntered: "what you entered",
+      unused: "Not used for this kind of file, so not checked",
       kind: "What it is",
       details: "What was checked",
       notProven: "Not proven",
@@ -8218,7 +8267,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       check: "Tekshirish",
       pinsTitle: `Nimaga ishonasiz (ixtiyoriy, lekin aynan bu "o'zgarmagan"ni "ulardan"ga aylantiradi)`,
       audit: "Siz ishonadigan audit kaliti barmoq izlari",
-      auditHelp: "Tashkilotning o'zidan (Audit jurnali sahifasi yoki u e'lon qilgan joy) - hech qachon faylning o'zidan emas. SHA256:\u2026, har biri alohida qatorda.",
+      auditHelp: "Tashkilotning o'zidan (Audit jurnali sahifasi yoki u e'lon qilgan joy) - hech qachon faylning o'zidan emas. Har biri alohida qatorda (SHA256:\u2026, SHA256: bilan yoki usiz).",
       passkeys: "Siz ishonadigan administrator yoki tasdiqlovchi passkey barmoq izlari",
       passkeysHelp: "Odamlarning o'zidan (Mening profilim \u2192 Passkeylar). Har biri alohida qatorda.",
       agent: "Agent kalitining barmoq izi",
@@ -8242,6 +8291,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       sumFailed: "Bu fayldagi nimadir to'g'ri emas: u o'zgartirilgan yoki o'zi aytgan narsa emas. Unga tayanmang.",
       sumUnreadable: "Bu sahifa o'qiy oladigan Provenza dalil fayli emas.",
       sumUnpinned: `Kim imzolagani hali tekshirilmagan: "Nimaga ishonasiz" bo'limiga tashkilotning audit kaliti barmoq izini qo'shing va qayta tekshiring.`,
+      sumUntrusted: "U siz ishonaman degan kalit bilan imzolanmagan, shuning uchun uning o'sha tashkilotdan ekani ko'rsatilmagan. Kiritgan barmoq izingizni tashkilot bergani bilan solishtiring: odatda sabab - noto'g'ri yoki eskirgan barmoq izi. Agar ular mos kelsa, bu faylga tayanmang.",
+      youEntered: "siz kiritgan",
+      unused: "Bu turdagi fayl uchun ishlatilmaydi, shuning uchun tekshirilmadi",
       kind: "Bu nima",
       details: "Nima tekshirildi",
       notProven: "Isbotlanmagan",
@@ -8265,6 +8317,16 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     incident: "Hodisa to'plami (incident bundle)",
     revocations: "Agent Manifest bekor qilishlar ro'yxati",
     trace: "TRACE ishonch yozuvi"
+  };
+  var FIELD_LABEL = {
+    fingerprints: (t) => t.audit,
+    passkeys: (t) => t.passkeys,
+    agentFingerprint: (t) => t.agent,
+    nonce: (t) => t.nonce,
+    publishingKeys: (t) => t.publishing,
+    rekorKeys: (t) => t.rekor,
+    pinned: (t) => t.pinned,
+    requireAll: (t) => t.requireAll
   };
   var lang = (navigator.language || "en").toLowerCase().startsWith("uz") ? "uz" : "en";
   var lastText = null;
@@ -8302,7 +8364,8 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       requireAll: $("require-all").checked,
       publishingKeys: $("pin-publishing").value,
       rekorKeys: $("pin-rekor").value,
-      pinned: pinnedText
+      pinned: pinnedText,
+      trustSource: T[lang].youEntered
     };
     const r = verify(text, opts);
     const out = $("result");
@@ -8311,7 +8374,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     const t = T[lang];
     const head = el("div", "verdict");
     head.append(el("div", "badge", t[r.status]));
-    head.append(el("p", "summary", {
+    head.append(el("p", "summary", r.trustFailed ? t.sumUntrusted : {
       verified: t.sumVerified,
       gaps: t.sumGaps,
       failed: t.sumFailed,
@@ -8329,7 +8392,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     if (r.timeline && r.timeline.length) out.append(section(t.timeline, r.timeline, "timeline"));
     if (r.gaps.length) out.append(section(t.notProven, r.gaps, "gaps"));
     if (r.trust.length) out.append(section(t.trustChain, r.trust, "trust"));
-    if (r.notes.length) out.append(section(t.notes, r.notes, "notes"));
+    const notes = [...r.notes];
+    if (r.unused && r.unused.length) notes.push(`${t.unused}: ${r.unused.map((k) => FIELD_LABEL[k](t).split(" (")[0]).join("; ")}`);
+    if (notes.length) out.append(section(t.notes, notes, "notes"));
     out.hidden = false;
     out.scrollIntoView({ behavior: "smooth", block: "start" });
   }
