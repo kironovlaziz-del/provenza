@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/lib/approvals_api", () => api);
 
 import { AgentActionApprovals } from "../components/approvals/AgentActionApprovals";
+import { expectAccessible } from "./axe";
 
 const INPUT_SHA = "1".repeat(64);
 const STATE_SHA = "2".repeat(64);
@@ -42,8 +43,9 @@ function packet(state: unknown) {
 }
 
 async function openReview() {
-  render(<AgentActionApprovals />);
+  const { container } = render(<AgentActionApprovals />);
   fireEvent.click(await screen.findByText("invoices.pay"));
+  return container;
 }
 
 describe("approval vs state on the approval card", () => {
@@ -56,8 +58,9 @@ describe("approval vs state on the approval card", () => {
 
   it("shows the state and approves the call in exactly that state", async () => {
     api.getReviewPacket.mockResolvedValue(packet({ sha256: STATE_SHA, by: "agent", values: { invoice_status: "open" } }));
-    await openReview();
+    const card = await openReview();
     expect((await screen.findByTestId("approval-state")).textContent).toContain("\"invoice_status\": \"open\"");
+    await expectAccessible(card);
     expect(screen.getByText(STATE_SHA)).toBeTruthy();
     expect(screen.getByText("agent_approvals.state_hint")).toBeTruthy();
     fireEvent.click(screen.getByText("agent_approvals.approve"));

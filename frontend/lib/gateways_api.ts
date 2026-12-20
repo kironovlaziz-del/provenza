@@ -54,6 +54,8 @@ export interface McpTool {
   definition: Record<string, unknown>;
   hidden: HiddenFinding[];
   hidden_level: HiddenLevel;
+  /** the read-only tool of the same server that reads the state a call depends on */
+  state_tool?: string | null;
 }
 
 export interface McpSyncReport {
@@ -75,6 +77,8 @@ export const syncMcpServer = async (id: number) => (await api.post<McpSyncReport
 export const listMcpTools = async (id: number) => (await api.get<McpTool[]>(`/mcp-servers/${id}/tools`)).data;
 export const approveMcpTool = async (serverId: number, toolId: number, confirmHidden = false) =>
   (await api.post(`/mcp-servers/${serverId}/tools/${toolId}/approve`, { confirm_hidden: confirmHidden })).data;
+export const setMcpStateTool = async (serverId: number, toolId: number, stateTool: string | null) =>
+  (await api.put(`/mcp-servers/${serverId}/tools/${toolId}/state-tool`, { state_tool: stateTool })).data;
 export const blockMcpTool = async (serverId: number, toolId: number) =>
   (await api.post(`/mcp-servers/${serverId}/tools/${toolId}/block`)).data;
 
@@ -302,6 +306,9 @@ export interface HttpTool {
   send_permit: boolean;
   body_encoding: "json" | "form";
   enabled: boolean;
+  // where the gateway reads the state a call depends on (pinned with the definition)
+  state_url?: string | null;
+  state_pointer?: string | null;
   digest: string;
   registry_entry_id: number | null;
   created_at: string;
@@ -320,6 +327,8 @@ export interface HttpToolInput {
   send_permit?: boolean;
   body_encoding?: "json" | "form";
   enabled?: boolean;
+  state_url?: string | null;      // null: no state is read
+  state_pointer?: string | null;
 }
 
 export const listHttpTools = async () => (await api.get<HttpTool[]>("/http-tools")).data;

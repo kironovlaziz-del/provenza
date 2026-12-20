@@ -11,6 +11,8 @@ describe("the agent rule builder", () => {
     render(<AgentRuleBuilder value={{ deny_tools: ["shell.run"], task_from: taskFrom, deny_tool_patterns: ["*.drop"] }}
       onChange={onChange} />);
     const last = onChange.mock.calls.at(-1)![0];
-    expect(last).toEqual({ deny_tools: ["shell.run"], task_from: taskFrom, deny_tool_patterns: ["*.drop"] });
+    // task_from is edited by the builder now: saved as the server reads it (effect named)
+    expect(last).toEqual({ deny_tools: ["shell.run"], task_from: { ...taskFrom, effect: "deny" },
+                           deny_tool_patterns: ["*.drop"] });
   });
 });

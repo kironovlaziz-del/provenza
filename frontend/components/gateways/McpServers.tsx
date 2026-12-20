@@ -3,6 +3,8 @@
 // MCP gateway: agents connect to Provenza's /mcp with their own key and see
 // only approved tools of the servers added here. A tool is approved for its
 // exact definition (digest); a changed definition drifts until re-approved.
+// A tool can name a read-only tool of the same server that reads the state
+// its call depends on; the gateway calls it right before the check.
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,6 +14,7 @@ import { HiddenFindings, HiddenPill, RevealedDefinition } from "@/components/gat
 import { SealedCredential, sealNew } from "@/components/gateways/SealedCredential";
 import { approveConfirming } from "@/lib/hidden_text";
 import { errorMessage } from "@/lib/errors";
+import { stateToolCandidates } from "@/lib/state_source";
 import {
   apiUrl,
   approveMcpTool,
@@ -25,6 +28,7 @@ import {
   McpServer,
   McpSyncReport,
   McpTool,
+  setMcpStateTool,
   syncMcpServer,
   updateMcpServer,
 } from "@/lib/gateways_api";
@@ -36,7 +40,7 @@ function when(v: string | null, lang: string, never: string) {
   return v ? new Date(v).toLocaleString(lang) : never;
 }
 
-function Tools({ server, onChange }: { server: McpServer; onChange: () => void }) {
+export function McpServerTools({ server, onChange }: { server: McpServer; onChange: () => void }) {
   const { t } = useTranslation();
   const { dialog, confirm } = useDialog();
   const [review, setReview] = useState<number | null>(null);
@@ -67,6 +71,19 @@ function Tools({ server, onChange }: { server: McpServer; onChange: () => void }
     }
   }
 
+  async function setStateTool(tool: McpTool, name: string) {
+    setBusy(tool.id);
+    setError(null);
+    try {
+      await setMcpStateTool(server.id, tool.id, name || null);
+      await load();
+    } catch (e) {
+      setError(errorMessage(e, t, t("gw.failed")));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (!tools) return <div className="hint-text">{error ?? t("common.loading")}</div>;
   return (
     <div className="u-mt-8">
@@ -78,7 +95,7 @@ function Tools({ server, onChange }: { server: McpServer; onChange: () => void }
             <th>{t("gw.mcp.tool")}</th>
             <th>{t("gw.status")}</th>
             <th>{t("gw.mcp.digest")}</th>
-            <th></th>
+            <th><span className="sr-only">{t("common.actions")}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -99,6 +116,23 @@ function Tools({ server, onChange }: { server: McpServer; onChange: () => void }
                 <span className={`pill ${TOOL_PILL[tool.status] ?? "pill-neutral"}`}>{t(`gw.tool_status.${tool.status}`, tool.status)}</span>
                 {tool.served && <div className="hint-text">{t("gw.served")}</div>}
                 {tool.removed_at && <div className="hint-text">{t("gw.mcp.removed")}</div>}
+                {tool.status === "approved" && !tool.removed_at && (() => {
+                  const candidates = stateToolCandidates(tools, tool);
+                  if (!candidates.length && !tool.state_tool) return null;
+                  return (
+                    <div className="u-mt-8">
+                      <label className="hint-text" htmlFor={`mcp-state-${tool.id}`}>{t("gw.mcp.state_tool")}</label>
+                      <select id={`mcp-state-${tool.id}`} value={tool.state_tool ?? ""} disabled={busy === tool.id}
+                              title={t("gw.mcp.state_tool_hint")} onChange={(e) => setStateTool(tool, e.target.value)}>
+                        <option value="">{t("gw.mcp.state_none")}</option>
+                        {tool.state_tool && !candidates.some((c) => c.name === tool.state_tool) && (
+                          <option value={tool.state_tool}>{tool.state_tool} ({t("gw.mcp.state_unusable")})</option>
+                        )}
+                        {candidates.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                      </select>
+                    </div>
+                  );
+                })()}
               </td>
               <td className="u-mono" title={tool.digest}>{tool.digest.slice(0, 12)}…</td>
               <td className="u-nowrap">
@@ -244,7 +278,7 @@ export function McpServers() {
               <th>{t("gw.mcp.url")}</th>
               <th>{t("gw.status")}</th>
               <th>{t("gw.last_sync")}</th>
-              <th></th>
+              <th><span className="sr-only">{t("common.actions")}</span></th>
             </tr>
           </thead>
           <tbody>
@@ -313,7 +347,7 @@ export function McpServers() {
                 </tr>
                 {open === s.id && (
                   <tr>
-                    <td colSpan={5}><Tools server={s} onChange={refresh} /></td>
+                    <td colSpan={5}><McpServerTools server={s} onChange={refresh} /></td>
                   </tr>
                 )}
               </React.Fragment>

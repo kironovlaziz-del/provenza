@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentNetwork } from "@/components/AgentNetwork";
 import type { AgentNetworkWorkloadT } from "@/lib/agent_network_api";
+import { expectAccessible } from "./axe";
 
 vi.mock("@/components/Dialog", () => ({ confirmDialog: async () => true }));
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
@@ -35,8 +36,9 @@ describe("Agent network", () => {
 
   it("says it is not contained until it runs under the sensor", async () => {
     api.getAgentNetwork.mockResolvedValue({ agent_id: 7, workload: workload("observe"), running: [], destinations: [], hosts: [] });
-    render(<AgentNetwork agentId={7} />);
+    const { container } = render(<AgentNetwork agentId={7} />);
     expect(await screen.findByText(/Not contained yet: only its MCP calls go through Provenza/)).toBeTruthy();
+    await expectAccessible(container);
     expect(screen.getByText("provenza-sensor --agent 7 run -- <command>")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /enforce/ })).toBeNull();
   });

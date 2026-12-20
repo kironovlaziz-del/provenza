@@ -1743,6 +1743,18 @@
     "sig_revoked_untrusted": "⚠ NOT TRUSTED: the signature is valid, but the key is revoked and not trusted from {{time}} ({{reason}}) - this record arrived after that."
   },
   "rulebuilder": {
+    "kind_task_from": "Only for a task from certain people",
+    "hint_task_from": "The tools named here run only when the call is made for a task a person gave the agent - a person with one of the roles or e-mail addresses below. No task, or a task from someone else, is refused or held for approval. The person is judged as they are now.",
+    "tf_tools": "Tools (patterns, comma-separated)",
+    "tf_roles": "The task was given by a person with the role",
+    "tf_role_admin": "Administrator",
+    "tf_role_approver": "Approver",
+    "tf_emails": "Or by these people (e-mail, comma-separated)",
+    "tf_effect": "Otherwise",
+    "tf_effect_deny": "Refuse the call",
+    "tf_effect_approval": "Hold it for a person's approval",
+    "tf_nobody": "No role or address is named: every call to these tools will be refused or held.",
+    "remove": "Remove",
     "empty": "No rules yet. Add one below — with no rules, the policy allows everything.",
     "kind_deny_tools": "Block specific tools",
     "kind_allow_only_tools": "Allow only these tools",
@@ -3212,6 +3224,10 @@
       "unsynced": "Not synced"
     },
     "mcp": {
+      "state_tool": "State read by",
+      "state_tool_hint": "A read-only tool of this server the gateway calls right before the check, with the arguments it takes; an approval then holds only while its answer stays as the person saw it.",
+      "state_none": "No state read",
+      "state_unusable": "no longer approved, served or read-only - calls are refused",
       "hint": "Agents connect to {{url}} with their own key and see only the approved tools of the servers below. A tool is approved for its exact definition: if the server changes it, the tool is held until approved again.",
       "add": "Add MCP server",
       "url": "Server URL",
@@ -3290,7 +3306,16 @@
       "send_permit": "Send the signed permit with the call (POST, PUT, PATCH), so an API using the Provenza permit middleware accepts only calls made through Provenza",
       "endpoint": "Endpoint",
       "none": "No HTTP tools yet.",
-      "permit_sent": "permit sent"
+      "permit_sent": "permit sent",
+      "state_title": "The state a call depends on (optional)",
+      "state_url": "State URL (GET)",
+      "state_pointer": "Part of the answer (JSON pointer)",
+      "state_hint": "Provenza reads this address right before it checks a call - with the tool's credential, on the tool's origin, placeholders filled from the arguments - and an approval then holds only while the state stays as the person saw it. Leave the pointer empty to use the whole answer, or name the part that counts, such as /status.",
+      "state_other_origin": "The state URL must be on the same origin as the tool's URL.",
+      "state_placeholder": "The state URL uses a placeholder the input schema does not declare.",
+      "pointer_format": "A JSON pointer starts with / (for example /status).",
+      "state_read": "State read from GET {{url}}",
+      "state_edit": "State"
     },
     "lockdown": {
       "title": "Lock agents down",
