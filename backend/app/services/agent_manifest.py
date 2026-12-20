@@ -42,7 +42,9 @@ A manifest is issued again when what it binds changes, when the signing key
 changes, when it nears expiry (default validity 90 days), or after it was
 revoked and the agent is active again; it then names the one before it
 (previous_manifest_id), which is revoked if it had not expired. Otherwise the
-current one is returned. An agent that is not active gets no new manifest
+current one is returned. A manifest whose bindings changed is revoked
+(ARTIFACT_CHANGE) as soon as they change, not only at the next download, so
+none keeps naming a catalog the gateway no longer serves. An agent that is not active gets no new manifest
 (app/services/manifest_revocation.py).
 """
 
@@ -196,7 +198,7 @@ async def _decision_trace(db: AsyncSession, org_id: int, base_url: str) -> Optio
     return {
         "trace_type": "merkle-log",
         "audit_chain_root": "sha256:" + cp.root_hash,
-        "audit_chain_uri": f"{server}{settings.API_V1_STR}/audit-logs/checkpoints",  # app/api/audit.py
+        "audit_chain_uri": f"{server}{settings.API_V1_STR}{CHECKPOINTS_PATH}",
         "signing_key_id": cp.key_fingerprint,
         "audit_key_sealed": False,
         "first_entry_at": _ts(first),
@@ -222,15 +224,22 @@ async def _hitl_required(db: AsyncSession, agent: Agent) -> bool:
     return False
 
 
-async def content(db: AsyncSession, agent: Agent, base_url: str) -> Dict[str, Any]:
-    """What the manifest binds, without its ids and times."""
+_LIVE = object()
+CHECKPOINTS_PATH = "/audit-logs/checkpoints"  # app/api/audit.py
+
+
+async def content(db: AsyncSession, agent: Agent, base_url: str, trace: Any = _LIVE) -> Dict[str, Any]:
+    """What the manifest binds, without its ids and times. `trace`: the
+    decision_trace to put in, instead of reading the audit log's latest
+    checkpoint (None for none)."""
     org = await db.get(Organization, agent.org_id)
     td = trust_domain(base_url)
     artifacts: Dict[str, Any] = {}
     tm = await _tool_manifest(db, agent, org, td)
     if tm is not None:
         artifacts["tool_manifest"] = tm
-    trace = await _decision_trace(db, agent.org_id, base_url)
+    if trace is _LIVE:
+        trace = await _decision_trace(db, agent.org_id, base_url)
     if trace is not None:
         artifacts["decision_trace"] = trace
     out: Dict[str, Any] = {
@@ -255,6 +264,29 @@ def _content_hash(c: Dict[str, Any], key_fingerprint: str) -> str:
     if trace is not None:
         stable["audit_chain_uri"] = trace["audit_chain_uri"]
     return hashlib.sha256(canonicalize(stable)).hexdigest()
+
+
+async def still_binds(db: AsyncSession, rec: AgentManifestRecord) -> bool:
+    """Whether the manifest still binds what is true now: the test current()
+    makes before it issues again, with the address the manifest was issued
+    for. The audit log's root is not compared - it moves with every
+    checkpoint. Used to revoke a manifest as soon as what it binds changes
+    (app/services/manifest_revocation.py), not only at the next download."""
+    agent = await db.get(Agent, rec.agent_id)
+    if agent is None or rec.content_hash is None:
+        return True
+    stored = (rec.payload.get("artifacts") or {}).get("decision_trace")
+    tail = f"{settings.API_V1_STR}{CHECKPOINTS_PATH}"
+    uri = (stored or {}).get("audit_chain_uri") or ""
+    if uri.endswith(tail):
+        base = uri[:-len(tail)]
+    else:
+        base = "https://" + rec.payload["issuer"][len("spiffe://"):].split("/", 1)[0]
+    trace = None
+    if stored is not None:
+        trace = {"audit_chain_uri": f"{(settings.PUBLIC_BASE_URL or base).rstrip('/')}{tail}"}
+    c = await content(db, agent, base, trace=trace)
+    return _content_hash(c, rec.key_fingerprint) == rec.content_hash
 
 
 def build(c: Dict[str, Any], *, manifest_id: str, previous: Optional[str], issued_at: datetime) -> Dict[str, Any]:

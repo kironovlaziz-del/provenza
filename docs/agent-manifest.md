@@ -25,7 +25,7 @@ names everything else as `unbound_artifacts`:
 |---|---|
 | `agent_id` | the SPIFFE ID the agent attested with ([workload attestation](attestation.md)), else `spiffe://<server>/org/<org>/agent/<id>` |
 | `issuer` | `spiffe://<server>/org/<org>/provenza` |
-| `artifacts.tool_manifest` | the approved MCP tools the agent may call through Provenza's MCP gateway: per tool, the hashes of its approved schema and description, and the Merkle root of the catalog. A tool whose definition changes upstream is withheld until it is approved again (`rug_pull_policy: require-reapproval`). Bound only when every tool the agent is registered for is such a tool |
+| `artifacts.tool_manifest` | the approved MCP tools the agent may call through Provenza's MCP gateway: per tool, the hashes of its approved schema and description, and the Merkle root of the catalog ([how to recompute them](#the-tool-catalog)). A tool whose definition changes upstream is withheld until it is approved again (`rug_pull_policy: require-reapproval`). Bound only when every tool the agent is registered for is such a tool |
 | `artifacts.decision_trace` | the organization's [audit log](audit-proofs.md): the root of its latest signed checkpoint, the number of records, the key that signs checkpoints |
 | `hitl_record.required` | whether the agent's policies hold actions for a person's approval |
 | `unbound_artifacts` | system prompt, model identity, RAG corpus, memory, supply chain and delegation chain (Provenza does not see them); the policy bundle (the specification names Cedar, Rego and AGT YAML only); the tool catalog when it cannot be bound completely |
@@ -38,6 +38,33 @@ replaces (`previous_manifest_id`), and that one is
 (`agent_manifest_issued`, with the SHA-256 of the envelope). An agent that is
 not active gets its latest manifest, revoked, and no new one; one that never
 had a manifest gets `409 agent_manifest.agent_not_active`.
+
+### The tool catalog
+
+Anyone can recompute the catalog from the tool definitions the gateway
+serves (`tools/list`), without Provenza:
+
+- `schema_hash`: SHA-256 of the [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)
+  form of `{"input_schema": <inputSchema>, "output_schema": <outputSchema>}`,
+  with `null` for a missing `outputSchema`;
+- `description_hash`: SHA-256 of the RFC 8785 form of the `description`
+  string (`""` when there is none);
+- `catalog_hash`: the specification's Merkle root (section 3.2.3, test vector
+  in Appendix D.2): tools sorted by `tool_id`, each leaf
+  `SHA-256(0x00 || tool_id || 0x00 || schema digest || description digest)`
+  over the raw 32-byte digests, interior nodes `SHA-256(0x01 || left || right)`.
+
+`tool_id` and `tool_name` are the name the agent calls the tool by
+(`<server>.<tool>`). The specification leaves open which bytes the two
+per-tool hashes cover; this is Provenza's rule.
+
+A manifest no longer counts once what it binds changes, even if no one asks
+for a new one: when a tool of its catalog changes upstream (and is withheld),
+is withdrawn or removed, or when the agent's tools, team, role or attested
+identity change, or a policy changes whether its actions wait for a person,
+the manifest is revoked (`ARTIFACT_CHANGE`) in the same transaction as the
+change's audit record. A check every five minutes revokes any such change
+committed without one. The next download issues a new manifest.
 
 ## Signature
 
@@ -88,7 +115,7 @@ when it should no longer be trusted:
 | the agent was stopped by a [kill switch](kill-switch.md) or [quarantined](containment.md) | `POLICY_VIOLATION` |
 | it was suspended by hand, or because its owner left ([offboarding](identity-provider.md#an-agent-never-acts-for-nobody)) | `OTHER` |
 | it was retired | `AGENT_DECOMMISSION` |
-| a new manifest replaced it because what it binds changed | `ARTIFACT_CHANGE` |
+| what it binds changed ([the tool catalog](#the-tool-catalog), the agent's tools, the approval requirement), or a new manifest replaced it for that reason | `ARTIFACT_CHANGE` |
 | a new manifest replaced it because the audit key changed or it neared expiry | `SCHEDULED_ROTATION` |
 
 Every unexpired manifest of the agent is revoked in the same transaction as

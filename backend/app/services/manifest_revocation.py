@@ -11,6 +11,9 @@ trusted:
   the agent stops being active    a kill switch or quarantine: POLICY_VIOLATION;
                                   suspended by hand, or because its owner
                                   left: OTHER; retired: AGENT_DECOMMISSION
+  what it binds changed           its tool catalog, the agent's tools or
+                                  identity, whether its actions wait for a
+                                  person: ARTIFACT_CHANGE, at once
   a new manifest replaces it      what it binds changed: ARTIFACT_CHANGE; the
                                   audit key changed or it neared expiry:
                                   SCHEDULED_ROTATION
@@ -199,6 +202,31 @@ async def _unrevoked(db: AsyncSession, *conds) -> List[AgentManifestRecord]:
     )).scalars())
 
 
+async def _stale(db: AsyncSession, org_id: int, *, whole_org: bool, agent_ids: List[int]) -> List[str]:
+    """The unrevoked manifests of active agents (of the organization, or of
+    these agents) that no longer bind what is true now. A check that fails
+    is skipped - it never holds back the transaction - and sweep_stale()
+    makes it again."""
+    if not whole_org and not agent_ids:
+        return []
+    from app.services import agent_manifest
+
+    conds = [AgentManifestRecord.org_id == org_id, AgentManifestRecord.agent_id == Agent.id, Agent.status == "active"]
+    if not whole_org:
+        conds.append(AgentManifestRecord.agent_id.in_(agent_ids))
+    out = []
+    for rec in await _unrevoked(db, *conds):
+        try:
+            async with db.begin_nested():
+                if not await agent_manifest.still_binds(db, rec):
+                    out.append(rec.manifest_id)
+        except Exception:  # noqa: BLE001 - the sweep checks it again
+            import logging
+
+            logging.getLogger(__name__).exception("manifest %s: could not check its bindings", rec.manifest_id)
+    return out
+
+
 async def apply_pending(db: AsyncSession, org_id: int, actor_user_id: Optional[int], append: Append) -> int:
     """Revoke what this transaction noted for the organization. Called by
     AuditService with the organization's audit lock held, before the
@@ -220,6 +248,9 @@ async def apply_pending(db: AsyncSession, org_id: int, actor_user_id: Optional[i
                 recs.append(rec)
             hooks.forget_causes(db.info, agent_ids)  # a later change in the same session has its own cause
         replaced = {n["manifest_id"]: n["reason"] for n in notes if "manifest_id" in n}
+        for manifest_id in await _stale(db, org_id, whole_org=any(n.get("content") for n in notes),
+                                        agent_ids=[n["content_agent"] for n in notes if "content_agent" in n]):
+            replaced.setdefault(manifest_id, "ARTIFACT_CHANGE")
         if replaced:
             for rec in await _unrevoked(db, AgentManifestRecord.manifest_id.in_(list(replaced))):
                 if rec.manifest_id not in reasons:
@@ -288,5 +319,19 @@ async def sweep(db: AsyncSession) -> int:
                 hooks.note_agent(db.info, org_id, ident)
             else:
                 hooks.note_manifest(db.info, org_id, ident, reason)
+        total += await AuditService(db).commit_pending(org_id)
+    return total
+
+
+async def sweep_stale(db: AsyncSession) -> int:
+    """Revoke the manifests of active agents that no longer bind what is true
+    (ARTIFACT_CHANGE): catches a change committed without an audit record,
+    and one made before this check existed. Commits per organization."""
+    from app.services.audit_service import AuditService
+
+    recs = await _unrevoked(db, AgentManifestRecord.agent_id == Agent.id, Agent.status == "active")
+    total = 0
+    for org_id in sorted({r.org_id for r in recs}):
+        hooks.note_content(db.info, org_id)
         total += await AuditService(db).commit_pending(org_id)
     return total

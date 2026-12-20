@@ -48,6 +48,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An Agent Manifest is revoked (`ARTIFACT_CHANGE`) as soon as what it binds changes - a tool of its catalog changed upstream, withdrawn or removed, the agent's tools, team, role or identity, the approval requirement - not only when a new one is downloaded; a check every five minutes catches changes made without an audit record. [docs/agent-manifest.md](docs/agent-manifest.md#the-tool-catalog) now states how to recompute the tool catalog's hashes.
 - The action columns of the HTTP tool and MCP server tables have a name for screen readers.
 - Lifting a stop no longer brings back delegations made by or to the stopped agent, or tasks given to it, before the stop: they are made and given again (`chain.stopped_since_delegation`, `chain.delegator_inactive`, `task.before_stop`).
 - A JSON body holding a broken Unicode character (a lone UTF-16 surrogate) is refused with 422 (`request.invalid_text`) on every route.
