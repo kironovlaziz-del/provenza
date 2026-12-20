@@ -27,11 +27,22 @@ export class TrustFail extends Fail {
   }
 }
 
+/** A key fingerprint as a person types it: "SHA256:" + base64 of SHA-256, the
+ * prefix in any case or left out, padding or not. The same key in the one form
+ * every fingerprint here is compared in; anything else stays as it was
+ * (and matches nothing). tools/provenza_audit.py normalizes the same way. */
+export function normFingerprint(text) {
+  const s = String(text || "").trim();
+  const m = /^sha256:(.*)$/i.exec(s);
+  const body = (m ? m[1] : s).replace(/=+$/, "");
+  return /^[A-Za-z0-9+/]{43}$/.test(body) ? "SHA256:" + body : s;
+}
+
 /** The fingerprints the person trusts, with where each one came from. */
 export class Trust {
-  constructor(fingerprints = [], pinned = null) {
+  constructor(fingerprints = [], pinned = null, source = "--fingerprint") {
     this.sources = new Map();
-    for (const fp of fingerprints) if (fp && fp.trim()) this.sources.set(fp.trim(), "--fingerprint");
+    for (const fp of fingerprints) if (fp && fp.trim()) this.sources.set(normFingerprint(fp), source);
     if (pinned && !this.sources.has(pinned)) this.sources.set(pinned, "the pinned checkpoint file");
   }
 

@@ -44,7 +44,10 @@ key, or only the server.
   proven*. Tick *Fail unless every link is proven* to treat them as failures,
   as `--require-all` / `--require-full` does.
 - **NOT VERIFIED** - something does not hold: the file was changed, or it is
-  not what it says. The page says which check failed.
+  not what it says. The page says which check failed. When the only thing
+  that fails is that a key you trust did not sign it, the page says that
+  instead, with the trust chain: compare the fingerprint you entered with the
+  organization's first - a wrong or outdated one is the usual cause.
 - **CANNOT CHECK** - not a file the page can read.
 
 Under *What was checked* are the same lines `provenza_audit.py` prints.
@@ -70,6 +73,11 @@ trust*:
   extend exactly your copy, so the server cannot pick the older end.
 - **Another Rekor log's key** (PEM) - only for an organization that runs its
   own Rekor log.
+
+A fingerprint is `SHA256:` followed by 43 characters; the page and
+`provenza_audit.py` take it with or without the `SHA256:`. A field the file's
+kind does not use (a nonce for an audit record, say) changes nothing; the page
+names it under *Notes* rather than let it look checked.
 
 These are the `--fingerprint`, `--passkey` / `--approver-passkey`,
 `--agent-fingerprint`, `--nonce`, `--publishing-key`, `--pinned` and
