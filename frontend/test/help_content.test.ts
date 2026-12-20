@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ARTICLES_EN } from "@/lib/help/en";
 import { ARTICLES_UZ } from "@/lib/help/uz";
 import { helpArticles } from "@/lib/help";
+import { SECTIONS } from "@/lib/navigation";
 
 const APP = join(__dirname, "..", "app", "(app)");
 
@@ -34,6 +35,20 @@ describe("help articles", () => {
         const path = href.split("?")[0].split("#")[0];
         if (path.startsWith("/help/")) expect(slugs.has(path.slice(6)), `${a.slug} → ${href}`).toBe(true);
         else expect(existsSync(join(APP, path)), `${a.slug} → ${href}`).toBe(true);
+      }
+    }
+  });
+
+  it("has every page of the full console on the console map, in both languages", () => {
+    // a page added to the console without a line on the map fails here
+    const pages = SECTIONS.flatMap((sec) => sec.pages.map((p) => p.href)).filter((h) => h !== "/help");
+    for (const list of [ARTICLES_EN, ARTICLES_UZ]) {
+      const map = list.find((a) => a.slug === "console-map")!;
+      const text = allText(map);
+      const linked = new Set(links(text));
+      for (const href of pages) {
+        if (href === "/observability") expect(text).toMatch(/\*\*(Observability|Kuzatuvchanlik)\*\*/);  // operator only: named, not linked
+        else expect(linked.has(href), `${map.title} → ${href}`).toBe(true);
       }
     }
   });

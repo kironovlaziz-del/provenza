@@ -116,7 +116,8 @@ export default function AgentDetailPage() {
     revocations.find((r) => r.signing_key_id === k.id || r.fingerprint === k.fingerprint) ?? null;
   const currentRevoked = currentKey ? revocationOf(currentKey) : null;
   const fmt = (iso: string) => new Date(iso).toLocaleString(i18n.language);
-  const statusPill = agent.status === "active" ? "pill-low" : agent.status === "suspended" ? "pill-medium" : "pill-neutral";
+  const statusPill = agent.status === "active" ? "pill-low" : agent.status === "suspended" ? "pill-medium"
+    : agent.status === "quarantined" ? "pill-high" : "pill-neutral";
   const scheme = !agent.public_key ? "none" : agent.pq_public_key ? "hybrid" : "classic";
 
   async function kill() {
@@ -222,6 +223,13 @@ export default function AgentDetailPage() {
 
         {statusError && <p className="error-text ag-banner">{statusError}</p>}
         {agent.status === "retired" && <p className="hint-text ag-banner">{t("agents.retired_note")}</p>}
+        {/* a quarantine is released where it was decided: the Behavior Monitor, with the reason and a passkey */}
+        {agent.status === "quarantined" && (
+          <p className="hint-text ag-banner">
+            {t("agents.quarantined_note")}{" "}
+            <Link href="/agent-behavior">{t("agents.quarantine_release_link")}</Link>
+          </p>
+        )}
         {currentRevoked && agent.status === "active" && (
           <p className="error-text ag-banner">{t("agents.current_key_revoked_banner")}</p>
         )}
