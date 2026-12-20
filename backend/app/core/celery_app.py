@@ -111,6 +111,12 @@ celery_app.conf.beat_schedule = {
         "task": "pvp.sweep_manifest_revocations",
         "schedule": crontab(),
     },
+    # Agent Manifests whose bindings changed and were not revoked with the
+    # change (app/services/manifest_revocation.py sweep_stale). Usually finds nothing.
+    "pvp-sweep-stale-manifests": {
+        "task": "pvp.sweep_stale_manifests",
+        "schedule": crontab(minute="*/5"),
+    },
     # Stop receipts: sealed when every enforcement point answered or when due
     # (app/services/stop_receipt.py). Usually finds nothing.
     "pvp-finalize-stop-receipts": {
