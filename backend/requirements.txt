@@ -6,7 +6,7 @@ uvicorn[standard]==0.32.1
 # Database
 sqlalchemy==2.1.10
 # SQLAlchemy's asyncio layer needs greenlet, but 2.0.36 only pulls it in on Python < 3.13
-greenlet==3.1.1
+greenlet==3.5.6
 asyncpg==0.32.0
 alembic==1.20.1
 
