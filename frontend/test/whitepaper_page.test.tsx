@@ -54,7 +54,7 @@ describe("the white paper page", () => {
   it("points at files that exist", () => {
     const repo = resolve(import.meta.dirname, "../..");
     for (const f of [PDF_PATH, "docs/limits.md", "docs/security-model.md", "docs/assurance-case.md", "docs/architecture.md",
-      "docs/proof-of-authority.md", "docs/audit-proofs.md", "docs/try-without-a-server.md", "docs/quickstart.md", "docker-compose.try.yml"]) {
+      "docs/proof-of-authority.md", "docs/audit-proofs.md", "docs/pvp/spec.md", "docs/try-without-a-server.md", "docs/quickstart.md", "docker-compose.try.yml"]) {
       expect(existsSync(resolve(repo, f)), f).toBe(true);
     }
   });
