@@ -49,6 +49,7 @@
 /* the PDF: black on white, no header or footer, nothing split across pages */
 @media print {
   @page { size: A4; margin: 18mm 16mm; }
+  :root { color-scheme: light !important; }
   html, body { background: #fff !important; }
   .wl.wp { background: #fff; color: #111; color-scheme: light; }
   .wp-noprint { display: none; }

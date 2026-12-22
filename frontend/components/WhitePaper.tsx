@@ -183,6 +183,15 @@ export function WhitePaper() {
         <h3>Key mechanisms</h3>
         <ul>
           <li>
+            <strong>One internal protocol.</strong> Every request, whether it arrives over REST, MCP or A2A, is
+            translated into PVP, the Provenza Verification Protocol, before anything is decided; a request the input
+            guard refuses never becomes a PVP message. The orchestrator understands only PVP, so identity, replay,
+            rights, lifetime and policy are checked by the same code on every route. Receipts, Proof of Authority,
+            TRACE records and the OpenTelemetry export are all produced from the same PVP records. Supporting a new
+            protocol means writing an adapter, not a new set of checks. The <a href={`${DOCS}/pvp/spec.md`}>PVP
+            specification</a> and its JSON schemas are public.
+          </li>
+          <li>
             <strong>Signed policy releases.</strong> Policies apply at organisation, team and agent level, and lower
             levels can only tighten. Administrators sign each release with their passkeys; loosening a signed policy
             needs a new release signed by the required quorum.
@@ -248,6 +257,7 @@ export function WhitePaper() {
           <li><strong>Ed25519</strong> signatures, with optional post-quantum <strong>ML-DSA-65</strong> keys for agents and the audit log.</li>
           <li><strong>WebAuthn passkeys</strong> for policy releases, approvals and tasks given by a person.</li>
           <li><strong>AgenTrust Agent Manifest v0.2</strong> for signed agent manifests that verify with the specification’s own SDK.</li>
+          <li><strong>TRACE v0.2</strong> Trust Records, exported for a single action or a whole delegation chain and signed with the audit key.</li>
           <li><strong>Model Context Protocol (MCP)</strong> and <strong>A2A</strong> gateways; <strong>OpenTelemetry</strong> export with a fixed, tested set of attributes; <strong>OpenID Connect</strong> and <strong>SCIM</strong> for identity.</li>
         </ul>
 

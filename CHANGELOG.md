@@ -28,6 +28,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The [white paper](docs/provenza-white-paper.pdf) explains PVP, the Provenza Verification Protocol that every request is translated into before anything is decided, so the same checks run on REST, MCP and A2A and every output is built from the same records; it lists TRACE v0.2 Trust Records among the open standards. Printed from the dark theme, its pages now have white margins.
 - A stop closes what waits on a person for the agents it covers: their calls pending approval are denied, and approvals given but not used yet are void - an approval decided before the agent's last stop releases nothing, also after the stop is lifted.
 - [Try Provenza in 10 minutes, no server](docs/try-without-a-server.md#3-read-the-log) explains each `status` a local audit log entry can have - `recorded`, `denied`, `unchecked`, `unrecorded` - and the SDK's description of the log format lists all four.
 - The Windows connect command (`connect.ps1`) says so when it cannot turn on TLS 1.2, instead of going on silently.
