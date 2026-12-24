@@ -280,3 +280,110 @@ func TestTheAgentsWriteRules(t *testing.T) {
 		}
 	}
 }
+
+// The organization's own places: refused to the workloads held to them, in
+// observe mode too, and to nobody else.
+func TestTheOrganizationsOwnPlaces(t *testing.T) {
+	e := setup(t)
+	if len(e.k.Protect) != len(bpfobj.ProtectProgs) {
+		t.Skipf("the protect hooks are not all in force here (%v): %v", e.k.Protect, e.k.Notes)
+	}
+	if err := e.k.ApplyPolicy([]kern.Workload{{ID: 43, Mode: bpfobj.ModeObserve}, {ID: 44, Mode: bpfobj.ModeObserve}}); err != nil {
+		t.Fatal(err)
+	}
+	fds := map[uint32]int{}
+	for wid, name := range map[uint32]string{43: "held", 44: "let-in"} {
+		dir := filepath.Join(e.testDir, name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(dir) })
+		id, err := cgroups.ID(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.govern(id, wid)
+		fd, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer syscall.Close(fd)
+		fds[wid] = fd
+	}
+
+	tmp := t.TempDir()
+	finance, bait := filepath.Join(tmp, "finance"), filepath.Join(tmp, "bait")
+	if err := os.MkdirAll(filepath.Join(finance, "2026"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	report := filepath.Join(finance, "2026", "q3")
+	for _, f := range []string{report, bait, filepath.Join(tmp, "plain")} {
+		if err := os.WriteFile(f, []byte("s"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(tmp, "link")
+	if err := os.Symlink(report, link); err != nil {
+		t.Fatal(err)
+	}
+	f, b, parent := inodeKey(t, finance), inodeKey(t, bait), inodeKey(t, tmp)
+	const set = 9
+	name := func(s string) uint64 { return kern.PathHash(s) } // FNV-1a 64, as the kernel's
+	if err := e.k.SetPlaces(kern.Places{
+		Sets: map[uint32]uint32{43: set},
+		Inodes: map[bpfobj.WorkdirKey]uint32{
+			{Wid: set, Dev: f.Dev, Ino: f.Ino}: bpfobj.PPlace, {Wid: set, Dev: b.Dev, Ino: b.Ino}: bpfobj.PTrap},
+		Names: map[bpfobj.ExecNameKey]uint32{
+			{Wid: set, Dev: parent.Dev, Dir: parent.Ino, Name: name("later")}: bpfobj.PPlace},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	try := func(wid uint32, mode, arg string) int {
+		cmd := exec.Command(os.Args[0], "-test.run", "^$")
+		cmd.Env = append(os.Environ(), tamperHelperEnv+"="+mode, "PROVENZA_TAMPER_ARG="+arg)
+		cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: fds[wid]}
+		out, err := cmd.CombinedOutput()
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			if ee.ExitCode() == 2 {
+				t.Errorf("%s %s: %s", mode, arg, out)
+			}
+			return ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return 0
+	}
+	for _, c := range []struct{ mode, path string }{
+		{"read", report}, {"read", link}, {"write", report}, {"write", filepath.Join(finance, "new")},
+		{"remove", report}, {"read", bait}, {"remove", bait}, {"write", filepath.Join(tmp, "later")},
+	} {
+		if code := try(43, c.mode, c.path); code != 0 {
+			t.Errorf("held: %s %s went through (exit %d)", c.mode, c.path, code)
+		}
+	}
+	if code := try(43, "read", filepath.Join(tmp, "plain")); code != 1 {
+		t.Errorf("held: a file outside the places was refused (exit %d)", code)
+	}
+	kinds := map[uint8]int{}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		e.rb.SetDeadline(time.Now().Add(100 * time.Millisecond))
+		rec, err := e.rb.Read()
+		if err != nil {
+			continue
+		}
+		if len(rec.RawSample) > 8 && rec.RawSample[0] == bpfobj.EvFile {
+			kinds[rec.RawSample[2]]++
+		}
+	}
+	if kinds[bpfobj.KindPlace] == 0 || kinds[bpfobj.KindTrap] == 0 || len(kinds) != 2 {
+		t.Errorf("reported kinds %v, want only %d and %d", kinds, bpfobj.KindPlace, bpfobj.KindTrap)
+	}
+	// the workload that is let in: the same files, no refusal
+	for _, c := range []struct{ mode, path string }{{"read", report}, {"write", filepath.Join(finance, "new")}, {"read", bait}} {
+		if code := try(44, c.mode, c.path); code != 1 {
+			t.Errorf("let in: %s %s was refused (exit %d)", c.mode, c.path, code)
+		}
+	}
+}

@@ -17,6 +17,8 @@ const SENSOR_KIND_GROUP: Record<string, string> = {
   file_write: "protected_write",
   control_socket: "control_socket",
   mount: "mount",
+  protected_path: "protected_path",
+  trap: "trap",
   cgroup_write: "escape", bpffs_write: "escape", bpf: "escape",
   signal_sensor: "escape", trace_sensor: "escape", kernel_load: "escape",
 };

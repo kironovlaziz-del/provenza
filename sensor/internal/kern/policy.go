@@ -317,6 +317,44 @@ func (k *Kernel) SetFileRules(r FileRules) error {
 	return nil
 }
 
+// Places: the organization's own places as the kernel holds them. Sets says
+// which set a workload is held to; in the keys of the other two, Wid is the set.
+type Places struct {
+	Sets   map[uint32]uint32
+	Inodes map[bpfobj.WorkdirKey]uint32
+	Names  map[bpfobj.ExecNameKey]uint32
+}
+
+// SetPlaces makes them exactly these. A set is filled before a workload is
+// put on it and emptied after, so no workload is ever without its places.
+func (k *Kernel) SetPlaces(p Places) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.PlaceSets == nil || k.PlaceInodes == nil || k.PlaceNames == nil {
+		return nil
+	}
+	for key, v := range p.Inodes {
+		if err := k.PlaceInodes.Update(key, v, ebpf.UpdateAny); err != nil {
+			return fmt.Errorf("place_inodes: %w", err)
+		}
+	}
+	for key, v := range p.Names {
+		if err := k.PlaceNames.Update(key, v, ebpf.UpdateAny); err != nil {
+			return fmt.Errorf("place_names: %w", err)
+		}
+	}
+	if err := replaceMap(k.PlaceSets, p.Sets); err != nil {
+		return fmt.Errorf("place_sets: %w", err)
+	}
+	if err := replaceMap(k.PlaceInodes, p.Inodes); err != nil {
+		return fmt.Errorf("place_inodes: %w", err)
+	}
+	if err := replaceMap(k.PlaceNames, p.Names); err != nil {
+		return fmt.Errorf("place_names: %w", err)
+	}
+	return nil
+}
+
 func replaceMap[K comparable, V comparable](m *ebpf.Map, want map[K]V) error {
 	for key, v := range want {
 		if err := m.Update(key, v, ebpf.UpdateAny); err != nil {

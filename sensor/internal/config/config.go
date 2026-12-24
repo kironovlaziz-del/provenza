@@ -238,6 +238,9 @@ type Workload struct {
 	ExecMode   string   `json:"exec_mode,omitempty"`
 	WriteAllow []string `json:"write_allow,omitempty"`
 	ExecAllow  []string `json:"exec_allow,omitempty"`
+	// The organization's own places the workload may neither open nor
+	// change, whatever its mode (daemon/places.go).
+	Places []Place `json:"places,omitempty"`
 
 	// Set by the sensor for a workload the verified signed release names
 	// (internal/daemon/signedwl.go): its own patterns and users take
@@ -245,6 +248,14 @@ type Workload struct {
 	Signed        bool     `json:"-"`
 	ExtraPatterns []string `json:"-"`
 	ExtraUsers    []string `json:"-"`
+}
+
+// Place: an absolute path no process of the workload may open or change, nor
+// anything under it. Trap: nothing the agent does leads there, so one touch
+// is enough for the server to quarantine it.
+type Place struct {
+	Path string `json:"path"`
+	Trap bool   `json:"trap,omitempty"`
 }
 
 // Allow: Dest is a network or a host name (egress; "*.corp.internal" too),
@@ -265,6 +276,7 @@ const (
 	RulesEnforce = "enforce"
 
 	MaxRulePaths = 500
+	MaxPlaces    = 500
 )
 
 // RulePath: an absolute, clean path, as a rule names it.
@@ -317,6 +329,14 @@ func (p *Policy) Check() error {
 			case "", RulesOff, RulesObserve, RulesEnforce:
 			default:
 				return fmt.Errorf("workload %d: unknown files or exec mode %q", w.ID, m)
+			}
+		}
+		if len(w.Places) > MaxPlaces {
+			return fmt.Errorf("workload %d: more than %d places", w.ID, MaxPlaces)
+		}
+		for _, p := range w.Places {
+			if !RulePath(p.Path) || p.Path == "/" {
+				return fmt.Errorf("workload %d: place %q is not an absolute, clean path below /", w.ID, p.Path)
 			}
 		}
 		for _, list := range [][]string{w.WriteAllow, w.ExecAllow} {

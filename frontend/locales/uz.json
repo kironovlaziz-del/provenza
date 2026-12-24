@@ -1900,6 +1900,8 @@
       "protected_write": "Himoyalangan joyni o'zgartirishga urinish",
       "control_socket": "Xostning boshqaruv soketidan foydalanishga urinish",
       "mount": "Fayl tizimini ulashga (mount) urinish",
+      "protected_path": "Tashkilotning himoyalangan joyini ochish yoki o'zgartirishga urinish",
+      "trap": "Tuzoqqa tegildi",
       "escape": "Sensorni chetlab o'tishga urinish"
     }
   },

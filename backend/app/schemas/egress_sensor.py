@@ -134,6 +134,10 @@ RulesMode = Literal["off", "observe", "enforce"]
 RULE_PATHS_MAX = 500
 
 
+# the organization's own places per workload (sensor/internal/config MaxPlaces)
+PLACES_MAX = 500
+
+
 def rule_paths(v: Optional[List[str]]) -> Optional[List[str]]:
     """The paths of an agent's file or program rules: absolute, clean, as
     the agent sees them (sensor/internal/config RulePath); duplicates go."""
@@ -358,6 +362,11 @@ class PolicyAllow(BaseModel):
     protocols: List[str] = Field(default_factory=list)
 
 
+class PolicyPlace(BaseModel):
+    path: str
+    trap: bool = False   # one touch is enough to quarantine the agent
+
+
 class PolicyWorkload(BaseModel):
     id: int
     name: str
@@ -379,6 +388,8 @@ class PolicyWorkload(BaseModel):
     exec_mode: str = "off"
     write_allow: List[str] = Field(default_factory=list)
     exec_allow: List[str] = Field(default_factory=list)
+    # the organization's own places, neither opened nor changed; absent without any
+    places: Optional[List[PolicyPlace]] = None
 
 
 class PolicyStop(BaseModel):

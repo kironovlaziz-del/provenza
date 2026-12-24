@@ -22,6 +22,8 @@ A module can add, and cannot replace:
   - API routes, under /api/v1/modules/<name>/ only;
   - Celery tasks and their schedule, named "<name>.<task>";
   - a holder of audit keys outside the server (app/services/audit_signer.py);
+  - an organization's own places for the egress sensor to protect
+    (egress_sensor.places_for);
   - tables of its own, with migrations of its own (their revision is kept in
     alembic_version_<name>, apart from Provenza's).
 
@@ -71,6 +73,9 @@ class Module:
     #   async sign_ed25519(ref: str, data: bytes) -> bytes
     #   async sign_mldsa65(ref: str, data: bytes) -> bytes
     audit_signer: Optional[str] = None
+    # "package.module:function" that names an organization's own protected places:
+    #   async (db, org_id, workloads) -> {workload id: [{"path": "/srv/finance", "trap": False}]}
+    sensor_places: Optional[str] = None
 
     @property
     def version_table(self) -> str:
@@ -129,6 +134,16 @@ def audit_signer(name: str) -> Any:
         raise ModuleError(f"module {name} does not hold audit keys")
     path, _, attribute = module.audit_signer.partition(":")
     return getattr(importlib.import_module(path), attribute)
+
+
+def sensor_places() -> list:
+    """What names the organizations' own protected places, one per module that does."""
+    out = []
+    for m in active():
+        if m.sensor_places is not None:
+            path, _, attribute = m.sensor_places.partition(":")
+            out.append(getattr(importlib.import_module(path), attribute))
+    return out
 
 
 def include_routers(app: Any) -> None:

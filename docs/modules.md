@@ -32,6 +32,7 @@ and do not add packages to it yet; a module needs an image built on top of it.
 | API routes | under `/api/v1/modules/<name>/`, nowhere else |
 | Celery tasks and a schedule | task names start with `<name>.` |
 | A holder of audit keys | a KMS or an HSM that signs in place of a key [held on the server](audit-proofs.md#an-audit-key-held-outside-the-server) |
+| Protected paths | an organization's own places the [egress sensor](egress-lockdown.md#the-organizations-own-places) keeps agents out of |
 | Tables | with Alembic migrations of its own; the revision is kept in `alembic_version_<name>` |
 
 It cannot add pages to the console.
@@ -95,6 +96,11 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
   (`app.services.audit_signer.OutsideKey`: your module's name, `ref`, and the
   public keys in base64). A module that holds a key cannot be switched off
   before the key is changed.
+- **To name protected paths**, give a function with `sensor_places="package.module:function"`:
+  `async (db, org_id, workloads) -> {workload id: [{"path": "/srv/finance", "trap": False}]}`.
+  It is asked at every policy fetch of every sensor, so keep it to a query or
+  two. At most 500 absolute, clean paths per workload; anything else makes the
+  policy fail to build, and the sensors stay on the last one.
 - Name tables `<name>_...`.
 - The first migration has `down_revision = None`. Migrations run after
   Provenza's own, so a foreign key to a Provenza table is fine.

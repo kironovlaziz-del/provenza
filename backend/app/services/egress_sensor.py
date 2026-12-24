@@ -63,13 +63,13 @@ _LOUD = ("alerted", "blocked")
 # sensor.bpf.c, the tamper and protect hooks): refused in every mode, a
 # critical incident, and the agent is quarantined (containment.sensor_attempt)
 TAMPER_KINDS = ("cgroup_write", "bpffs_write", "bpf", "signal_sensor", "trace_sensor", "kernel_load",
-                "file_write", "secret_read", "control_socket", "mount")
+                "file_write", "secret_read", "control_socket", "mount", "trap")
 # every other kind the sensor sends is ordinary activity: recorded, and refused
 # in enforce mode, but not an attempt to get away. scripts/check-sensor-kinds.sh
 # fails CI unless each kind in sensor/internal/daemon/events.go (kindName) is in
 # exactly one of TAMPER_KINDS and ACTIVITY_KINDS.
 ACTIVITY_KINDS = ("connect", "send", "socket", "packet", "ingress", "dns", "family", "write",
-                  "exec")
+                  "exec", "protected_path")
 # the sensor's containment events (POST /containment) -> audit log actions
 CONTAINMENT_ACTIONS = {
     "frozen": "processes_frozen",
@@ -272,22 +272,52 @@ async def _policy_workloads(db: AsyncSession, org_id: int):
     )).scalars().all()
 
 
+async def places_for(db: AsyncSession, org_id: int, workloads) -> dict[int, list[dict[str, Any]]]:
+    """The organization's own places each workload may neither open nor change:
+    workload id -> [{"path", "trap"}], from the modules that keep them
+    (docs/modules.md). A path named twice is a trap if either says so. What is
+    not a path a sensor accepts raises: it would refuse the whole policy."""
+    from app.core import modules
+    from app.schemas.egress_sensor import PLACES_MAX, rule_paths
+
+    if not workloads:
+        return {}
+    found: dict[int, dict[str, bool]] = {}
+    for provider in modules.sensor_places():
+        for wid, places in (await provider(db, org_id, workloads)).items():
+            mine = found.setdefault(wid, {})
+            for p in places:
+                mine[p["path"]] = mine.get(p["path"], False) or bool(p.get("trap"))
+    out = {}
+    for wid, mine in found.items():
+        if not mine:
+            continue
+        rule_paths(list(mine))
+        if "/" in mine or len(mine) > PLACES_MAX:
+            raise ValueError(f"workload {wid}: at most {PLACES_MAX} protected paths, and never /")
+        out[wid] = [{"path": path, "trap": mine[path]} for path in sorted(mine)]
+    return out
+
+
 async def policy_version(db: AsyncSession, org_id: int) -> str:
     """The policy's version (and ETag): the revision, plus a digest of what the
-    kill switch and agent statuses isolate - those change without a workload
-    edit, and the sensors must notice at their next poll."""
+    kill switch and agent statuses isolate and of the organization's own places
+    - those change without a workload edit, and the sensors must notice at
+    their next poll."""
     import hashlib
     import json
 
     from app.services import stop_receipt
 
     rev = await revision_for(db, org_id)
-    forced = await forced_stops(db, org_id, await _policy_workloads(db, org_id))
+    workloads = await _policy_workloads(db, org_id)
+    forced = await forced_stops(db, org_id, workloads)
     stops = await stop_receipt.sensor_stops_for(db, org_id)
-    if not forced and not stops:
+    places = await places_for(db, org_id, workloads)
+    if not forced and not stops and not places:
         return str(rev)
-    digest = hashlib.sha256(json.dumps([sorted((k, list(v)) for k, v in forced.items()), stops])
-                            .encode()).hexdigest()[:12]
+    seen = [sorted((k, list(v)) for k, v in forced.items()), stops] + ([sorted(places.items())] if places else [])
+    digest = hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:12]
     return f"{rev}-{digest}"
 
 
@@ -310,6 +340,7 @@ async def build_policy(db: AsyncSession, org_id: int) -> PolicyOut:
     )
     workloads = result.scalars().all()
     forced = await forced_stops(db, org_id, workloads)
+    places = await places_for(db, org_id, workloads)
 
     out_workloads: list[PolicyWorkload] = []
     for w in workloads:
@@ -330,6 +361,7 @@ async def build_policy(db: AsyncSession, org_id: int) -> PolicyOut:
             exec_mode=w.exec_mode or "off",
             write_allow=list(w.write_allow or []),
             exec_allow=list(w.exec_allow or []),
+            places=places.get(w.id),
         ))
 
     settings = await settings_for(db, org_id)

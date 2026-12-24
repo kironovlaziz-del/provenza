@@ -82,6 +82,9 @@ enum {
 	/* the agent's own rules (file_rules): outside them, observed or refused */
 	KIND_WRITE        = 18, /* a change outside the directories it may write */
 	KIND_EXEC         = 19, /* a program it may not run */
+	/* the organization's own places (place_sets), refused in every mode */
+	KIND_PLACE        = 20, /* a protected path */
+	KIND_TRAP         = 21, /* a trap: nothing the agent does leads there */
 };
 
 /* file_cfg.files / .exec */
@@ -94,6 +97,8 @@ enum {
 	P_CONNECT   = 4,  /* connect to (a unix socket) */
 	P_ROOT_ONLY = 8,  /* P_CONNECT applies to processes running as root only */
 	P_WORKDIR   = 16, /* a name anywhere (.env): not under the workload's working directory */
+	P_PLACE     = 32, /* an organization's protected path: neither opened nor changed */
+	P_TRAP      = 64, /* the same, and it is a trap */
 };
 #define PROTECT_DEPTH 32 /* directories walked up from a file */
 #define NAME_LEN 256
@@ -508,6 +513,30 @@ struct {
 	__type(value, __u8);
 	__uint(max_entries, 16384);
 } exec_names SEC(".maps");
+
+/* The organization's own places. Workloads held to the same places share one
+ * set (place_sets: workload -> set), so a list for a thousand agents is kept
+ * once. In the two maps below the key's wid is the set. */
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, __u32);
+	__type(value, __u32);
+	__uint(max_entries, 8192);
+} place_sets SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, struct workdir_key);
+	__type(value, __u32);
+	__uint(max_entries, 16384);
+} place_inodes SEC(".maps");
+
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__type(key, struct exec_name_key);
+	__type(value, __u32);
+	__uint(max_entries, 16384);
+} place_names SEC(".maps");
 
 /* --------------------------------------------------------------- helpers */
 
@@ -1422,14 +1451,18 @@ static __always_inline int own_file(struct dentry *d)
 
 /* What protects the dentry: its name in its directory, its name anywhere
  * (not under the workload's working directory, not the caller's own file),
- * the inodes of it and of every directory above it. */
+ * the inodes of it and of every directory above it; and the same for the
+ * organization's own places the workload is held to. */
 static __always_inline __u32 protection(struct dentry *d, __u32 wid)
 {
 	struct dentry *parent = 0;
 	struct inode *pinode = 0;
-	__u32 flags = 0, anywhere = 0, *v;
+	__u32 flags = 0, anywhere = 0, set = 0, *v;
 	if (!d || bpf_probe_read_kernel(&parent, sizeof(parent), &d->d_parent) || !parent)
 		return 0;
+	v = bpf_map_lookup_elem(&place_sets, &wid);
+	if (v)
+		set = *v;
 	__u64 h = name_hash(d);
 	if (h) {
 		struct name_key nk = {.name = h};
@@ -1443,6 +1476,12 @@ static __always_inline __u32 protection(struct dentry *d, __u32 wid)
 			v = bpf_map_lookup_elem(&protect_names, &nk);
 			if (v)
 				flags |= *v;
+			if (set) {
+				struct exec_name_key sk = {.wid = set, .dev = pk.dev, .dir = pk.ino, .name = h};
+				v = bpf_map_lookup_elem(&place_names, &sk);
+				if (v)
+					flags |= *v;
+			}
 		}
 	}
 	int in_workdir = 0;
@@ -1454,6 +1493,12 @@ static __always_inline __u32 protection(struct dentry *d, __u32 wid)
 			v = bpf_map_lookup_elem(&protect_inodes, &k);
 			if (v)
 				flags |= *v;
+			if (set) {
+				struct workdir_key sk = {.wid = set, .dev = k.dev, .ino = k.ino};
+				v = bpf_map_lookup_elem(&place_inodes, &sk);
+				if (v)
+					flags |= *v;
+			}
 			if (anywhere) {
 				struct workdir_key wk = {.wid = wid, .dev = k.dev, .ino = k.ino};
 				if (bpf_map_lookup_elem(&workdirs, &wk))
@@ -1686,8 +1731,11 @@ static __always_inline int guard_change(struct dentry *d, __u32 also, int rules)
 	struct cls c = {};
 	if (!d || !governed(&c))
 		return 0;
-	if (protection(d, c.wid) & (P_WRITE | also))
+	__u32 p = protection(d, c.wid);
+	if (p & (P_WRITE | also))
 		return refuse(&c, KIND_FILE_WRITE, d);
+	if (p & (P_PLACE | P_TRAP))
+		return refuse(&c, p & P_TRAP ? KIND_TRAP : KIND_PLACE, d);
 	return rules ? rule_write(&c, d) : 0;
 }
 
@@ -1709,6 +1757,8 @@ int pvz_file_open(__u64 *ctx)
 		return refuse(&c, KIND_SECRET_READ, d);
 	if ((p & P_WRITE) && (mode & FMODE_WRITE))
 		return refuse(&c, KIND_FILE_WRITE, d);
+	if (p & (P_PLACE | P_TRAP))
+		return refuse(&c, p & P_TRAP ? KIND_TRAP : KIND_PLACE, d);
 	if (mode & FMODE_EXEC) {
 		int r = rule_exec(&c, d);
 		if (r)
