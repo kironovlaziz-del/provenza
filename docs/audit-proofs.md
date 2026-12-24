@@ -119,6 +119,47 @@ A key whose old half is lost (e.g. `ENCRYPTION_KEY` lost) cannot be handed
 over; that is a reset of trust - verifiers must pin the new fingerprint from
 scratch - and is deliberately not offered as a button.
 
+## An audit key held outside the server
+
+A [module](modules.md) can hold the audit key in a KMS or an HSM, which signs
+but never gives the key out. A copy of the server or of its database is then
+not a copy of the audit key. Whoever controls the running server can still ask
+for signatures while they do; they cannot take the key with them.
+
+Moving to such a key, from one to another, or back to a key held here is an
+ordinary [key change](#changing-the-audit-key): quorum, published fingerprint,
+announcement period, handover. `GET /audit-logs/keys` names the holder in
+`current.held_by`.
+
+**What it signs.** Checkpoints, handovers, and one certificate. Agent
+Manifests, their revocations and TRACE records are signed by a **documents
+key**, which the server holds and the audit key certifies when it takes over.
+So stopping an agent revokes its manifests at once even when the KMS does not
+answer, and the KMS signs only short statements (under 2 KB).
+
+**The certificate** travels with what the documents key signed
+(`key.certificate` in the revocation list and the TRACE export,
+`key_certificate` beside a manifest, `documents_key` in `GET /audit-logs/keys`):
+the canonical statement below, the audit key's signatures over it and its
+public keys.
+
+```json
+{"audit_algorithm":"ed25519+ml-dsa-65","audit_key_fingerprint":"SHA256:...",
+ "documents_algorithm":"ed25519+ml-dsa-65","documents_key_fingerprint":"SHA256:...",
+ "issued_at":"2026-12-24T09:00:00.000000Z","org_id":7,"type":"provenza.audit.documents_key","v":1}
+```
+
+`tools/provenza_audit.py` and the [offline page](offline-verifier.md) check it:
+you still trust one fingerprint, the audit key's. The `agent-manifest` SDK does
+not know the certificate: check it first (`provenza_audit.py revocations`
+does), then give the SDK the documents key.
+
+**When the holder does not answer** nothing is signed by the audit key:
+checkpoints stop (the log goes on, and the scheduler signs all of it once the
+holder answers) and requests that need a signature get
+`503 audit.signer_unavailable`. If the outside key is lost for good, it cannot
+sign its handover: see the reset of trust above.
+
 ## Proofs
 
 **Inclusion proof** - `GET /audit-logs/{id}/proof`, or **Proof → Download
@@ -487,6 +528,10 @@ So two things matter: the earliest moment the key could have been copied
   90 days). Removing the old key is what protects.
 - **TRACE Trust Records.** They are signed by the audit key too. Export them
   again after the change.
+- **With an audit key [held outside the server](#an-audit-key-held-outside-the-server)**
+  the server holds only the documents key, which signs the manifests,
+  revocations and TRACE records. If that one may have been copied, change the
+  audit key: the new one certifies a new documents key.
 
 ## Test vectors
 

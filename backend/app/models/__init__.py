@@ -10,7 +10,7 @@ from app.models.ai_provider import AIProvider
 from app.models.ai_use_case import AIUseCase
 from app.models.ai_incident import AIIncident
 from app.models.audit_log import (AIAuditLog, AuditCheckpoint, AuditKeyHandover, AuditKeyRotation,
-                                  AuditKeyRotationApproval, AuditSigningKey, AuditCheckpointTimestamp,
+                                  AuditKeyRotationApproval, AuditDocumentsKey, AuditSigningKey, AuditCheckpointTimestamp,
                                   AuditTsaSettings)
 from app.models.shadow_ai_sighting import ShadowAISighting
 from app.models.dataset import Dataset
@@ -77,6 +77,7 @@ __all__ = [
     "AIIncident",
     "AIAuditLog",
     "AuditCheckpoint",
+    "AuditDocumentsKey",
     "AuditSigningKey",
     "AuditKeyRotation",
     "AuditKeyRotationApproval",

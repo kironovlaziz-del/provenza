@@ -242,6 +242,18 @@ async def _lost_race(request, exc):
 from sqlalchemy.exc import IntegrityError as _IntegrityError  # noqa: E402
 
 app.add_exception_handler(_IntegrityError, _lost_race)
+
+
+async def _no_signature(request, exc):
+    """The audit key is held outside the server and did not sign: 503, try again."""
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(status_code=503, content={"detail": "audit.signer_unavailable"})
+
+
+from app.services.audit_signer import SignerUnavailable as _SignerUnavailable  # noqa: E402
+
+app.add_exception_handler(_SignerUnavailable, _no_signature)
 app.include_router(egress_check_api.agent_router, prefix=f"{settings.API_V1_STR}/agents", tags=["egress"])
 app.include_router(agent_network_api.router, prefix=f"{settings.API_V1_STR}/agents", tags=["egress"])
 app.include_router(egress_check_api.admin_router, prefix=f"{settings.API_V1_STR}/agent-identity", tags=["egress"])

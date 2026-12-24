@@ -52,6 +52,7 @@ LOCK_CHECKPOINT = 0x50565A43
 
 CHECKPOINT_TYPE = "provenza.audit.checkpoint"
 HANDOVER_TYPE = "provenza.audit.key_handover"
+DOCUMENTS_KEY_TYPE = "provenza.audit.documents_key"
 
 
 # ---------------------------------------------------------------------------
@@ -341,6 +342,22 @@ def handover_statement(*, org_id: int, rotation_id: int, tree_size: int, root_ha
         "old_algorithm": old_algorithm,
         "new_key_fingerprint": new_key_fingerprint,
         "new_algorithm": new_algorithm,
+    }
+
+
+def documents_key_statement(*, org_id: int, issued_at: datetime, audit_key_fingerprint: str, audit_algorithm: str,
+                            documents_key_fingerprint: str, documents_algorithm: str) -> Dict[str, Any]:
+    """What an audit key held outside the server signs to certify the key that
+    signs the organization's Agent Manifests, revocations and TRACE records."""
+    return {
+        "type": DOCUMENTS_KEY_TYPE,
+        "v": RECORD_VERSION,
+        "org_id": int(org_id),
+        "issued_at": format_ts(issued_at),
+        "audit_key_fingerprint": audit_key_fingerprint,
+        "audit_algorithm": audit_algorithm,
+        "documents_key_fingerprint": documents_key_fingerprint,
+        "documents_algorithm": documents_algorithm,
     }
 
 

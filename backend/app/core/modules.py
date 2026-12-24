@@ -21,6 +21,7 @@ must not run without it unnoticed.
 A module can add, and cannot replace:
   - API routes, under /api/v1/modules/<name>/ only;
   - Celery tasks and their schedule, named "<name>.<task>";
+  - a holder of audit keys outside the server (app/services/audit_signer.py);
   - tables of its own, with migrations of its own (their revision is kept in
     alembic_version_<name>, apart from Provenza's).
 
@@ -66,6 +67,10 @@ class Module:
     # beat entries: key -> {"task": "<name>.<task>", "schedule": ...}
     schedule: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     migrations: Optional[str] = None   # "package:directory" with Alembic revisions
+    # "package.module:object" that signs with audit keys the module holds:
+    #   async sign_ed25519(ref: str, data: bytes) -> bytes
+    #   async sign_mldsa65(ref: str, data: bytes) -> bytes
+    audit_signer: Optional[str] = None
 
     @property
     def version_table(self) -> str:
@@ -112,6 +117,18 @@ def active() -> Tuple[Module, ...]:
     for m in modules:
         log.info("module %s %s is on", m.name, m.version)
     return modules
+
+
+@lru_cache(maxsize=None)
+def audit_signer(name: str) -> Any:
+    """What signs with the audit keys the module holds."""
+    module = next((m for m in active() if m.name == name), None)
+    if module is None:
+        raise ModuleError(f"module {name} holds an audit key but is not in PROVENZA_MODULES")
+    if module.audit_signer is None:
+        raise ModuleError(f"module {name} does not hold audit keys")
+    path, _, attribute = module.audit_signer.partition(":")
+    return getattr(importlib.import_module(path), attribute)
 
 
 def include_routers(app: Any) -> None:

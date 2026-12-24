@@ -17,6 +17,7 @@ import { PyNum, canonical, eq, get, int, isInt, isNum, numValue, parse, show } f
 export const HYBRID = "ed25519+ml-dsa-65";
 export const CLASSIC = "ed25519";
 export const HANDOVER_TYPE = "provenza.audit.key_handover";
+export const DOCUMENTS_KEY_TYPE = "provenza.audit.documents_key";
 
 export class Fail extends Error {}
 
@@ -215,6 +216,34 @@ export function checkHandover(h, orgId = null) {
   verifyPair(`${label}, new key's countersignature`, h.new_public_key, get(h, "new_pq_public_key"), h.new_signature,
     get(h, "new_pq_signature"), msg);
   return [oldFp, newFp, st];
+}
+
+/** The key a revocation list or trust record names, when it is not the audit
+ * key itself: an audit key held outside the server certifies it. The audit
+ * key's fingerprint, or null without a certificate. */
+export function checkDocumentsKey(key, orgId) {
+  const cert = get(key, "certificate");
+  if (cert === null) return null;
+  const label = "documents key certificate";
+  if (typeof cert !== "object" || Array.isArray(cert) || cert instanceof PyNum) throw new Fail(`${label}: not an object`);
+  const [st, msg] = statement(cert, label, DOCUMENTS_KEY_TYPE);
+  for (const k of ["public_key", "signature"]) if (!get(cert, k)) throw new Fail(`${label}: ${k} missing`);
+  const auditFp = fingerprint(cert.public_key, get(cert, "pq_public_key"));
+  if (get(st, "audit_key_fingerprint") !== auditFp || get(cert, "key_fingerprint") !== auditFp) {
+    throw new Fail(`${label}: the audit key does not have the fingerprint it states`);
+  }
+  if (get(st, "audit_algorithm") !== (get(cert, "pq_public_key") ? HYBRID : CLASSIC)) {
+    throw new Fail(`${label}: audit_algorithm does not match the audit key`);
+  }
+  if (get(st, "documents_key_fingerprint") !== fingerprint(key.public_key, get(key, "pq_public_key"))) {
+    throw new Fail(`${label}: certifies another key`);
+  }
+  if (get(st, "documents_algorithm") !== (get(key, "pq_public_key") ? HYBRID : CLASSIC)) {
+    throw new Fail(`${label}: documents_algorithm does not match the key`);
+  }
+  if (!isInt(get(st, "org_id")) || !eq(st.org_id, orgId)) throw new Fail(`${label}: belongs to another organization`);
+  verifyPair(label, cert.public_key, get(cert, "pq_public_key"), cert.signature, get(cert, "pq_signature"), msg);
+  return auditFp;
 }
 
 export function handoverLinks(doc, orgId) {

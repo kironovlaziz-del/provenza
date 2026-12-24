@@ -29,7 +29,9 @@ RFC 8785 form of the first four, signer_key_id), so FileCRL, SQLiteCRL and
 verify_manifest take it as it is. It is signed with the organization's audit
 key, the key that signs its manifests; after the key is rotated the list is
 served signed by the new one (the specification allows the issuer's
-successor key), so a verifier trusts one key.
+successor key), so a verifier trusts one key. While the audit key is held
+outside the server, "the audit key" here is the documents key it certified
+(audit_proofs.documents_key), so a stop never waits for an outside service.
 
 The revocations of an organization form a chain: each audit record
 (entity "agent_manifest_revocation", action "agent_manifest_revoked") carries
@@ -138,7 +140,7 @@ async def status(db: AsyncSession, manifest_id: str) -> Optional[Dict[str, Any]]
     row = await of_manifest(db, manifest_id)
     if row is None:
         return None
-    key = await audit_proofs.current_key(db, row.org_id, create=False)
+    key = await audit_proofs.documents_key(db, row.org_id, create=False)
     if key is None:  # pragma: no cover - a revocation was signed with it
         raise RuntimeError("the organization has no audit key")
     return await record(row, key)
@@ -155,7 +157,7 @@ async def listing(db: AsyncSession, org_id: int) -> List[Dict[str, Any]]:
     rows = await _rows(db, org_id)
     if not rows:
         return []
-    key = await audit_proofs.current_key(db, org_id)
+    key = await audit_proofs.documents_key(db, org_id)
     return [await record(r, key) for r in rows]
 
 
@@ -164,7 +166,7 @@ async def inventory(db: AsyncSession, org_id: int) -> Dict[str, Any]:
     tools/provenza_audit.py revocations checks."""
     from app.models.audit_log import AIAuditLog
 
-    key = await audit_proofs.current_key(db, org_id)
+    key = await audit_proofs.documents_key(db, org_id)
     rows = await _rows(db, org_id)
     logs = {}
     if rows:
@@ -178,9 +180,11 @@ async def inventory(db: AsyncSession, org_id: int) -> Dict[str, Any]:
                     "audit_proof": proofs.get(logs.get(r.id))})
     import time
 
+    cert = await audit_proofs.certificate(db, key)
     return {"format": INVENTORY_FORMAT, "org_id": org_id, "issued_at": int(time.time()),
             "key": {"fingerprint": key.fingerprint, "public_key": key.public_key,
-                    "pq_public_key": key.pq_public_key, "signer_key_id": signer_key_id(key)},
+                    "pq_public_key": key.pq_public_key, "signer_key_id": signer_key_id(key),
+                    **({"certificate": cert} if cert else {})},
             "revocations": out}
 
 
@@ -252,7 +256,7 @@ async def apply_pending(db: AsyncSession, org_id: int, actor_user_id: Optional[i
                     recs.append(rec)
         if not recs:
             continue
-        key = await audit_proofs.current_key(db, org_id)
+        key = await audit_proofs.documents_key(db, org_id)
         last = (await db.execute(select(AgentManifestRevocation).where(
             AgentManifestRevocation.org_id == org_id).order_by(AgentManifestRevocation.seq.desc()).limit(1)
         )).scalar_one_or_none()

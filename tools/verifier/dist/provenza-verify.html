@@ -5925,6 +5925,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
   var HYBRID = "ed25519+ml-dsa-65";
   var CLASSIC = "ed25519";
   var HANDOVER_TYPE = "provenza.audit.key_handover";
+  var DOCUMENTS_KEY_TYPE = "provenza.audit.documents_key";
   var Fail = class extends Error {
   };
   var TrustFail = class extends Fail {
@@ -6122,6 +6123,30 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       msg
     );
     return [oldFp, newFp, st];
+  }
+  function checkDocumentsKey(key, orgId) {
+    const cert = get(key, "certificate");
+    if (cert === null) return null;
+    const label = "documents key certificate";
+    if (typeof cert !== "object" || Array.isArray(cert) || cert instanceof PyNum) throw new Fail(`${label}: not an object`);
+    const [st, msg] = statement(cert, label, DOCUMENTS_KEY_TYPE);
+    for (const k of ["public_key", "signature"]) if (!get(cert, k)) throw new Fail(`${label}: ${k} missing`);
+    const auditFp = fingerprint(cert.public_key, get(cert, "pq_public_key"));
+    if (get(st, "audit_key_fingerprint") !== auditFp || get(cert, "key_fingerprint") !== auditFp) {
+      throw new Fail(`${label}: the audit key does not have the fingerprint it states`);
+    }
+    if (get(st, "audit_algorithm") !== (get(cert, "pq_public_key") ? HYBRID : CLASSIC)) {
+      throw new Fail(`${label}: audit_algorithm does not match the audit key`);
+    }
+    if (get(st, "documents_key_fingerprint") !== fingerprint(key.public_key, get(key, "pq_public_key"))) {
+      throw new Fail(`${label}: certifies another key`);
+    }
+    if (get(st, "documents_algorithm") !== (get(key, "pq_public_key") ? HYBRID : CLASSIC)) {
+      throw new Fail(`${label}: documents_algorithm does not match the key`);
+    }
+    if (!isInt(get(st, "org_id")) || !eq(st.org_id, orgId)) throw new Fail(`${label}: belongs to another organization`);
+    verifyPair(label, cert.public_key, get(cert, "pq_public_key"), cert.signature, get(cert, "pq_signature"), msg);
+    return auditFp;
   }
   function handoverLinks(doc, orgId) {
     const links = /* @__PURE__ */ new Map();
@@ -7265,6 +7290,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     const raw = b64decode(pub);
     if (raw === null) throw new Error("Incorrect padding");
     const kid = hex(sha2562(raw));
+    const auditFp = checkDocumentsKey(key, get(doc, "org_id"));
     const entries = truthy(get(doc, "revocations")) ? doc.revocations : [];
     let prev = null;
     const fps = /* @__PURE__ */ new Set();
@@ -7300,7 +7326,8 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
       }
       prev = h;
     }
-    if (entries.length && !fps.has(kfp) && !trust.has(kfp)) {
+    const vouching = auditFp === null ? [kfp] : [kfp, auditFp];
+    if (entries.length && !vouching.some((fp) => fps.has(fp) || trust.has(fp))) {
       throw new Fail(`the records are signed by ${kfp}, which signed none of the checkpoints and you did not name`);
     }
     return [entries, fps, kfp];
@@ -7324,7 +7351,10 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     if (pget(key, "public_key") !== pub) throw new Fail("the export's key is not the key in cnf.jwk");
     const fp = fingerprint(pub, get(key, "pq_public_key"));
     if (get(header, "kid") !== fp || get(jwk, "kid") !== fp) throw new Fail("kid does not name the signing key");
-    if (trust.size) requireTrust(fp, /* @__PURE__ */ new Map(), trust, "the trust record");
+    const subject = truthy(get(claims, "subject")) ? show(claims.subject) : "";
+    const org = /^did:provenza:org-([0-9]{1,18}):/.exec(subject);
+    const auditFp = checkDocumentsKey(key, org ? parse(String(BigInt(org[1]))) : null);
+    if (trust.size && !trust.has(fp)) requireTrust(auditFp === null ? fp : auditFp, /* @__PURE__ */ new Map(), trust, "the trust record");
     verifyPair(
       "trust record",
       pub,

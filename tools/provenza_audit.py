@@ -179,6 +179,7 @@ class Fail(Exception):
 
 
 HANDOVER_TYPE = "provenza.audit.key_handover"
+DOCUMENTS_KEY_TYPE = "provenza.audit.documents_key"
 
 
 def canonical(payload) -> bytes:
@@ -368,6 +369,35 @@ def check_handover(h, org_id=None):
     _verify_pair(f"{label}, new key's countersignature", h["new_public_key"], h.get("new_pq_public_key"),
                  h["new_signature"], h.get("new_pq_signature"), msg)
     return old_fp, new_fp, st
+
+
+def check_documents_key(key, org_id):
+    """The key a revocation list or trust record names, when it is not the
+    audit key itself: an audit key held outside the server certifies it.
+    Returns the audit key's fingerprint, or None without a certificate."""
+    cert = key.get("certificate")
+    if cert is None:
+        return None
+    label = "documents key certificate"
+    if not isinstance(cert, dict):
+        raise Fail(f"{label}: not an object")
+    st, msg = _statement(cert, label, DOCUMENTS_KEY_TYPE)
+    for k in ("public_key", "signature"):
+        if not cert.get(k):
+            raise Fail(f"{label}: {k} missing")
+    audit_fp = fingerprint(cert["public_key"], cert.get("pq_public_key"))
+    if st.get("audit_key_fingerprint") != audit_fp or cert.get("key_fingerprint") != audit_fp:
+        raise Fail(f"{label}: the audit key does not have the fingerprint it states")
+    if st.get("audit_algorithm") != (HYBRID if cert.get("pq_public_key") else CLASSIC):
+        raise Fail(f"{label}: audit_algorithm does not match the audit key")
+    if st.get("documents_key_fingerprint") != fingerprint(key["public_key"], key.get("pq_public_key")):
+        raise Fail(f"{label}: certifies another key")
+    if st.get("documents_algorithm") != (HYBRID if key.get("pq_public_key") else CLASSIC):
+        raise Fail(f"{label}: documents_algorithm does not match the key")
+    if type(st.get("org_id")) is not int or st["org_id"] != org_id:
+        raise Fail(f"{label}: belongs to another organization")
+    _verify_pair(label, cert["public_key"], cert.get("pq_public_key"), cert["signature"], cert.get("pq_signature"), msg)
+    return audit_fp
 
 
 _FP_BODY = re.compile(r"[A-Za-z0-9+/]{43}")
@@ -1500,6 +1530,7 @@ def check_revocations(doc, trust):
     if kfp != key.get("fingerprint"):
         raise Fail("the list's key does not have the fingerprint it states")
     kid = hashlib.sha256(base64.b64decode(pub)).hexdigest()
+    audit_fp = check_documents_key(key, doc.get("org_id"))
     entries = doc.get("revocations") or []
     prev, fps = None, set()
     for i, e in enumerate(entries, 1):
@@ -1532,7 +1563,8 @@ def check_revocations(doc, trust):
                                                            jcs(fields)):
             raise Fail(f"revocation {i}: the signature does not verify with the list's key")
         prev = h
-    if entries and kfp not in fps and kfp not in trust.sources:
+    vouching = {kfp, audit_fp} - {None}   # the audit key itself, or the one that certified this key
+    if entries and not vouching & fps and not any(fp in trust for fp in vouching):
         raise Fail(f"the records are signed by {kfp}, which signed none of the checkpoints and you did not name")
     return entries, fps, kfp
 
@@ -1560,8 +1592,11 @@ def check_trace(doc, trust):
     fp = fingerprint(pub, key.get("pq_public_key"))
     if header.get("kid") != fp or jwk.get("kid") != fp:
         raise Fail("kid does not name the signing key")
-    if trust:
-        _require_trust(fp, {}, trust, "the trust record")
+    subject = str(claims.get("subject") or "")
+    org = re.match(r"did:provenza:org-([0-9]{1,18}):", subject)
+    audit_fp = check_documents_key(key, int(org.group(1)) if org else None)
+    if trust and fp not in trust:
+        _require_trust(audit_fp or fp, {}, trust, "the trust record")
     _verify_pair("trust record", pub, key.get("pq_public_key"), base64.b64encode(_b64url_decode(parts[2])).decode(),
                  doc.get("pq_signature"), f"{parts[0]}.{parts[1]}".encode("ascii"))
     receipts = doc.get("receipts") or []

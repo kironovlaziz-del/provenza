@@ -1,5 +1,5 @@
-from sqlalchemy import (DDL, BigInteger, Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text,
-                        UniqueConstraint, event, text)
+from sqlalchemy import (DDL, BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer,
+                        String, Text, UniqueConstraint, event, text)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.sql import func
 
@@ -35,9 +35,14 @@ class AuditSigningKey(Base):
     them). Each organization gets its own key (org_id); keys created before
     per-organization keys existed have org_id NULL and stay in use by the
     organizations whose checkpoints they signed until those rotate.
-    Which key signs for an organization: audit_proofs.current_key()."""
+    Which key signs for an organization: audit_proofs.current_key().
+    A key can instead be held outside the server, by a module (held_by) that
+    knows it as held_ref: then there is no private half here."""
 
     __tablename__ = "audit_signing_keys"
+    __table_args__ = (
+        CheckConstraint("(private_key_enc IS NULL) = (held_by IS NOT NULL)", name="ck_audit_signing_keys_one_holder"),
+    )
 
     id = Column(Integer, primary_key=True)
     org_id = Column(Integer, ForeignKey("organizations.id"), index=True)
@@ -45,10 +50,37 @@ class AuditSigningKey(Base):
     algorithm = Column(String(30), nullable=False)
     public_key = Column(Text, nullable=False)
     pq_public_key = Column(Text)
+    private_key_enc = Column(Text)
+    pq_seed_enc = Column(Text)
+    held_by = Column(String(31))
+    held_ref = Column(Text)
+    fingerprint = Column(String(80), nullable=False)
+    active = Column(Boolean, nullable=False, server_default="true")  # unused since per-organization keys
+
+
+class AuditDocumentsKey(Base):
+    """The key that signs an organization's Agent Manifests, their revocations
+    and TRACE records while its audit key is held outside the server: a stop
+    revokes manifests at once, whether or not the outside key answers, and
+    what it signs has no size limit. Held here, one per outside audit key,
+    certified by it: `statement` names this key's fingerprint and carries the
+    audit key's signatures (audit_chain.documents_key_statement)."""
+
+    __tablename__ = "audit_documents_keys"
+
+    id = Column(Integer, primary_key=True)
+    org_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    audit_key_id = Column(Integer, ForeignKey("audit_signing_keys.id"), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    algorithm = Column(String(30), nullable=False)
+    public_key = Column(Text, nullable=False)
+    pq_public_key = Column(Text)
     private_key_enc = Column(Text, nullable=False)
     pq_seed_enc = Column(Text)
     fingerprint = Column(String(80), nullable=False)
-    active = Column(Boolean, nullable=False, server_default="true")  # unused since per-organization keys
+    statement = Column(Text, nullable=False)
+    signature = Column(Text, nullable=False)
+    pq_signature = Column(Text)
 
 
 class AuditKeyRotation(Base):
