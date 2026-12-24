@@ -13,6 +13,9 @@ series:
 - the REST API the SDKs use,
 - the SDKs' public interfaces.
 
+The [module interface](docs/modules.md) is experimental and not part of that
+commitment.
+
 ## After 1.0
 
 Provenza is feature-complete for its scope: discovering AI in an organization,

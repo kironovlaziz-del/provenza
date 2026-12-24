@@ -120,6 +120,10 @@ class Settings(BaseSettings):
     EGRESS_BEACON_BASE_URL: str = ""
 
 
+    # Modules to load, comma-separated (app/core/modules.py, docs/modules.md).
+    # Empty: none, whatever is installed. EXPERIMENTAL.
+    PROVENZA_MODULES: str = ""
+
     # Audit key rotation (docs/audit-proofs.md): how many distinct admins of
     # the organization must approve a new audit key, and how long its
     # fingerprint must be announced before it can take effect - time to

@@ -94,7 +94,8 @@ esac
 case "$role" in
   migrate)
     log "applying database migrations"
-    exec alembic upgrade head
+    alembic upgrade head
+    exec python scripts/migrate_modules.py
     ;;
   api)
     log "starting API (${API_WORKERS:-2} workers)"

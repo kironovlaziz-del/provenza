@@ -12,6 +12,7 @@ from app.core.metrics import (
     render as render_metrics,
     update_db_gauges,
 )
+from app.core import modules
 from app.core.config import settings
 from app.pvp.guard import BodyLimitMiddleware
 from app.core.security_headers import SecurityHeadersMiddleware
@@ -258,6 +259,9 @@ app.include_router(egress_sensor_api.sensor_router, prefix=f"{settings.API_V1_ST
 
 
 app.include_router(search_files_api.router)
+
+# Modules switched on with PROVENZA_MODULES, under /api/v1/modules/<name> (app/core/modules.py)
+modules.include_routers(app)
 
 
 @app.get("/health")
