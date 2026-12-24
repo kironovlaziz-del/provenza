@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "provenza-example"
+version = "0.1.0"
+description = "An example of a Provenza module (docs/modules.md)"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+
+[project.entry-points."provenza.modules"]
+example = "provenza_example:module"
+
+[tool.setuptools]
+packages = ["provenza_example", "provenza_example.migrations"]

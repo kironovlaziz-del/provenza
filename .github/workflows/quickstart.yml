@@ -6,6 +6,8 @@ name: Quickstart
 # add the MCP server and approve two tools, register the agent, run the
 # connect command shown on the page, call a tool through agent mode, refuse it
 # with one line of policy, download the receipt and verify it offline.
+# Then a signed module package is installed and removed on that server
+# (docs/modules.md, "Packages").
 # DeepWiki is replaced by e2e/fake_deepwiki.py (the same tools), so the test
 # does not depend on a service on the internet.
 
@@ -26,7 +28,7 @@ jobs:
   quickstart:
     name: Install, then the quickstart in a browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 75
     env:
       PROVENZA_ADMIN_PASSWORD: quickstart-e2e-${{ github.run_id }}
     steps:
@@ -81,6 +83,35 @@ jobs:
           python3 e2e/quickstart.py --url https://localhost --org example --email admin@example.com \
             --mcp-url "http://$HOST_IP:8765/mcp" --fake-log "$RUNNER_TEMP/fake-calls.jsonl" \
             --out "$RUNNER_TEMP/quickstart"
+
+      - name: A module package - refused when changed, installed, removed
+        run: |
+          set -eu
+          w="$RUNNER_TEMP/module"; f="$w/provenza-example-0.1.0.tar.gz"; mkdir -p "$w"
+          python3 -m pip wheel --quiet --no-deps -w "$w" examples/module
+          python3 tools/module_package.py "$w"/provenza_example-0.1.0-*.whl --console examples/module/console --add LICENSE --out "$w"
+          openssl genpkey -algorithm ed25519 -out "$w/key.pem"
+          openssl pkey -in "$w/key.pem" -pubout -out "$w/publisher.pem"
+          sign() { openssl pkeyutl -sign -rawin -inkey "$w/key.pem" -in "$1" -out "$1.sig"; }
+          sign "$f"
+          answers() { curl -s -o /dev/null -w '%{http_code}' https://localhost/api/v1/modules/example/notes/1; }
+          in_console() { sudo podman exec frontend grep -rqs "modules/example/notes" /app/.next/static; }
+          sudo provenza module trust "$w/publisher.pem" --yes
+
+          cp "$f" "$w/changed.tar.gz"; printf x >> "$w/changed.tar.gz"; cp "$f.sig" "$w/changed.tar.gz.sig"
+          if sudo provenza module add "$w/changed.tar.gz" --yes; then echo "a changed package was accepted" >&2; exit 1; fi
+          test "$(answers)" = 404
+
+          sudo provenza module add "$f" --yes
+          sudo provenza module list
+          test "$(answers)" = 401
+          in_console
+          curl -sf https://localhost/api/v1/auth/config >/dev/null
+
+          sudo provenza module remove provenza-example --yes
+          test "$(answers)" = 404
+          if in_console; then echo "its section is still in the console" >&2; exit 1; fi
+          curl -sf https://localhost/api/v1/auth/config >/dev/null
 
       - name: Logs
         if: failure()

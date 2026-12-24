@@ -17,6 +17,10 @@ RUNTIME_DIR="$DEPLOY_DIR/.runtime"
 PG_OWNER_ROLE=provenza_owner
 PG_APP_ROLE=provenza_app
 DB_ROLES_ENV="$RUNTIME_DIR/db-roles.env"
+# Module packages (docs/modules.md, "Packages"): what is installed, and the
+# keys of the publishers this server accepts packages from. Root only.
+MODULES_DIR="$DEPLOY_DIR/.modules"
+MODULE_PACKAGES=${MODULE_PACKAGES:-$MODULES_DIR/packages}   # another directory while a change is tried
 QUADLET_MIN=4.4   # the first Podman release with Quadlet
 
 VOLUMES=(pg-data redis-data app-data beat-state caddy-data caddy-config prom-data grafana-data alertmanager-data)
@@ -31,6 +35,14 @@ require_root() { [ "$(id -u)" = 0 ] || die "run as root (sudo $0 ...): the stack
 
 # A value from deploy/.env, without sourcing it (the last assignment wins).
 env_get() { sed -n "s/^$1=//p" "$DEPLOY_DIR/.env" 2>/dev/null | tail -n1; }
+# Set one there (a plain value: letters, digits, _ and commas); the file keeps
+# its mode, its owner and everything else.
+env_set() {
+  local tmp; tmp=$(mktemp)
+  { grep -v "^$1=" "$DEPLOY_DIR/.env" || true; printf '%s=%s\n' "$1" "$2"; } > "$tmp"
+  cat "$tmp" > "$DEPLOY_DIR/.env"
+  rm -f "$tmp"
+}
 
 # The locally built images. A bare prefix ("provenza") is a local image name,
 # which Podman stores under localhost/.
@@ -112,14 +124,104 @@ backend_run() {
     "${opts[@]}" "$(image_ref backend)" "$@"
 }
 
-# Build the two application images from this checkout.
+# Build the two application images from this checkout, with the installed
+# module packages, if any.
 build_images() {  # build_images [extra podman build args]
-  local log; log=$(mktemp)
-  podman build --pull=newer "$@" -t "$(image_ref backend)" -f "$DEPLOY_DIR/backend.Dockerfile" "$ROOT_DIR" >"$log" 2>&1 \
-    || { tail -n 30 "$log" >&2; rm -f "$log"; return 1; }
-  podman build --pull=newer "$@" -t "$(image_ref web)" -f "$DEPLOY_DIR/frontend.Dockerfile" "$ROOT_DIR" >"$log" 2>&1 \
-    || { tail -n 30 "$log" >&2; rm -f "$log"; return 1; }
+  local log ctx rc=0; log=$(mktemp)
+  if [ -z "$(module_packages)" ]; then
+    podman build --pull=newer "$@" -t "$(image_ref backend)" -f "$DEPLOY_DIR/backend.Dockerfile" "$ROOT_DIR" >"$log" 2>&1 \
+      && podman build --pull=newer "$@" -t "$(image_ref web)" -f "$DEPLOY_DIR/frontend.Dockerfile" "$ROOT_DIR" >"$log" 2>&1 \
+      || rc=1
+  else
+    ctx=$(mktemp -d)
+    build_images_with_modules "$log" "$ctx" "$@" || rc=1
+    rm -rf "$ctx"
+  fi
+  [ "$rc" = 0 ] || tail -n 30 "$log" >&2
   rm -f "$log"
+  return "$rc"
+}
+
+# The backend image gets one more layer (deploy/modules.Dockerfile); the web
+# image is compiled from a copy of the frontend with the packages' sections.
+build_images_with_modules() {  # build_images_with_modules LOG EMPTY_DIR [extra podman build args]
+  local log=$1 ctx=$2 base p name sections=(); shift 2
+  base="$(image_ref backend)-base"
+  podman build --pull=newer "$@" -t "$base" -f "$DEPLOY_DIR/backend.Dockerfile" "$ROOT_DIR" >"$log" 2>&1 || return 1
+  mkdir -p "$ctx/packages" "$ctx/web/deploy" || return 1
+  for p in $(module_packages); do
+    mkdir -p "$ctx/packages/$p/python/deps" || return 1
+    cp -R "$MODULE_PACKAGES/$p/python/." "$ctx/packages/$p/python/" || return 1
+    [ -d "$MODULE_PACKAGES/$p/console" ] && sections+=("${p//-/_}=$MODULE_PACKAGES/$p/console")
+  done
+  podman build --pull=never "$@" --build-arg "BASE=$base" -t "$(image_ref backend)" \
+    -f "$DEPLOY_DIR/modules.Dockerfile" "$ctx/packages" >"$log" 2>&1 || return 1
+  # as the .dockerignore of the checkout: nothing built or installed there goes along
+  tar -C "$ROOT_DIR" --exclude=node_modules --exclude=.next --exclude='.env*' -cf - frontend .dockerignore \
+    | tar -C "$ctx/web" -xf - || return 1
+  if [ ${#sections[@]} -gt 0 ]; then
+    "$DEPLOY_DIR/scripts/module-console.sh" "$ctx/web/frontend" "${sections[@]}" >"$log" 2>&1 || return 1
+  fi
+  podman build --pull=newer "$@" -t "$(image_ref web)" -f "$DEPLOY_DIR/frontend.Dockerfile" "$ctx/web" >"$log" 2>&1
+}
+
+# The installed packages' names.
+module_packages() {
+  local d
+  for d in "$MODULE_PACKAGES"/*/; do [ -f "${d}PACKAGE" ] && basename "$d"; done
+  return 0
+}
+package_get() { sed -n "s/^$1=//p" "$2/PACKAGE" | head -n1; }   # package_get key directory
+
+# Do the images just built start with these modules? Checked before the
+# running version is touched: a package made for another Provenza ends here.
+modules_fit() {  # modules_fit a,b
+  [ -n "$1" ] || return 0
+  podman run --rm --network none --env-file "$DEPLOY_DIR/.env" -e ENVIRONMENT=production -e PYTHONWARNINGS=ignore -e "PROVENZA_MODULES=$1" \
+    --read-only --tmpfs /tmp:size=512m --cap-drop=all --security-opt=no-new-privileges \
+    "$(image_ref backend)" python scripts/modules_check.py load
+}
+
+# May the modules that are on now and not in the new list be switched off? Not
+# while one holds an audit key: the server could no longer sign its audit log.
+modules_may_go() {  # modules_may_go a,b (the new list)
+  local off; off=$(list_minus "$(env_get PROVENZA_MODULES | tr -d ' ')" "$1")
+  [ -n "$off" ] || return 0
+  # shellcheck disable=SC2086
+  backend_run -e PYTHONWARNINGS=ignore -- python scripts/modules_check.py in-use ${off//,/ }
+}
+
+# ---------------------------------------------------------------- a new version in place of the running one
+# (upgrade.sh and modules.sh)
+
+rollback_ref() { printf '%s:rollback' "${1%:*}"; }
+keep_images()    { local i; for i in "$(image_ref backend)" "$(image_ref web)"; do podman image exists "$i" && podman tag "$i" "$(rollback_ref "$i")"; done; return 0; }
+restore_images() { local i; for i in "$(image_ref backend)" "$(image_ref web)"; do podman image exists "$(rollback_ref "$i")" && podman tag "$(rollback_ref "$i")" "$i"; done; return 0; }
+
+db_sql() {  # as the superuser: works whatever state the application roles are in
+  podman exec postgres psql -X -qtA -U "$(v=$(env_get POSTGRES_USER); echo "${v:-provenza}")" \
+    -d "$(v=$(env_get POSTGRES_DB); echo "${v:-provenza}")" -c "$1" 2>/dev/null
+}
+# Every migrated version in the database: Provenza's own, then each module's.
+db_revision() {
+  local t
+  for t in $(db_sql "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename ~ '^alembic_version' ORDER BY tablename"); do
+    db_sql "SELECT coalesce(string_agg(version_num, '+' ORDER BY version_num), '-') FROM $t"
+  done | paste -sd' ' -
+}
+
+latest_dump() {
+  local dir; dir=$(env_get BACKUP_DIR); dir=${dir:-./backups}
+  ( cd "$DEPLOY_DIR" && { ls -t "$dir"/provenza-*.dump 2>/dev/null || true; } | head -n1 )
+}
+
+# The new (or, rolling back, the old) version: migrations first - restarting
+# them restarts the API, worker and scheduler, which require them.
+start_version() {  # start_version timeout
+  systemctl restart provenza-migrate.service --no-block
+  systemctl restart provenza-frontend.service --no-block
+  systemctl start provenza.target --no-block
+  wait_ready "$1" backend worker frontend
 }
 
 # Pull the third-party images named in the templates, so no unit pulls at start.
@@ -275,4 +377,97 @@ refresh_sensor_here() {
   install_sensor_from_image \
     || warn "the sensor was not updated (above): sudo $ROOT_DIR/sensor/install.sh --url https://$(env_get PROVENZA_DOMAIN)"
   return 0
+}
+
+# ---------------------------------------------------------------- module packages
+
+MODULE_KEYS="$MODULES_DIR/keys"
+MODULE_PACKAGE_FORMAT=1
+
+# An Ed25519 public key's fingerprint, as its publisher states it.
+key_fingerprint() {  # key_fingerprint key.pem
+  case "$(openssl pkey -pubin -in "$1" -noout -text 2>/dev/null)" in 'ED25519 Public-Key'*) ;; *) return 1 ;; esac
+  printf 'SHA256:%s\n' "$(openssl pkey -pubin -in "$1" -outform DER | openssl dgst -sha256 -binary | openssl base64 -A | tr -d =)"
+}
+
+# Check a package and unpack it: signed by a publisher this server trusts,
+# nothing in it but plain files in its one directory. Everything after the
+# copy works on the copy, so the file cannot be changed under it.
+#   open_package FILE DIR     -> PKG_DIR, PKG_NAME, PKG_VERSION, PKG_MODULES, PKG_SIGNER
+open_package() {
+  local file=$1 dir=$2 key top
+  [ -f "$file" ] || die "no such file: $file"
+  [ -f "$file.sig" ] || die "$file.sig is missing: a package comes with its signature, both files in one directory"
+  mkdir -p "$dir"
+  cp -- "$file" "$dir/package.tar.gz"; cp -- "$file.sig" "$dir/package.sig"
+  compgen -G "$MODULE_KEYS/*.pem" >/dev/null \
+    || die "no publisher is trusted on this server yet: provenza module trust <their key.pem>"
+  PKG_SIGNER=""
+  for key in "$MODULE_KEYS"/*.pem; do
+    if openssl pkeyutl -verify -pubin -inkey "$key" -rawin -in "$dir/package.tar.gz" -sigfile "$dir/package.sig" >/dev/null 2>&1; then
+      PKG_SIGNER=$(key_fingerprint "$key"); break
+    fi
+  done
+  [ -n "$PKG_SIGNER" ] || die "$(basename "$file"): NOT signed by a publisher this server trusts, or changed after signing. Nothing was installed."
+
+  tar -tzf "$dir/package.tar.gz" > "$dir/names" 2>/dev/null || die "$(basename "$file") is not a package"
+  tar -tvzf "$dir/package.tar.gz" > "$dir/types"
+  # from files, not pipes: grep -q leaving a pipe early would hide its answer
+  grep -qv '^-' "$dir/types" && die "$(basename "$file"): a package holds plain files only"
+  grep -qvE '^[a-z0-9][A-Za-z0-9.+-]*(/[A-Za-z0-9_][A-Za-z0-9._+-]*)+$' "$dir/names" && die "$(basename "$file"): a file name in it is not allowed"
+  top=$(cut -d/ -f1 "$dir/names" | sort -u)
+  [ "$(printf '%s\n' "$top" | wc -l)" = 1 ] || die "$(basename "$file"): a package has one directory"
+  ( umask 022; mkdir "$dir/x"; tar -xzf "$dir/package.tar.gz" -C "$dir/x" --no-same-owner --no-same-permissions )
+  PKG_DIR="$dir/x/$top"
+  [ -f "$PKG_DIR/PACKAGE" ] || die "$(basename "$file") is not a package: it has no PACKAGE"
+  [ "$(package_get format "$PKG_DIR")" = "$MODULE_PACKAGE_FORMAT" ] \
+    || die "$(basename "$file") has package format $(package_get format "$PKG_DIR"), this Provenza reads $MODULE_PACKAGE_FORMAT: upgrade Provenza first"
+  PKG_NAME=$(package_get name "$PKG_DIR"); PKG_VERSION=$(package_get version "$PKG_DIR"); PKG_MODULES=$(package_get modules "$PKG_DIR")
+  [[ "$PKG_NAME" =~ ^[a-z][a-z0-9-]{0,49}$ && "$PKG_VERSION" =~ ^[0-9][0-9A-Za-z.+]{0,39}$ \
+     && "$PKG_MODULES" =~ ^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$ ]] || die "$(basename "$file"): its PACKAGE cannot be read"
+  compgen -G "$PKG_DIR/python/*.whl" >/dev/null || die "$(basename "$file"): no Python package in it"
+}
+
+# Lists of names, separated by commas: in the order given, each once.
+list_union() { printf '%s,%s' "$1" "$2" | tr , '\n' | awk 'NF && !seen[$0]++' | paste -sd, -; }
+list_minus() { printf '%s' "$1" | tr , '\n' | awk -v drop="$2" 'BEGIN { n = split(drop, d, ","); for (i = 1; i <= n; i++) no[d[i]] = 1 } NF && !($0 in no)' | paste -sd, -; }
+list_common() { list_minus "$1" "$(list_minus "$1" "$2")"; }
+
+# The next set of packages, beside the running one: a copy with this package
+# in it. Its modules that were on stay on; those of a package that is new here
+# are all switched on, unless some were named.
+#   stage_package STAGE [a,b]   (after open_package) -> STAGE/packages, NEXT_MODULES
+stage_package() {
+  local stage=$1 only=${2:-} old="" on
+  mkdir -p "$stage/packages"
+  [ -d "$stage/packages/.base" ] || { [ -d "$MODULES_DIR/packages" ] && cp -a "$MODULES_DIR/packages/." "$stage/packages/"; mkdir -p "$stage/packages/.base"; }
+  NEXT_MODULES=${NEXT_MODULES-$(env_get PROVENZA_MODULES | tr -d ' ')}
+  [ -f "$stage/packages/$PKG_NAME/PACKAGE" ] && old=$(package_get modules "$stage/packages/$PKG_NAME")
+  if [ -n "$only" ]; then
+    [ -z "$(list_minus "$only" "$PKG_MODULES")" ] || die "$PKG_NAME has no module $(list_minus "$only" "$PKG_MODULES"): it has $PKG_MODULES"
+    on=$only
+  elif [ -n "$old" ]; then on=$(list_common "$(list_common "$NEXT_MODULES" "$old")" "$PKG_MODULES")
+  else on=$PKG_MODULES; fi
+  NEXT_MODULES=$(list_union "$(list_minus "$NEXT_MODULES" "$(list_union "$old" "$PKG_MODULES")")" "$on")
+  rm -rf "${stage:?}/packages/$PKG_NAME"
+  cp -R "$PKG_DIR" "$stage/packages/$PKG_NAME"
+  printf '%s\n' "$PKG_SIGNER" > "$stage/packages/$PKG_NAME/.signer"
+}
+
+# Put a tried set of packages in place of the current one, which is kept as
+# packages.old; and back.
+commit_packages() {  # commit_packages STAGE a,b
+  rm -rf "$MODULES_DIR/packages.old" "$MODULES_DIR/packages.new"
+  cp -a "$1/packages" "$MODULES_DIR/packages.new"; rm -rf "$MODULES_DIR/packages.new/.base"
+  mkdir -p "$MODULES_DIR/packages"
+  mv "$MODULES_DIR/packages" "$MODULES_DIR/packages.old"
+  mv "$MODULES_DIR/packages.new" "$MODULES_DIR/packages"
+  env_get PROVENZA_MODULES > "$MODULES_DIR/modules.old"
+  env_set PROVENZA_MODULES "$2"
+}
+revert_packages() {
+  [ -d "$MODULES_DIR/packages.old" ] || return 0
+  rm -rf "$MODULES_DIR/packages"
+  mv "$MODULES_DIR/packages.old" "$MODULES_DIR/packages"
+  env_set PROVENZA_MODULES "$(cat "$MODULES_DIR/modules.old")"
 }

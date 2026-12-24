@@ -39,4 +39,6 @@ backend/celerybeat-schedule
 backend/.pytest_cache
 deploy/.env
 deploy/backups
+deploy/.runtime
+deploy/.modules
 docs

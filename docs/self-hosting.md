@@ -328,6 +328,7 @@ The installer puts the `provenza` command in `/usr/local/bin`; it asks for
 | A public demo organization, fresh every night | `provenza demo enable` · `provenza demo status` · `provenza demo disable` (see below) |
 | Upgrade | `provenza upgrade` (see Upgrade above; with no new code it refreshes the PostgreSQL, Redis, Caddy and monitoring images) |
 | Rebuild the code on disk | `provenza rebuild` - after a manual `git pull` or a patch, which `upgrade` would not see: build, back up, restart; no fetch and no rollback |
+| Add or remove a module | `provenza module add FILE`, `list`, `remove NAME` - signed [module packages](modules.md#packages); a newer Provenza with a newer package: `provenza upgrade --module FILE` |
 | Backup now | `provenza backup` |
 | Another administrator | `provenza run create-admin --org "Company" --email someone@company.com` |
 | A shell in a container | `sudo podman exec -it backend sh` |

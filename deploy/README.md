@@ -141,6 +141,7 @@ for `sudo` by itself):
 | Backup now | `provenza backup` |
 | Another admin | `provenza run create-admin --org "Provenza" --email ...` |
 | Rebuild the code on disk | `provenza rebuild` — after a manual `git pull` or a patch: build, back up, restart (no fetch, no rollback) |
+| Add or remove a module | `provenza module add FILE`, `list`, `remove NAME` — signed packages, with backup and rollback ([docs/modules.md](../docs/modules.md#packages)) |
 | After editing `.env` | `provenza units && provenza restart` |
 | The egress proxy and the endpoint agent on this host | `provenza edge status` · `provenza edge setup` · `provenza edge refresh` |
 | A public read-only demo organization, fresh every night | `provenza demo enable` · `provenza demo reset` · `provenza demo status` · `provenza demo disable` |
