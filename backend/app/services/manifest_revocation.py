@@ -59,7 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import manifest_revocation_hooks as hooks
 from app.models.agent import Agent
 from app.models.agent_manifest import AgentManifestRecord, AgentManifestRevocation
-from app.services import audit_proofs
+from app.services import audit_proofs, audit_signer
 
 ENTITY = "agent_manifest_revocation"
 ACTION = "agent_manifest_revoked"
@@ -92,14 +92,8 @@ def signed_fields(row: AgentManifestRevocation) -> Dict[str, str]:
             "revoked_by": row.revoked_by}
 
 
-def _sign(key, fields: Dict[str, str]) -> str:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    priv = getattr(key, "_revocation_signer", None)
-    if priv is None:  # the private key is decrypted once per key object, not once per record
-        priv = Ed25519PrivateKey.from_private_bytes(base64.b64decode(audit_proofs.private_keys(key)["ed"]))
-        key._revocation_signer = priv
-    return _b64url(priv.sign(_canonicalize(fields)))
+async def _sign(key, fields: Dict[str, str]) -> str:
+    return _b64url(await audit_signer.sign_ed25519(key, _canonicalize(fields)))
 
 
 def signer_key_id(key) -> str:
@@ -131,12 +125,12 @@ async def of_manifest(db: AsyncSession, manifest_id: str) -> Optional[AgentManif
         AgentManifestRevocation.manifest_id == manifest_id))).scalar_one_or_none()
 
 
-def record(row: AgentManifestRevocation, key) -> Dict[str, Any]:
+async def record(row: AgentManifestRevocation, key) -> Dict[str, Any]:
     """The SDK's SignedRevocationRecord, signed by `key` (the organization's
     current audit key): the stored signature when that key made it, else
     made now by the successor key over the same fields."""
     fields = signed_fields(row)
-    sig = row.signature if row.key_fingerprint == key.fingerprint else _sign(key, fields)
+    sig = row.signature if row.key_fingerprint == key.fingerprint else await _sign(key, fields)
     return {**fields, "revocation_signature": sig, "signer_key_id": signer_key_id(key)}
 
 
@@ -147,7 +141,7 @@ async def status(db: AsyncSession, manifest_id: str) -> Optional[Dict[str, Any]]
     key = await audit_proofs.current_key(db, row.org_id, create=False)
     if key is None:  # pragma: no cover - a revocation was signed with it
         raise RuntimeError("the organization has no audit key")
-    return record(row, key)
+    return await record(row, key)
 
 
 async def _rows(db: AsyncSession, org_id: int) -> List[AgentManifestRevocation]:
@@ -162,7 +156,7 @@ async def listing(db: AsyncSession, org_id: int) -> List[Dict[str, Any]]:
     if not rows:
         return []
     key = await audit_proofs.current_key(db, org_id)
-    return [record(r, key) for r in rows]
+    return [await record(r, key) for r in rows]
 
 
 async def inventory(db: AsyncSession, org_id: int) -> Dict[str, Any]:
@@ -179,7 +173,7 @@ async def inventory(db: AsyncSession, org_id: int) -> Dict[str, Any]:
     proofs = await audit_proofs.inclusion_proofs(db, org_id, [logs[r.id] for r in rows if r.id in logs])
     out = []
     for r in rows:
-        out.append({"seq": r.seq, "agent_id": r.agent_id, "record": record(r, key),
+        out.append({"seq": r.seq, "agent_id": r.agent_id, "record": await record(r, key),
                     "record_sha256": r.record_sha256, "prev_record_sha256": r.prev_record_sha256,
                     "audit_proof": proofs.get(logs.get(r.id))})
     import time
@@ -274,7 +268,7 @@ async def apply_pending(db: AsyncSession, org_id: int, actor_user_id: Optional[i
                 key_fingerprint=key.fingerprint, prev_record_sha256=prev)
             fields = signed_fields(row)
             row.record_sha256 = hashlib.sha256(_canonicalize(fields)).hexdigest()
-            row.signature = _sign(key, fields)
+            row.signature = await _sign(key, fields)
             prev = row.record_sha256
             rows.append(row)
         db.add_all(rows)

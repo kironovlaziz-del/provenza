@@ -20,7 +20,7 @@ cost O(n); fine for millions of records, not for billions.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,15 +28,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import agent_signing as sig
 from app.core import audit_chain as ac
 from app.core.agent_signing import canonical_text
-from app.core.crypto import decrypt_secret, encrypt_secret
 from app.models.audit_log import (AIAuditLog, AuditCheckpoint, AuditKeyHandover, AuditKeyRotation,
                                   AuditSigningKey)
+from app.services import audit_signer
 
 PROOF_FORMAT = "provenza.audit.proof/1"
 CONSISTENCY_FORMAT = "provenza.audit.consistency/1"
-
-# decrypted private keys by key id (they never change for an id)
-_KEY_CACHE: Dict[int, Dict[str, Optional[str]]] = {}
 
 
 class ProofError(Exception):
@@ -52,20 +49,7 @@ class ProofError(Exception):
 async def new_key(db: AsyncSession, org_id: int) -> AuditSigningKey:
     """A fresh audit key pair for the organization (Ed25519, plus ML-DSA-65
     when available). Flushed, not committed."""
-    priv, pub = sig.generate_keypair()
-    pq_seed = pq_pub = None
-    if sig.pq_available():
-        pq_seed, pq_pub = sig.generate_pq_keypair()
-    key = AuditSigningKey(
-        org_id=org_id,
-        algorithm=sig.scheme_of(pq_pub),
-        public_key=pub,
-        pq_public_key=pq_pub,
-        private_key_enc=encrypt_secret(priv),
-        pq_seed_enc=encrypt_secret(pq_seed) if pq_seed else None,
-        fingerprint=sig.key_fingerprint(pub, pq_pub),
-        active=True,
-    )
+    key = audit_signer.create(org_id)
     db.add(key)
     await db.flush()
     return key
@@ -107,31 +91,10 @@ async def current_key(db: AsyncSession, org_id: int, create: bool = True) -> Opt
     return key or await new_key(db, org_id)
 
 
-def sign_with(key: AuditSigningKey, payload: Dict[str, Any]) -> Tuple[str, Optional[str]]:
-    priv = _private(key)
-    return sig.sign_payload(payload, priv["ed"]), (sig.sign_payload_pq(payload, priv["pq"]) if priv["pq"] else None)
-
-
 async def lock_org(db: AsyncSession, org_id: int) -> None:
     """Serializes checkpoints and key changes of one organization (until commit)."""
     await db.execute(text("SELECT pg_advisory_xact_lock(:ns, :org)"),
                      {"ns": ac.LOCK_CHECKPOINT, "org": int(org_id)})
-
-
-def private_keys(key: AuditSigningKey) -> Dict[str, Optional[str]]:
-    """{"ed": Ed25519 private key, "pq": ML-DSA-65 seed or None} (base64) - for
-    signers that need raw bytes signed, not a canonical payload (the TRACE
-    export signs a JWS signing input)."""
-    return _private(key)
-
-
-def _private(key: AuditSigningKey) -> Dict[str, Optional[str]]:
-    if key.id not in _KEY_CACHE:
-        _KEY_CACHE[key.id] = {
-            "ed": decrypt_secret(key.private_key_enc),
-            "pq": decrypt_secret(key.pq_seed_enc) if key.pq_seed_enc else None,
-        }
-    return _KEY_CACHE[key.id]
 
 
 # ---------------------------------------------------------------------------
@@ -195,7 +158,7 @@ async def checkpoint_locked(db: AsyncSession, org_id: int) -> Optional[AuditChec
     issued_at = ac.now_utc()
     statement = ac.checkpoint_statement(org_id=org_id, tree_size=size, root_hash=root, issued_at=issued_at,
                                         key_fingerprint=key.fingerprint, algorithm=key.algorithm)
-    signature, pq_signature = sign_with(key, statement)
+    signature, pq_signature = await audit_signer.sign_payload(key, statement)
     cp = AuditCheckpoint(
         org_id=org_id,
         tree_size=size,
