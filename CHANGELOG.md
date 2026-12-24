@@ -29,6 +29,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The audit key signs in one place** (`backend/app/services/audit_signer.py`): checkpoints, key handovers, Agent Manifests, their revocations and TRACE records give it the bytes to sign and never see the private key, which prepares for a key held outside the server (a KMS or an HSM). Formats, keys and signatures are unchanged; nothing to do on upgrade.
 - The [white paper](docs/provenza-white-paper.pdf) explains PVP, the Provenza Verification Protocol that every request is translated into before anything is decided, so the same checks run on REST, MCP and A2A and every output is built from the same records; it lists TRACE v0.2 Trust Records among the open standards, and says that the egress sensor also limits which programs an agent may run and where it may change files. Printed from the dark theme, its pages now have white margins.
 - A stop closes what waits on a person for the agents it covers: their calls pending approval are denied, and approvals given but not used yet are void - an approval decided before the agent's last stop releases nothing, also after the stop is lifted.
 - [Try Provenza in 10 minutes, no server](docs/try-without-a-server.md#3-read-the-log) explains each `status` a local audit log entry can have - `recorded`, `denied`, `unchecked`, `unrecorded` - and the SDK's description of the log format lists all four.

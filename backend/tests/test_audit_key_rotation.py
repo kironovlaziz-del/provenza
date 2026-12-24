@@ -20,7 +20,7 @@ from app.core.config import settings
 from app.core.security import get_password_hash
 from app.models.audit_log import AuditCheckpoint, AuditKeyHandover
 from app.models.user import User, UserRole
-from app.services import audit_proofs
+from app.services import audit_proofs, audit_signer
 from app.services.audit_service import AuditService
 from tests.conftest import _login, auth_headers
 
@@ -243,7 +243,7 @@ async def test_checkpoint_signed_by_a_key_nobody_handed_over_to_is_reported(db_s
     now = ac.now_utc()
     st = ac.checkpoint_statement(org_id=org_id, tree_size=size, root_hash=ac.merkle_root(leaves).hex(), issued_at=now,
                                  key_fingerprint=rogue.fingerprint, algorithm=rogue.algorithm)
-    s1, s2 = audit_proofs.sign_with(rogue, st)
+    s1, s2 = await audit_signer.sign_payload(rogue, st)
     db_session.add(AuditCheckpoint(org_id=org_id, tree_size=size, root_hash=st["root_hash"], issued_at=now,
                                    statement=canonical_text(st), algorithm=rogue.algorithm, signature=s1,
                                    pq_signature=s2, key_id=rogue.id, public_key=rogue.public_key,

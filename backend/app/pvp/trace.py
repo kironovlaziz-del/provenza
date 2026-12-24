@@ -53,7 +53,7 @@ from app.models.agent import Agent
 from app.models.tool_registry import ToolRegistryEntry
 from app.pvp import jcs
 from app.pvp.model import PVPReceipt
-from app.services import audit_proofs
+from app.services import audit_proofs, audit_signer
 
 PROFILE = "tag:agentrust-io.com,2026:trace-v0.2"
 EXPORT_FORMAT = "provenza.trace-export/1"
@@ -111,7 +111,6 @@ async def export(db: AsyncSession, org_id: int, agent: Agent, receipts: List[PVP
     now = int(time.time())
     actions = [r.action for r in receipts]
     key = await audit_proofs.current_key(db, org_id)
-    priv = audit_proofs.private_keys(key)
     fingerprint = key.fingerprint
 
     claims: Dict[str, Any] = {
@@ -153,13 +152,8 @@ async def export(db: AsyncSession, org_id: int, agent: Agent, receipts: List[PVP
 
     header = {"alg": "EdDSA", "typ": "JWT", "kid": fingerprint}
     signing_input = f"{b64url(jcs.canonicalize(header))}.{b64url(jcs.canonicalize(claims))}".encode("ascii")
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    signature = Ed25519PrivateKey.from_private_bytes(base64.b64decode(priv["ed"])).sign(signing_input)
-    pq_signature = None
-    if priv["pq"]:
-        pq = sig._mldsa().MLDSA65PrivateKey.from_seed_bytes(base64.b64decode(priv["pq"]))
-        pq_signature = base64.b64encode(pq.sign(signing_input)).decode()
+    signature = await audit_signer.sign_ed25519(key, signing_input)
+    pq_signature = await audit_signer.sign_mldsa65(key, signing_input)
     return {
         "format": EXPORT_FORMAT,
         "profile": PROFILE,
@@ -169,6 +163,6 @@ async def export(db: AsyncSession, org_id: int, agent: Agent, receipts: List[PVP
         "key": {"fingerprint": fingerprint, "algorithm": key.algorithm, "public_key": key.public_key,
                 "pq_public_key": key.pq_public_key},
         # ML-DSA-65 over the JWS signing input (hybrid audit keys); TRACE itself has no field for it
-        "pq_signature": pq_signature,
+        "pq_signature": base64.b64encode(pq_signature).decode() if pq_signature else None,
         "receipts": [r.model_dump(mode="json") for r in receipts],
     }

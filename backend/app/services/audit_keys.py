@@ -41,6 +41,7 @@ from app.core.config import settings
 from app.models.audit_log import AuditKeyHandover, AuditKeyRotation, AuditKeyRotationApproval, AuditSigningKey
 from app.models.user import User, UserRole
 from app.services import audit_proofs as ap
+from app.services import audit_signer
 from app.services.audit_service import AuditService
 
 log = logging.getLogger(__name__)
@@ -205,8 +206,8 @@ async def complete(db: AsyncSession, org_id: int, rotation_id: int, user_id: Opt
         proposed_at=rot.proposed_at, quorum=need, approvals=approvals,
         old_key_fingerprint=old.fingerprint, old_algorithm=old.algorithm,
         new_key_fingerprint=new.fingerprint, new_algorithm=new.algorithm)
-    old_sig, old_pq = ap.sign_with(old, statement)
-    new_sig, new_pq = ap.sign_with(new, statement)
+    old_sig, old_pq = await audit_signer.sign_payload(old, statement)
+    new_sig, new_pq = await audit_signer.sign_payload(new, statement)
     h = AuditKeyHandover(
         org_id=org_id, rotation_id=rot.id, tree_size=cp.tree_size, root_hash=cp.root_hash, issued_at=now,
         statement=canonical_text(statement), old_key_id=old.id, new_key_id=new.id,

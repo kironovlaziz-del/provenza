@@ -66,7 +66,7 @@ from app.models.agent import Agent, AgentPolicy
 from app.models.agent_manifest import AgentManifestRecord
 from app.models.audit_log import AIAuditLog
 from app.models.organization import Organization
-from app.services import audit_proofs
+from app.services import audit_proofs, audit_signer
 
 SPEC_VERSION = "0.2"
 VALIDITY = timedelta(days=90)
@@ -91,12 +91,12 @@ class AgentNotActive(Exception):
 def _sdk():
     try:
         import agent_manifest  # noqa: F401
-        from agent_manifest import _cose, _signing, models
+        from agent_manifest import _cose, models
         from agent_manifest._canonicalize import canonicalize
         from agent_manifest._merkle import build_catalog_tree
     except ImportError as e:  # pragma: no cover - a pinned requirement
         raise ManifestUnavailable(str(e))
-    return models, _cose, _signing, canonicalize, build_catalog_tree
+    return models, _cose, canonicalize, build_catalog_tree
 
 
 # ---------------------------------------------------------------- identity
@@ -146,7 +146,7 @@ def tool_hashes(definition: Dict[str, Any]) -> Tuple[str, str]:
     """(schema_hash, description_hash) of an MCP tool definition, as cMCP
     projects its catalog into a manifest: RFC 8785 of {input_schema,
     output_schema}, and of the description string."""
-    _, _, _, canonicalize, _ = _sdk()
+    _, _, canonicalize, _ = _sdk()
     schema = canonicalize({"input_schema": definition.get("inputSchema"),
                            "output_schema": definition.get("outputSchema")}, exclude_none=False)
     description = canonicalize(definition.get("description") or "", exclude_none=False)
@@ -178,7 +178,7 @@ async def _tool_manifest(db: AsyncSession, agent: Agent, org: Organization, td: 
             "description_hash": description_hash,
             "version": (entry.pinned_version if entry and entry.pinned_version else f"pinned-{tool.digest[:12]}"),
         })
-    models, _, _, _, build_catalog_tree = _sdk()
+    models, _, _, build_catalog_tree = _sdk()
     catalog = build_catalog_tree([models.ToolEntry.model_validate(t) for t in tools])
     return {"catalog_hash": catalog, "tools": tools, "allow_dynamic_registration": False,
             "rug_pull_policy": RUG_PULL_POLICY}
@@ -254,7 +254,7 @@ async def content(db: AsyncSession, agent: Agent, base_url: str, trace: Any = _L
 
 
 def _content_hash(c: Dict[str, Any], key_fingerprint: str) -> str:
-    _, _, _, canonicalize, _ = _sdk()
+    _, _, canonicalize, _ = _sdk()
     stable = {**c, "artifacts": {k: v for k, v in c["artifacts"].items() if k != "decision_trace"},
               "key": key_fingerprint}
     # The audit log's root moves with every checkpoint and is not a reason to
@@ -291,7 +291,7 @@ async def still_binds(db: AsyncSession, rec: AgentManifestRecord) -> bool:
 
 def build(c: Dict[str, Any], *, manifest_id: str, previous: Optional[str], issued_at: datetime) -> Dict[str, Any]:
     """The manifest document, checked against the SDK's schema."""
-    models, _, _, _, _ = _sdk()
+    models, _, _, _ = _sdk()
     at = _ts(issued_at)
     artifacts = {k: {**v, "bound_at": at} for k, v in c["artifacts"].items()}
     doc: Dict[str, Any] = {
@@ -315,20 +315,37 @@ def build(c: Dict[str, Any], *, manifest_id: str, previous: Optional[str], issue
     return doc
 
 
-def _keypair(key):
-    """The organization's audit key as an SDK key pair (hybrid when it has
-    an ML-DSA-65 half)."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+async def _envelope(doc: Dict[str, Any], key) -> bytes:
+    """The COSE envelope of a manifest, signed by the organization's audit
+    key: a COSE_Sign with an Ed25519 and an ML-DSA-65 signer, or a COSE_Sign1
+    for a key without the second half. Byte for byte what the SDK's
+    sign_manifest_cose() makes, which cannot be used here: it wants the
+    private key itself (app/services/audit_signer.py)."""
+    import cbor2
 
-    _, _, _signing, _, _ = _sdk()
-    priv = audit_proofs.private_keys(key)
-    ed_priv = Ed25519PrivateKey.from_private_bytes(base64.b64decode(priv["ed"]))
-    ed = _signing.Ed25519KeyPair(private_key=ed_priv, public_key=ed_priv.public_key())
-    if not priv["pq"] or not key.pq_public_key:
-        return ed
-    pq = _signing.MlDsa65KeyPair(private_key_bytes=base64.b64decode(priv["pq"]),
-                                 public_key_bytes=base64.b64decode(key.pq_public_key))
-    return _signing.HybridKeyPair(ed25519=ed, ml_dsa65=pq)
+    _, _cose, _, _ = _sdk()
+
+    def dumps(value: Any) -> bytes:
+        return cbor2.dumps(value, canonical=True)
+
+    payload = _cose.cose_payload(doc)
+    about = {_cose.HDR_CONTENT_TYPE: _cose.MEDIA_TYPE_MANIFEST_JSON, _cose.HDR_TYP: _cose.MEDIA_TYPE_MANIFEST_COSE}
+
+    def signer(alg: int, public_key: str) -> Dict[int, Any]:
+        return {_cose.HDR_ALG: alg, _cose.HDR_KID: hashlib.sha256(base64.b64decode(public_key)).digest()}
+
+    # Sig_structure: RFC 9052, section 4.4
+    if not key.pq_public_key:
+        protected = dumps({**about, **signer(_cose.ALG_ED25519, key.public_key)})
+        signature = await audit_signer.sign_ed25519(key, dumps(["Signature1", protected, b"", payload]))
+        return dumps(cbor2.CBORTag(_cose.COSE_SIGN1_TAG, [protected, {}, payload, signature]))
+    body = dumps(about)
+    ed = dumps(signer(_cose.ALG_ED25519, key.public_key))
+    pq = dumps(signer(_cose.ALG_ML_DSA_65, key.pq_public_key))
+    return dumps(cbor2.CBORTag(_cose.COSE_SIGN_TAG, [body, {}, payload, [
+        [ed, {}, await audit_signer.sign_ed25519(key, dumps(["Signature", body, ed, b"", payload]))],
+        [pq, {}, await audit_signer.sign_mldsa65(key, dumps(["Signature", body, pq, b"", payload]))],
+    ]]))
 
 
 def trusted_keys_of(key) -> Dict[str, str]:
@@ -350,7 +367,6 @@ async def current(db: AsyncSession, agent: Agent, base_url: str, user_id: Option
     and no new one."""
     from app.services import manifest_revocation
 
-    _, _cose, _, _, _ = _sdk()
     last = (await db.execute(
         select(AgentManifestRecord).where(AgentManifestRecord.agent_id == agent.id)
         .order_by(AgentManifestRecord.id.desc()).limit(1)
@@ -372,7 +388,7 @@ async def current(db: AsyncSession, agent: Agent, base_url: str, user_id: Option
 
     issued = now.replace(microsecond=0)
     doc = build(c, manifest_id=uuid7(), previous=last.manifest_id if last else None, issued_at=issued)
-    envelope = _cose.sign_manifest_cose(doc, _keypair(key))
+    envelope = await _envelope(doc, key)
     rec = AgentManifestRecord(
         manifest_id=doc["manifest_id"], org_id=agent.org_id, agent_id=agent.id,
         previous_manifest_id=doc.get("previous_manifest_id"), content_hash=h, payload=doc,

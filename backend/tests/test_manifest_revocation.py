@@ -227,7 +227,7 @@ async def test_after_a_key_change_the_list_is_signed_by_the_new_key(client, admi
     await _stop(client, admin_token, "agent", a["id"])
     row = (await db_session.execute(select(AgentManifestRevocation))).scalars().one()
     new = await audit_proofs.new_key(db_session, row.org_id)
-    rec = manifest_revocation.record(row, new)
+    rec = await manifest_revocation.record(row, new)
     assert rec["revocation_signature"] != row.signature
     raw = base64.b64decode(new.public_key)
     verify_revocation_signature(SignedRevocationRecord.model_validate(rec), raw)
