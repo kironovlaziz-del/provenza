@@ -69,6 +69,12 @@ type Daemon struct {
 	unitsSent   string
 	unitsSentAt time.Time
 
+	// the organization's own places on this host, and when they were last sent
+	places       []client.PlaceReport
+	placesSent   string
+	placesSentAt time.Time
+	watched      watchedPlaces
+
 	// ktimeOffset converts a kernel monotonic timestamp (what
 	// bpf_ktime_get_ns returns) to wall-clock. Computed once at startup
 	// from CLOCK_MONOTONIC and time.Now(); drift over a typical uptime

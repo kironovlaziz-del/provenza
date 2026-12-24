@@ -232,6 +232,16 @@ type Heartbeat struct {
 	// The host's services and containers, when the list changed (nil: as
 	// last sent). daemon/units.go
 	Units *[]HostUnit `json:"units,omitempty"`
+
+	// What became of the organization's own places on this host, when it
+	// changed (nil: as last sent). daemon/places.go
+	Places *[]PlaceReport `json:"places,omitempty"`
+}
+
+// PlaceReport: one of the organization's own places on this host.
+type PlaceReport struct {
+	Path  string `json:"path"`
+	State string `json:"state"` // held | waiting | absent | failed | unsupported
 }
 
 // HostUnit is a systemd service or a container on the sensor's host.

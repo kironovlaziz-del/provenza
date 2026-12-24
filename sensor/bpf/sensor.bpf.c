@@ -82,8 +82,8 @@ enum {
 	/* the agent's own rules (file_rules): outside them, observed or refused */
 	KIND_WRITE        = 18, /* a change outside the directories it may write */
 	KIND_EXEC         = 19, /* a program it may not run */
-	/* the organization's own places (place_sets), refused in every mode */
-	KIND_PLACE        = 20, /* a protected path */
+	/* the organization's own places (place_sets), whatever the workload's mode */
+	KIND_PLACE        = 20, /* a protected path: refused, or observed (P_WATCH) */
 	KIND_TRAP         = 21, /* a trap: nothing the agent does leads there */
 };
 
@@ -99,6 +99,7 @@ enum {
 	P_WORKDIR   = 16, /* a name anywhere (.env): not under the workload's working directory */
 	P_PLACE     = 32, /* an organization's protected path: neither opened nor changed */
 	P_TRAP      = 64, /* the same, and it is a trap */
+	P_WATCH     = 128, /* an organization's path that is only observed: reported, not refused */
 };
 #define PROTECT_DEPTH 32 /* directories walked up from a file */
 #define NAME_LEN 256
@@ -327,6 +328,7 @@ struct file_event {
 	__u8 pad[3];
 	__u64 cgid;
 	__u64 ts_ns;
+	__u64 ino; /* 0: not there yet */
 	char comm[16];
 	char names[FILE_NAMES][FILE_NAME_LEN];
 };
@@ -1568,6 +1570,7 @@ static __always_inline void emit_file(struct cls *c, __u8 action, __u8 kind, str
 	e->wid = c->wid;
 	e->cgid = c->cgid;
 	e->ts_ns = now;
+	e->ino = ik.ino;
 	e->pid = bpf_get_current_pid_tgid() >> 32;
 	e->uid = (__u32)bpf_get_current_uid_gid();
 	bpf_get_current_comm(e->comm, sizeof(e->comm));
@@ -1608,6 +1611,54 @@ static __always_inline int refuse(struct cls *c, __u8 kind, struct dentry *d)
 	stat_inc(STAT_DENIED);
 	emit_file(c, ACT_BLOCKED, kind, d);
 	return -EPERM;
+}
+
+/* Report the observed place d is in, or is: the event names the place, not
+ * each file in it. A function of its own, so the kernel verifies it once and
+ * not again on every way through the hooks (hence scalars: a dentry's address
+ * is one, and everything here is read with bpf_probe_read_kernel). */
+__attribute__((noinline)) int observe_place(__u64 dentry, __u32 wid, __u64 cgid)
+{
+	struct dentry *d = (struct dentry *)dentry, *cur = d;
+	__u32 *set = bpf_map_lookup_elem(&place_sets, &wid);
+	if (!set || !d)
+		return 0;
+	struct workdir_key sk = {.wid = *set};
+	int found = 0;
+	for (int i = 0; i < PROTECT_DEPTH; i++) {
+		struct inode *inode = 0;
+		struct inode_key k = {};
+		if (!bpf_probe_read_kernel(&inode, sizeof(inode), &cur->d_inode) && !inode_key_of(inode, &k)) {
+			sk.dev = k.dev;
+			sk.ino = k.ino;
+			__u32 *v = bpf_map_lookup_elem(&place_inodes, &sk);
+			if (v && (*v & P_WATCH)) {
+				found = 1;
+				break;
+			}
+		}
+		struct dentry *up = 0;
+		if (bpf_probe_read_kernel(&up, sizeof(up), &cur->d_parent) || !up || up == cur)
+			break;
+		cur = up;
+	}
+	struct cls c = {.wid = wid, .cgid = cgid};
+	stat_inc(STAT_OBSERVED);
+	emit_file(&c, ACT_OBSERVED, KIND_PLACE, found ? cur : d); /* d: a place being made */
+	return 0;
+}
+
+/* the organization's own places at d: refused (-EPERM), or only reported */
+static __always_inline int at_place(struct cls *c, __u32 p, struct dentry *d)
+{
+	if (p & (P_PLACE | P_TRAP))
+		return refuse(c, p & P_TRAP ? KIND_TRAP : KIND_PLACE, d);
+	if (p & P_WATCH) {
+		__u64 at = 0;
+		if (!bpf_probe_read_kernel(&at, sizeof(at), &d))
+			observe_place(at, c->wid, c->cgid);
+	}
+	return 0;
 }
 
 /* ------------------------------------------------------ the agent's rules
@@ -1734,8 +1785,8 @@ static __always_inline int guard_change(struct dentry *d, __u32 also, int rules)
 	__u32 p = protection(d, c.wid);
 	if (p & (P_WRITE | also))
 		return refuse(&c, KIND_FILE_WRITE, d);
-	if (p & (P_PLACE | P_TRAP))
-		return refuse(&c, p & P_TRAP ? KIND_TRAP : KIND_PLACE, d);
+	if (at_place(&c, p, d))
+		return -EPERM;
 	return rules ? rule_write(&c, d) : 0;
 }
 
@@ -1757,8 +1808,8 @@ int pvz_file_open(__u64 *ctx)
 		return refuse(&c, KIND_SECRET_READ, d);
 	if ((p & P_WRITE) && (mode & FMODE_WRITE))
 		return refuse(&c, KIND_FILE_WRITE, d);
-	if (p & (P_PLACE | P_TRAP))
-		return refuse(&c, p & P_TRAP ? KIND_TRAP : KIND_PLACE, d);
+	if (at_place(&c, p, d))
+		return -EPERM;
 	if (mode & FMODE_EXEC) {
 		int r = rule_exec(&c, d);
 		if (r)

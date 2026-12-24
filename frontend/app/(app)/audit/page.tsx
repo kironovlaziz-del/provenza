@@ -98,7 +98,7 @@ function IntegrityPanel({ isAdmin }: { isAdmin: boolean }) {
           )}
         </div>
       </div>
-      <div style={{ padding: "14px 18px 16px", display: "grid", gap: 8, fontSize: 13 }}>
+      <div style={{ padding: "14px 18px 16px", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8, fontSize: 13 }}>
         {error && <div className="error-text">{error}</div>}
         {data && <div>{t("audit.integrity_records", { count: data.head_seq })}</div>}
         {data && !cp && <div className="hint-text">{t("audit.integrity_none")}</div>}

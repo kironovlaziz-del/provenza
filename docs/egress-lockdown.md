@@ -179,10 +179,12 @@ so.
 Every organization has files no agent should reach, under names only it knows.
 A [module](modules.md) can name them, per workload, beside the built-in places
 above. A governed process may then neither open nor change them, nor anything
-under them, whatever its workload's mode and whatever user it runs as:
+under them, whatever its workload's mode and whatever user it runs as - or,
+to begin with, is only observed doing so:
 
 | | Refused | Then |
 |---|---|---|
+| **observed path** | no | an observed `protected_path` event that names the path, at most one a minute per path; no incident |
 | **protected path** | `EPERM` | a `protected_path` event and a high incident, at most one a minute per path; the agent goes on |
 | **trap** - a path nothing the agent does leads to | `EPERM` | a `trap` event, a critical incident, and the agent is quarantined at once, like for a built-in place |
 
@@ -199,10 +201,17 @@ The built-in places stay as they are: a module only adds.
   every directory on its way, so put a trap where no honest search goes.
 - With a [signed policy](pvp/edge.md) the places are part of the release: a new
   one holds at once, and one taken away, or an agent let in, only from the
-  next signed release.
+  next signed release. The same goes for its mode: the server alone can make
+  it stricter, not looser.
 - It needs a sensor that lists `protected_paths` among its hooks, on a host
   with BPF LSM. Where it cannot hold them the sensor says so among its
   warnings (Runtime page). An older sensor does not know them and says nothing.
+- Each sensor says what became of every place on its host: `held` (found, in
+  force), `waiting` (not there yet, its directory is: making it is caught),
+  `absent` (nor is its directory: in force within 5 seconds of appearing),
+  `failed` (could not be looked up, **not** in force), `unsupported` (this
+  host cannot hold anyone to it). A path that is `absent` everywhere may be a
+  typing error.
 
 ## The agent's files and programs
 

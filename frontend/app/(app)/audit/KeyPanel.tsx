@@ -7,6 +7,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ModuleSlot } from "@/modules/slots";
 import { translateApiError } from "@/lib/errors";
 import {
   approveRotation,
@@ -198,6 +199,7 @@ export function KeyPanel({ isAdmin, onChange, rev = 0 }: { isAdmin: boolean; onC
       {isAdmin && !p && cur && (
         <div className="hint-text">{t("audit.rotation_rules", { quorum: data.quorum, hours: data.notice_hours })}</div>
       )}
+      <ModuleSlot name="audit-key" keys={data} onChange={onChange ?? load} />
     </div>
   );
 }

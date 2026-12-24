@@ -12,10 +12,16 @@ import (
 	"time"
 
 	"github.com/kironovlaziz-del/provenza/sensor/internal/bpfobj"
+	"github.com/kironovlaziz-del/provenza/sensor/internal/client"
 	"github.com/kironovlaziz-del/provenza/sensor/internal/config"
 )
 
-func place(path string, trap bool) config.Place { return config.Place{Path: path, Trap: trap} }
+func place(path string, trap bool) config.Place {
+	if trap {
+		return config.Place{Path: path, Mode: config.PlaceTrap}
+	}
+	return config.Place{Path: path, Mode: config.PlaceProtect}
+}
 
 func TestWorkloadsWithTheSamePlacesShareASet(t *testing.T) {
 	a, b := place("/srv/finance", false), place("/srv/bait", true)
@@ -47,34 +53,56 @@ func TestPlacesAreKeptByInodeAndByName(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "srv/finance"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("finance", filepath.Join(root, "srv/link")); err != nil {
+		t.Fatal(err)
+	}
 	sets := placeSets(&config.Policy{Workloads: []config.Workload{{ID: 7, Places: []config.Place{
-		place("/srv/finance", false), place("/srv/later", true), place("/nowhere/at/all", false)}}}})
-	k, missed := kernelPlaces(sets, root, nil)
+		place("/srv/finance", false), place("/srv/later", true), place("/nowhere/at/all", false),
+		{Path: "/srv/link", Mode: config.PlaceObserve}}}}})
+	k, state, watched, missed := kernelPlaces(sets, root, nil)
 	id := sets[0].id
 	srv, _, _ := statKey(filepath.Join(root, "srv"))
 	fin, _, _ := statKey(filepath.Join(root, "srv/finance"))
 	if k.Sets[7] != id || len(missed) != 0 {
 		t.Fatalf("%v %v", k.Sets, missed)
 	}
-	if want := map[bpfobj.WorkdirKey]uint32{{Wid: id, Dev: fin.Dev, Ino: fin.Ino}: bpfobj.PPlace}; !reflect.DeepEqual(k.Inodes, want) {
+	want := []client.PlaceReport{{Path: "/nowhere/at/all", State: "absent"}, {Path: "/srv/finance", State: "held"},
+		{Path: "/srv/later", State: "waiting"}, {Path: "/srv/link", State: "held"}}
+	if got := placeReports(sets, state, true); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%+v, want %+v", got, want)
+	}
+	// an event on what the link leads to is reported under the path people named
+	d := &Daemon{watched: watched}
+	e := fileEvent(bpfobj.KindPlace, bpfobj.ActObserved, bpfobj.FileComplete, "finance", "srv")
+	e.Dev, e.Ino = fin.Dev, fin.Ino
+	if v, _ := d.fileReport(e, time.Now()); v.DstName == nil || *v.DstName != "/srv/link" {
+		t.Fatalf("%+v", v)
+	}
+	for _, r := range placeReports(sets, state, false) {
+		if r.State != "unsupported" {
+			t.Fatalf("a kernel without the hooks: %+v", r)
+		}
+	}
+	if want := map[bpfobj.WorkdirKey]uint32{{Wid: id, Dev: fin.Dev, Ino: fin.Ino}: bpfobj.PPlace | bpfobj.PWatch}; !reflect.DeepEqual(k.Inodes, want) {
 		t.Fatalf("inodes %v, want %v", k.Inodes, want)
 	}
 	if want := map[bpfobj.ExecNameKey]uint32{
 		{Wid: id, Dev: srv.Dev, Dir: srv.Ino, Name: fnv1a("finance")}: bpfobj.PPlace,
 		{Wid: id, Dev: srv.Dev, Dir: srv.Ino, Name: fnv1a("later")}:   bpfobj.PTrap,
+		{Wid: id, Dev: srv.Dev, Dir: srv.Ino, Name: fnv1a("link")}:    bpfobj.PWatch,
 	}; !reflect.DeepEqual(k.Names, want) {
 		t.Fatalf("names %v, want %v", k.Names, want)
 	}
 }
 
-// The server may add a place or make one a trap; it cannot take a signed one away.
+// The server may add a place or make one stricter; it cannot take a signed one away or loosen it.
 func TestSignedPlacesStand(t *testing.T) {
 	signed := map[uint32]config.Workload{1: {ID: 1, Mode: "observe", DNS: "any", Places: []config.Place{
-		place("/srv/finance", false), place("/srv/bait", true)}}}
+		place("/srv/finance", false), place("/srv/bait", true), place("/srv/hr", false)}}}
 	server := &config.Policy{Workloads: []config.Workload{{ID: 1, Mode: "observe", DNS: "any", Places: []config.Place{
-		place("/srv/bait", false), place("/srv/new", false)}}}}
+		place("/srv/bait", false), place("/srv/new", false), {Path: "/srv/hr", Mode: config.PlaceObserve}}}}}
 	eff, _ := constrain(server, signed)
-	want := []config.Place{place("/srv/bait", true), place("/srv/finance", false), place("/srv/new", false)}
+	want := []config.Place{place("/srv/bait", true), place("/srv/finance", false), place("/srv/hr", false), place("/srv/new", false)}
 	if got := eff.Workloads[0].Places; !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v, want %v", got, want)
 	}
@@ -98,5 +126,27 @@ func TestReportsOfPlaces(t *testing.T) {
 		if v, ok := d.fileReport(e, now); !ok || v.Kind != "trap" {
 			t.Fatalf("%+v %v", v, ok)
 		}
+	}
+}
+
+// The states go with a heartbeat when they changed, not with every one.
+func TestPlacesAreSentWhenTheyChange(t *testing.T) {
+	d := &Daemon{}
+	now := time.Now()
+	if p, _ := d.placesToSend(now); p != nil {
+		t.Fatal("nothing looked up yet")
+	}
+	d.places = []client.PlaceReport{}
+	p, key := d.placesToSend(now)
+	if p == nil || len(*p) != 0 {
+		t.Fatal("none: said once, so the server drops what it had")
+	}
+	d.placesDelivered(key, now)
+	if p, _ := d.placesToSend(now.Add(time.Minute)); p != nil {
+		t.Fatal("sent again without a change")
+	}
+	d.places = []client.PlaceReport{{Path: "/srv/finance", State: "held"}}
+	if p, _ := d.placesToSend(now.Add(time.Minute)); p == nil || len(*p) != 1 {
+		t.Fatal("a change is sent")
 	}
 }

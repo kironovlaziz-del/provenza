@@ -273,21 +273,22 @@ async def _policy_workloads(db: AsyncSession, org_id: int):
 
 
 async def places_for(db: AsyncSession, org_id: int, workloads) -> dict[int, list[dict[str, Any]]]:
-    """The organization's own places each workload may neither open nor change:
-    workload id -> [{"path", "trap"}], from the modules that keep them
-    (docs/modules.md). A path named twice is a trap if either says so. What is
-    not a path a sensor accepts raises: it would refuse the whole policy."""
+    """The organization's own places each workload may neither open nor change,
+    or is only observed at: workload id -> [{"path", "mode"}], from the modules
+    that keep them (docs/modules.md). A path named twice holds as the stricter
+    of the two says. What a sensor would not accept raises: it would refuse the
+    whole policy."""
     from app.core import modules
-    from app.schemas.egress_sensor import PLACES_MAX, rule_paths
+    from app.schemas.egress_sensor import PLACE_MODES, PLACES_MAX, rule_paths
 
     if not workloads:
         return {}
-    found: dict[int, dict[str, bool]] = {}
+    found: dict[int, dict[str, int]] = {}
     for provider in modules.sensor_places():
         for wid, places in (await provider(db, org_id, workloads)).items():
             mine = found.setdefault(wid, {})
             for p in places:
-                mine[p["path"]] = mine.get(p["path"], False) or bool(p.get("trap"))
+                mine[p["path"]] = max(mine.get(p["path"], 0), PLACE_MODES.index(p["mode"]))
     out = {}
     for wid, mine in found.items():
         if not mine:
@@ -295,8 +296,18 @@ async def places_for(db: AsyncSession, org_id: int, workloads) -> dict[int, list
         rule_paths(list(mine))
         if "/" in mine or len(mine) > PLACES_MAX:
             raise ValueError(f"workload {wid}: at most {PLACES_MAX} protected paths, and never /")
-        out[wid] = [{"path": path, "trap": mine[path]} for path in sorted(mine)]
+        out[wid] = [{"path": path, "mode": PLACE_MODES[mine[path]]} for path in sorted(mine)]
     return out
+
+
+def clean_places(places: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """What a sensor says of the places on its host, as it is kept: the known
+    fields of entries that look right, bounded."""
+    from app.schemas.egress_sensor import PLACE_STATES
+
+    return [{"path": p["path"], "state": p["state"]} for p in places[:2000]
+            if isinstance(p.get("path"), str) and p["path"].startswith("/") and len(p["path"]) <= 4096
+            and "\x00" not in p["path"] and p.get("state") in PLACE_STATES]
 
 
 async def policy_version(db: AsyncSession, org_id: int) -> str:
@@ -525,6 +536,8 @@ async def ingest_heartbeat(
 
         sensor.units = clean_units(data.units)
         sensor.units_at = now_utc()
+    if data.places is not None:
+        sensor.places = clean_places(data.places)
     sensor.dropped_events = data.dropped_events
     sensor.config_version = data.config_version
     sensor.last_seen_at = now_utc()

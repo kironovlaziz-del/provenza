@@ -155,16 +155,19 @@ func stricterRules(mode string, list []string, signedMode string, signed []strin
 	return out, kept
 }
 
-// bothPlaces: the signed places and the server's. The server can add one, or
-// make a signed one a trap; one it dropped stands until a release without it.
+// bothPlaces: the signed places and the server's, each in the stricter of its
+// modes. The server can add one or make it stricter; one it dropped or
+// loosened stands as signed until a release that says otherwise.
 func bothPlaces(signed, server []config.Place) []config.Place {
-	trap := map[string]bool{}
+	mode := map[string]string{}
 	for _, p := range append(append([]config.Place(nil), signed...), server...) {
-		trap[p.Path] = trap[p.Path] || p.Trap
+		if config.PlaceRank(p.Mode) > config.PlaceRank(mode[p.Path]) {
+			mode[p.Path] = p.Mode
+		}
 	}
 	var out []config.Place
-	for path, t := range trap {
-		out = append(out, config.Place{Path: path, Trap: t})
+	for path, m := range mode {
+		out = append(out, config.Place{Path: path, Mode: m})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out

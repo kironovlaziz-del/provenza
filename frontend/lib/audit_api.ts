@@ -279,6 +279,7 @@ export interface AuditKeyT {
   pq_public_key: string | null;
   organization_key: boolean;
   created_at: string;
+  held_by?: string | null;   // the module that holds it outside the server
 }
 
 export interface HandoverT {

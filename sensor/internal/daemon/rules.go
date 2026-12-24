@@ -430,6 +430,11 @@ func (d *Daemon) fileReport(e bpfobj.FileEvent, now time.Time) (client.Violation
 	if e.Kind == bpfobj.KindWrite && e.Action == bpfobj.ActObserved && exact {
 		p = observedDir(p, d.cwdOf(e.Pid))
 	}
+	if e.Kind == bpfobj.KindPlace && e.Action == bpfobj.ActObserved {
+		if named, ok := d.watchedPath(e); ok {
+			p = named
+		}
+	}
 	if e.Kind == bpfobj.KindWrite || e.Kind == bpfobj.KindExec || e.Kind == bpfobj.KindPlace {
 		key := strconv.FormatUint(uint64(e.Wid), 10) + "|" + v.Kind + "|" + v.Action + "|" + p
 		send, n := d.reports.take(key, now)

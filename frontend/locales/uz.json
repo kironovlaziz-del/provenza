@@ -4595,5 +4595,8 @@
     "logs_title": "DNS va proksi jurnallari",
     "logs_state": "qo'lda import qilinadi",
     "logs_hint": "Jurnalni DNS rezolver yoki veb-proksingizdan eksport qilib, shu yerda import qiling: undagi AI xizmatlari topilmalarga aylanadi."
+  },
+  "modules": {
+    "part_failed": "{{module}} bo'limini ko'rsatib bo'lmadi. Sahifani yangilang; takrorlansa, administratorga ayting."
   }
 }

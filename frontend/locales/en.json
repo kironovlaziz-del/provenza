@@ -4595,5 +4595,8 @@
     "logs_title": "DNS and proxy logs",
     "logs_state": "imported by hand",
     "logs_hint": "Export the log from your DNS resolver or web proxy and import it here: the AI services in it become sightings."
+  },
+  "modules": {
+    "part_failed": "The {{module}} section could not be shown. Reload the page; if it stays, tell your administrator."
   }
 }

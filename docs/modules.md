@@ -34,8 +34,9 @@ and do not add packages to it yet; a module needs an image built on top of it.
 | A holder of audit keys | a KMS or an HSM that signs in place of a key [held on the server](audit-proofs.md#an-audit-key-held-outside-the-server) |
 | Protected paths | an organization's own places the [egress sensor](egress-lockdown.md#the-organizations-own-places) keeps agents out of |
 | Tables | with Alembic migrations of its own; the revision is kept in `alembic_version_<name>` |
+| Console sections | on the Runtime page, on an agent's page and under the audit key ([below](#console-sections)) |
 
-It cannot add pages to the console.
+It cannot add pages to the console, or change what is there.
 
 **A module is trusted code.** It runs inside the server with all of the
 server's rights; the rules above prevent collisions, not malice. Install only
@@ -97,11 +98,35 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
   public keys in base64). A module that holds a key cannot be switched off
   before the key is changed.
 - **To name protected paths**, give a function with `sensor_places="package.module:function"`:
-  `async (db, org_id, workloads) -> {workload id: [{"path": "/srv/finance", "trap": False}]}`.
+  `async (db, org_id, workloads) -> {workload id: [{"path": "/srv/finance", "mode": "protect"}]}`,
+  where `mode` is `observe`, `protect` or `trap`.
   It is asked at every policy fetch of every sensor, so keep it to a query or
   two. At most 500 absolute, clean paths per workload; anything else makes the
-  policy fail to build, and the sensors stay on the last one.
+  policy fail to build, and the sensors stay on the last one. What each sensor
+  answers is in `EgressSensor.places` (`[{"path", "state"}]`: `held`, `waiting`,
+  `absent`, `failed` or `unsupported`; [what they mean](egress-lockdown.md#the-organizations-own-places)).
 - Name tables `<name>_...`.
 - The first migration has `down_revision = None`. Migrations run after
   Provenza's own, so a foreign key to a Provenza table is fine.
 - Switching a module off leaves its tables in place.
+
+### Console sections
+
+The console is compiled, so a module's sections are built into its image: put
+their directory in `frontend/modules/` and list them in
+`frontend/modules/installed.ts` before `deploy/frontend.Dockerfile` runs.
+
+```ts
+import type { ModulePart } from "./slots";
+import { Hello } from "./example/Hello";
+
+export const installedParts: ModulePart[] = [
+  { module: "example", slot: "agent", component: Hello },
+];
+```
+
+`frontend/modules/slots.tsx` names the slots and what each passes to its
+sections. A section shows only while the server runs its module, and an error
+in it stays inside it. Texts go in with `i18n.addResourceBundle`, under a key
+of the module's own, in English and Uzbek. As Provenza comes the list is empty:
+the slots draw nothing and ask the server nothing.

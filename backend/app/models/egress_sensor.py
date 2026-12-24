@@ -38,6 +38,9 @@ class EgressSensor(Base):
     # runtime, id, cgroup}]): what an agent can be attached to (agent_network)
     units = Column(JSONB)
     units_at = Column(DateTime(timezone=True))
+    # what became of the organization's own places there, as last reported
+    # ([{path, state}], docs/egress-lockdown.md): NULL from a sensor that does not say
+    places = Column(JSONB)
     dropped_events = Column(Integer, nullable=False, default=0)
     config_version = Column(String(64))
     # What the sensor verified itself (docs/pvp/edge.md, section 5), as its last
