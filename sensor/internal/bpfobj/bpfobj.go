@@ -105,6 +105,7 @@ const (
 	PWorkdir  = 16
 	PPlace    = 32
 	PTrap     = 64
+	PWatch    = 128
 
 	EvViolation = 1
 	EvMkdir     = 2
@@ -220,6 +221,7 @@ type FileEvent struct {
 	Pad    [3]uint8
 	Cgid   uint64
 	TsNs   uint64
+	Ino    uint64 // 0: not there yet
 	Comm   [16]byte
 	Names  [FileNames][FileNameLen]byte
 }

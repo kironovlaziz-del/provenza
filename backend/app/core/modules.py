@@ -74,7 +74,8 @@ class Module:
     #   async sign_mldsa65(ref: str, data: bytes) -> bytes
     audit_signer: Optional[str] = None
     # "package.module:function" that names an organization's own protected places:
-    #   async (db, org_id, workloads) -> {workload id: [{"path": "/srv/finance", "trap": False}]}
+    #   async (db, org_id, workloads) -> {workload id: [{"path": "/srv/finance", "mode": "protect"}]}
+    # mode: observe | protect | trap
     sensor_places: Optional[str] = None
 
     @property

@@ -17,6 +17,7 @@ import { AgentAssignment } from "@/components/AgentAssignment";
 import { AgentAttestation } from "@/components/AgentAttestation";
 import { AgentTask } from "@/components/AgentTask";
 import { AgentNetwork } from "@/components/AgentNetwork";
+import { ModuleSlot } from "@/modules/slots";
 import { translateApiError } from "@/lib/errors";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 
@@ -455,6 +456,8 @@ export default function AgentDetailPage() {
 
         {/* ---- its own network (administrators: egress workloads are theirs) ---- */}
         {isAdmin && <AgentNetwork agentId={agentId} />}
+
+        <ModuleSlot name="agent" agentId={agentId} />
 
         {/* ---- recent actions ---- */}
         <section className="panel ag-section">

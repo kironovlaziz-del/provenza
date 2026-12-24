@@ -238,8 +238,8 @@ type Workload struct {
 	ExecMode   string   `json:"exec_mode,omitempty"`
 	WriteAllow []string `json:"write_allow,omitempty"`
 	ExecAllow  []string `json:"exec_allow,omitempty"`
-	// The organization's own places the workload may neither open nor
-	// change, whatever its mode (daemon/places.go).
+	// The organization's own places, whatever the workload's mode
+	// (daemon/places.go).
 	Places []Place `json:"places,omitempty"`
 
 	// Set by the sensor for a workload the verified signed release names
@@ -250,12 +250,27 @@ type Workload struct {
 	ExtraUsers    []string `json:"-"`
 }
 
-// Place: an absolute path no process of the workload may open or change, nor
-// anything under it. Trap: nothing the agent does leads there, so one touch
-// is enough for the server to quarantine it.
+// Place: an absolute path of the organization's, with everything under it.
+//
+//	observe  opening or changing it is reported, not refused
+//	protect  no process of the workload may open or change it
+//	trap     the same; nothing the agent does leads there, so one touch is
+//	         enough for the server to quarantine it
 type Place struct {
 	Path string `json:"path"`
-	Trap bool   `json:"trap,omitempty"`
+	Mode string `json:"mode"`
+}
+
+// Place.Mode
+const (
+	PlaceObserve = "observe"
+	PlaceProtect = "protect"
+	PlaceTrap    = "trap"
+)
+
+// PlaceRank: how strict a place's mode is; 0 for one this sensor does not know.
+func PlaceRank(mode string) int {
+	return map[string]int{PlaceObserve: 1, PlaceProtect: 2, PlaceTrap: 3}[mode]
 }
 
 // Allow: Dest is a network or a host name (egress; "*.corp.internal" too),
@@ -337,6 +352,9 @@ func (p *Policy) Check() error {
 		for _, p := range w.Places {
 			if !RulePath(p.Path) || p.Path == "/" {
 				return fmt.Errorf("workload %d: place %q is not an absolute, clean path below /", w.ID, p.Path)
+			}
+			if PlaceRank(p.Mode) == 0 {
+				return fmt.Errorf("workload %d: place %s: unknown mode %q", w.ID, p.Path, p.Mode)
 			}
 		}
 		for _, list := range [][]string{w.WriteAllow, w.ExecAllow} {

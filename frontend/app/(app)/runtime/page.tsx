@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
 import { confirmDialog } from "@/components/Dialog";
 import { errorMessage as apiError } from "@/lib/errors";
+import { ModuleSlot } from "@/modules/slots";
 import { SensorActivity } from "@/components/SensorActivity";
 import { BpfLsmButton, BpfLsmHint } from "./BpfLsm";
 import { PolicyPinHelp } from "./PolicyPin";
@@ -1319,6 +1320,8 @@ export default function RuntimePage() {
             </table>
           </div>
         </section>
+
+        <ModuleSlot name="runtime" />
 
         {/* ---------------- violations ---------------- */}
         <section className="panel ag-section">

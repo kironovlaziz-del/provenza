@@ -136,6 +136,10 @@ RULE_PATHS_MAX = 500
 
 # the organization's own places per workload (sensor/internal/config MaxPlaces)
 PLACES_MAX = 500
+# how strict, from the loosest: reported only; refused; refused and quarantined at one touch
+PLACE_MODES = ("observe", "protect", "trap")
+# what a sensor says of a place on its host (sensor/internal/daemon/places.go)
+PLACE_STATES = ("held", "waiting", "absent", "failed", "unsupported")
 
 
 def rule_paths(v: Optional[List[str]]) -> Optional[List[str]]:
@@ -364,7 +368,7 @@ class PolicyAllow(BaseModel):
 
 class PolicyPlace(BaseModel):
     path: str
-    trap: bool = False   # one touch is enough to quarantine the agent
+    mode: Literal["observe", "protect", "trap"]
 
 
 class PolicyWorkload(BaseModel):
@@ -515,6 +519,9 @@ class HeartbeatIn(BaseModel):
     # the host's services and containers, when the list changed (None: as
     # last sent); entries that do not look right are dropped, not refused
     units: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=500)
+    # what became of the organization's own places there, when it changed
+    # (None: as last sent); what does not look right is dropped, not refused
+    places: Optional[List[Dict[str, Any]]] = None
 
 
 # ---------------------------------------------------------------- violations (sensor input)

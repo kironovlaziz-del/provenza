@@ -5,6 +5,7 @@
 package kerneltest
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -326,13 +327,22 @@ func TestTheOrganizationsOwnPlaces(t *testing.T) {
 	if err := os.Symlink(report, link); err != nil {
 		t.Fatal(err)
 	}
+	watched := filepath.Join(tmp, "watched")
+	if err := os.MkdirAll(filepath.Join(watched, "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(watched, "deep", "file"), []byte("s"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := inodeKey(t, watched)
 	f, b, parent := inodeKey(t, finance), inodeKey(t, bait), inodeKey(t, tmp)
 	const set = 9
 	name := func(s string) uint64 { return kern.PathHash(s) } // FNV-1a 64, as the kernel's
 	if err := e.k.SetPlaces(kern.Places{
 		Sets: map[uint32]uint32{43: set},
 		Inodes: map[bpfobj.WorkdirKey]uint32{
-			{Wid: set, Dev: f.Dev, Ino: f.Ino}: bpfobj.PPlace, {Wid: set, Dev: b.Dev, Ino: b.Ino}: bpfobj.PTrap},
+			{Wid: set, Dev: f.Dev, Ino: f.Ino}: bpfobj.PPlace, {Wid: set, Dev: b.Dev, Ino: b.Ino}: bpfobj.PTrap,
+			{Wid: set, Dev: w.Dev, Ino: w.Ino}: bpfobj.PWatch},
 		Names: map[bpfobj.ExecNameKey]uint32{
 			{Wid: set, Dev: parent.Dev, Dir: parent.Ino, Name: name("later")}: bpfobj.PPlace},
 	}); err != nil {
@@ -365,7 +375,15 @@ func TestTheOrganizationsOwnPlaces(t *testing.T) {
 	if code := try(43, "read", filepath.Join(tmp, "plain")); code != 1 {
 		t.Errorf("held: a file outside the places was refused (exit %d)", code)
 	}
+	// a place that is only observed: nothing refused, and the event names the place
+	for _, c := range []struct{ mode, path string }{
+		{"read", filepath.Join(watched, "deep", "file")}, {"write", filepath.Join(watched, "new")}} {
+		if code := try(43, c.mode, c.path); code != 1 {
+			t.Errorf("observed: %s %s was refused (exit %d)", c.mode, c.path, code)
+		}
+	}
 	kinds := map[uint8]int{}
+	observed := map[string]int{}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		e.rb.SetDeadline(time.Now().Add(100 * time.Millisecond))
@@ -374,11 +392,19 @@ func TestTheOrganizationsOwnPlaces(t *testing.T) {
 			continue
 		}
 		if len(rec.RawSample) > 8 && rec.RawSample[0] == bpfobj.EvFile {
+			if rec.RawSample[1] == bpfobj.ActObserved {
+				name := rec.RawSample[unsafe.Offsetof(bpfobj.FileEvent{}.Names):]
+				observed[string(name[:bytes.IndexByte(name, 0)])]++
+				continue
+			}
 			kinds[rec.RawSample[2]]++
 		}
 	}
 	if kinds[bpfobj.KindPlace] == 0 || kinds[bpfobj.KindTrap] == 0 || len(kinds) != 2 {
 		t.Errorf("reported kinds %v, want only %d and %d", kinds, bpfobj.KindPlace, bpfobj.KindTrap)
+	}
+	if observed["watched"] == 0 || len(observed) != 1 {
+		t.Errorf("observed events name %v, want the place itself", observed)
 	}
 	// the workload that is let in: the same files, no refusal
 	for _, c := range []struct{ mode, path string }{{"read", report}, {"write", filepath.Join(finance, "new")}, {"read", bait}} {
