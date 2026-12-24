@@ -98,7 +98,7 @@ async def test_reissued_only_when_what_it_binds_changes(client, admin_token, db_
         ["files.read", "files.write"]
 
     issued = (await db_session.execute(select(AIAuditLog).where(AIAuditLog.action == "agent_manifest_issued")
-                                       )).scalars().all()
+                                       .order_by(AIAuditLog.id))).scalars().all()
     assert [r.metadata_json["manifest_id"] for r in issued] == [first["manifest_id"], second["manifest_id"]]
 
 

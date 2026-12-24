@@ -255,3 +255,20 @@ async def test_applying_again_changes_nothing(roles_db):
     assert before == after
     assert after[2] == settings.POSTGRES_USER          # the superuser keeps the append-only function
     assert len(after[1]) == 7
+
+
+async def test_a_module_s_revision_table_is_the_owner_s(roles_db):
+    """alembic_version_<name> (docs/modules.md): the application reads it, only the migrations write it."""
+    o = await _as(roles_db, "owner")
+    try:
+        await o.execute("CREATE TABLE alembic_version_example (version_num varchar(32) PRIMARY KEY)")
+    finally:
+        await o.close()
+    roles_db["apply"]()
+    c = await _as(roles_db, "app")
+    try:
+        assert await c.fetchval("SELECT count(*) FROM alembic_version_example") == 0
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await c.execute("INSERT INTO alembic_version_example VALUES ('x')")
+    finally:
+        await c.close()

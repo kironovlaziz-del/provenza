@@ -9,6 +9,7 @@ echo "[entrypoint] postgres is ready"
 
 echo "[entrypoint] running migrations..."
 alembic upgrade head
+python3 scripts/migrate_modules.py
 
 # seed a demo organization + admin (idempotent — only if none exists)
 echo "[entrypoint] seeding demo admin (if empty)..."

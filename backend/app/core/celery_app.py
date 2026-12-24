@@ -170,4 +170,7 @@ from app.workers import (  # noqa: E402,F401
     otel_tasks,
 )
 
+# Tasks and schedules of the modules switched on with PROVENZA_MODULES
+from app.core import modules  # noqa: E402
 
+modules.configure_celery(celery_app)

@@ -1,0 +1,91 @@
+# Modules (experimental)
+
+> This interface is experimental: it may change in any release, 1.x included,
+> and is not covered by the compatibility promises.
+
+A module is a separately installed Python package that adds to the Provenza
+server. Provenza is complete without any: none is loaded by default.
+
+## Switching one on
+
+Install the package into the backend's Python environment and name the module
+in the backend's configuration:
+
+```bash
+PROVENZA_MODULES=example          # comma-separated for several
+```
+
+Installing alone does nothing: a module that is not listed is not imported. A
+module that is listed but missing, broken or made for another version of the
+interface **stops the server from starting**, with the reason in the log, so
+that a control somebody asked for is never silently absent.
+
+`GET /api/v1/system/modules` (admin, auditor) lists what is on.
+
+The install and upgrade scripts build the backend image from this repository
+and do not add packages to it yet; a module needs an image built on top of it.
+
+## What a module can add
+
+| | |
+|---|---|
+| API routes | under `/api/v1/modules/<name>/`, nowhere else |
+| Celery tasks and a schedule | task names start with `<name>.` |
+| Tables | with Alembic migrations of its own; the revision is kept in `alembic_version_<name>` |
+
+It cannot add pages to the console.
+
+**A module is trusted code.** It runs inside the server with all of the
+server's rights; the rules above prevent collisions, not malice. Install only
+packages you would let run as Provenza itself. The append-only audit tables
+stay guarded by the database ([database roles](self-hosting.md#database-roles)).
+
+## Writing one
+
+`pyproject.toml`:
+
+```toml
+[project.entry-points."provenza.modules"]
+example = "provenza_example:module"
+```
+
+`provenza_example/__init__.py`:
+
+```python
+from app.core.modules import Module
+
+module = Module(
+    name="example",
+    version="0.1.0",
+    interface=1,
+    router="provenza_example.api:router",
+    tasks=("provenza_example.tasks",),
+    schedule={"tidy": {"task": "example.tidy", "schedule": 3600.0}},
+    migrations="provenza_example:migrations",
+)
+```
+
+Import nothing else of the application in this file: it is read before the
+application is loaded. That is why the parts are named as text.
+
+`provenza_example/api.py`:
+
+```python
+from fastapi import APIRouter, Depends
+
+from app.api.deps import require_role
+from app.models.user import User, UserRole
+
+router = APIRouter()
+
+@router.get("/hello")                       # /api/v1/modules/example/hello
+async def hello(user: User = Depends(require_role(UserRole.admin))):
+    return {"org_id": user.org_id}
+```
+
+- **Every route needs its own access check**, and every query its `org_id`.
+  Provenza adds neither.
+- Name tables `<name>_...`.
+- The first migration has `down_revision = None`. Migrations run after
+  Provenza's own, so a foreign key to a Provenza table is fine.
+- Switching a module off leaves its tables in place.

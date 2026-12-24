@@ -132,10 +132,13 @@ BEGIN
                    'GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I', o, a);
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', a);
     EXECUTE format('GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO %I', a);
-    -- the migrations' own bookkeeping is the owner's
-    IF to_regclass('public.alembic_version') IS NOT NULL THEN
-        EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.alembic_version FROM %I', a);
-    END IF;
+    -- the migrations' own bookkeeping is the owner's: Provenza's, and each module's
+    -- (alembic_version_<name>, docs/modules.md)
+    FOR r IN SELECT c.relname FROM pg_class c
+             WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+               AND (c.relname = 'alembic_version' OR c.relname LIKE 'alembic\_version\_%') LOOP
+        EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.%I FROM %I', r.relname, a);
+    END LOOP;
     -- the append-only tables: read and add, nothing else
     FOR r IN SELECT DISTINCT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
              WHERE t.tgfoid = fn AND NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace LOOP

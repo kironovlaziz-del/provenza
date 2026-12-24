@@ -1,0 +1,174 @@
+# Copyright (c) 2026 Laziz Kironov
+# Licensed under the Apache License, Version 2.0.
+# Part of Provenza — https://github.com/kironovlaziz-del/provenza
+
+"""
+Modules: separately installed Python packages that add to the backend
+(docs/modules.md). EXPERIMENTAL - this interface may change in any release.
+
+A package announces a module with an entry point in the group
+"provenza.modules" that points at a Module:
+
+    [project.entry-points."provenza.modules"]
+    example = "provenza_example:module"
+
+Installing a package does not switch its module on: only the names listed in
+PROVENZA_MODULES are loaded, and nothing of an unlisted one is imported. A
+listed module that is missing, broken or made for another version of this
+interface stops the server from starting: an operator who asked for a control
+must not run without it unnoticed.
+
+A module can add, and cannot replace:
+  - API routes, under /api/v1/modules/<name>/ only;
+  - Celery tasks and their schedule, named "<name>.<task>";
+  - tables of its own, with migrations of its own (their revision is kept in
+    alembic_version_<name>, apart from Provenza's).
+
+A module runs inside the server with all of its rights: it is trusted code,
+not a sandboxed plug-in.
+
+The Module says where things are as "package.module:attribute" text, so
+reading it imports none of the application: Celery and the migrations read it
+before the application is loaded.
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import re
+from dataclasses import dataclass, field
+from functools import lru_cache
+from importlib import metadata
+from typing import Any, Dict, Optional, Tuple
+
+from app.core.config import settings
+
+log = logging.getLogger("provenza.modules")
+
+GROUP = "provenza.modules"
+# Raised with every change of Module that an existing module would notice.
+INTERFACE = 1
+_NAME = re.compile(r"[a-z][a-z0-9_]{0,30}")
+
+
+class ModuleError(RuntimeError):
+    """A module listed in PROVENZA_MODULES cannot be used."""
+
+
+@dataclass(frozen=True)
+class Module:
+    name: str                          # the entry point's name
+    version: str
+    interface: int                     # the INTERFACE it was written for
+    router: Optional[str] = None       # "package.module:router", a fastapi.APIRouter
+    tasks: Tuple[str, ...] = ()        # Python modules that define Celery tasks
+    # beat entries: key -> {"task": "<name>.<task>", "schedule": ...}
+    schedule: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    migrations: Optional[str] = None   # "package:directory" with Alembic revisions
+
+    @property
+    def version_table(self) -> str:
+        return f"alembic_version_{self.name}"
+
+
+def _listed() -> list[str]:
+    names = [n.strip() for n in settings.PROVENZA_MODULES.split(",") if n.strip()]
+    for n in names:
+        if not _NAME.fullmatch(n):
+            raise ModuleError(f"PROVENZA_MODULES: {n!r} is not a module name (a-z, 0-9 and _, at most 31 characters)")
+        if names.count(n) > 1:
+            raise ModuleError(f"PROVENZA_MODULES: {n} is listed twice")
+    return names
+
+
+def _load(name: str) -> Module:
+    found = list(metadata.entry_points(group=GROUP, name=name))
+    if not found:
+        raise ModuleError(f"module {name} is listed in PROVENZA_MODULES but not installed")
+    if len(found) > 1:
+        raise ModuleError(f"module {name} is provided by more than one installed package")
+    try:
+        module = found[0].load()
+    except Exception as exc:
+        raise ModuleError(f"module {name} could not be loaded: {exc}") from exc
+    if not isinstance(module, Module):
+        raise ModuleError(f"module {name}: its entry point is not a provenza Module")
+    if module.interface != INTERFACE:
+        raise ModuleError(f"module {name} {module.version} was made for module interface {module.interface}; "
+                          f"this Provenza has {INTERFACE}")
+    if module.name != name:
+        raise ModuleError(f"module {name}: its entry point is a module called {module.name!r}")
+    for key, entry in module.schedule.items():
+        if not str(entry.get("task", "")).startswith(f"{name}."):
+            raise ModuleError(f"module {name}: the scheduled task of {key!r} must be named {name}.<task>")
+    return module
+
+
+@lru_cache(maxsize=1)
+def active() -> Tuple[Module, ...]:
+    """The modules switched on with PROVENZA_MODULES, in that order."""
+    modules = tuple(_load(n) for n in _listed())
+    for m in modules:
+        log.info("module %s %s is on", m.name, m.version)
+    return modules
+
+
+def include_routers(app: Any) -> None:
+    """Each module's routes, under /api/v1/modules/<name> and nowhere else."""
+    from fastapi import APIRouter
+
+    for m in active():
+        if m.router is None:
+            continue
+        path, _, attribute = m.router.partition(":")
+        try:
+            router = getattr(importlib.import_module(path), attribute)
+        except Exception as exc:
+            raise ModuleError(f"module {m.name}: its router {m.router} could not be loaded: {exc}") from exc
+        if not isinstance(router, APIRouter):
+            raise ModuleError(f"module {m.name}: {m.router} is not an APIRouter")
+        app.include_router(router, prefix=f"{settings.API_V1_STR}/modules/{m.name}", tags=[f"module:{m.name}"])
+
+
+def configure_celery(celery_app: Any) -> None:
+    """Each module's tasks and schedule. The task modules are named here and
+    imported by the worker when it starts, after the application is loaded."""
+    for m in active():
+        celery_app.conf.imports = (*(celery_app.conf.imports or ()), *m.tasks)
+        for key, entry in m.schedule.items():
+            celery_app.conf.beat_schedule[f"module.{m.name}.{key}"] = dict(entry)
+
+
+def migrate() -> None:
+    """Bring every active module's own tables up to date (scripts/migrate_modules.py)."""
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    backend = Path(__file__).resolve().parents[2]
+    for m in active():
+        if m.migrations is None:
+            continue
+        config = Config(str(backend / "alembic.ini"))
+        # Provenza's env.py, the module's revisions (% is special in an ini value)
+        config.set_main_option("script_location", str(backend / "alembic").replace("%", "%%"))
+        config.set_main_option("version_locations", _directory(m).replace("%", "%%"))
+        config.set_main_option("path_separator", "os")
+        config.attributes["version_table"] = m.version_table
+        log.info("migrating module %s", m.name)
+        command.upgrade(config, "head")
+
+
+def _directory(m: Module) -> str:
+    from importlib import resources
+
+    package, _, directory = str(m.migrations).partition(":")
+    try:
+        path = resources.files(package) / directory
+    except Exception as exc:
+        raise ModuleError(f"module {m.name}: its migrations {m.migrations} were not found: {exc}") from exc
+    if not directory or not path.is_dir():
+        raise ModuleError(f"module {m.name}: its migrations {m.migrations} were not found")
+    return str(path)

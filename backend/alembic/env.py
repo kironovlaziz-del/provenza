@@ -29,12 +29,16 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+# A module's migrations keep their revision in a table of their own (app/core/modules.py)
+version_table = config.attributes.get("version_table", "alembic_version")
+
 
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        version_table=version_table,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
@@ -49,6 +53,7 @@ def do_run_migrations(connection: Connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
+        version_table=version_table,
         compare_type=True,
         compare_server_default=True,
     )

@@ -12,6 +12,7 @@
 - [Monitoring](monitoring.md): the Observability page, Grafana, alert rules and where alerts go
 - [Development](development.md): running from source, tests, configuration, repository layout
 - [Architecture](architecture.md): the components, who takes part and what each does
+- [Modules](modules.md) (experimental): adding routes, background tasks and tables to the server from a separate package
 - [Dependencies](dependencies.md): how dependencies are chosen, pinned and kept up to date
 - [User guide](../USER_GUIDE.md) ([oʻzbekcha](../USER_GUIDE.uz.md)): the UI, page by page
 
