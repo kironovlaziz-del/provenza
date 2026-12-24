@@ -245,6 +245,9 @@ export PROVENZA_ADMIN_PASSWORD
 
 step "Building the images (the first build takes a few minutes)"
 build_images || die "the build failed - see the output above"
+modules_fit "$(env_get PROVENZA_MODULES)" \
+  || die "deploy/.env switches on a module that is not installed here or does not work with this version (above).
+  Moving from another server: copy its deploy/.modules here too (docs/modules.md, Packages). To go on without: PROVENZA_MODULES= in deploy/.env"
 pull_images || die "could not pull the PostgreSQL, Redis, Caddy or monitoring images"
 ok "images ready: $(image_ref backend), $(image_ref web)"
 signals_ok || die "processes in a container here cannot signal each other (\"Permission denied\"): AppArmor's

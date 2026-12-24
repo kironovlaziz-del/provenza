@@ -8,8 +8,16 @@ server. Provenza is complete without any: none is loaded by default.
 
 ## Switching one on
 
-Install the package into the backend's Python environment and name the module
-in the backend's configuration:
+On a server installed with `install.sh`, a module comes as a signed
+[package](#packages):
+
+```bash
+sudo provenza module trust publisher.pem          # once: whose packages this server accepts
+sudo provenza module add example-1.2.0.tar.gz     # with example-1.2.0.tar.gz.sig beside it
+```
+
+Elsewhere, install the Python package into the backend's environment and name
+the module in the backend's configuration:
 
 ```bash
 PROVENZA_MODULES=example          # comma-separated for several
@@ -22,8 +30,53 @@ that a control somebody asked for is never silently absent.
 
 `GET /api/v1/system/modules` (admin, auditor) lists what is on.
 
-The install and upgrade scripts build the backend image from this repository
-and do not add packages to it yet; a module needs an image built on top of it.
+## Packages
+
+A package is one `.tar.gz` file with the module's Python wheel, the wheels it
+needs, and its console sections, and a `.sig` file with its publisher's Ed25519
+signature. The server needs no account anywhere to install one, and nothing in
+it is downloaded: copy the two files over in whatever way you trust.
+
+**Trust first.** `provenza module trust` shows the key's fingerprint; compare it
+with the one the publisher gave you another way. Whoever holds that key can run
+code inside your Provenza, so trust few.
+
+| | |
+|---|---|
+| `provenza module add FILE` | installs a package, or a newer version of it. `--only a,b` switches on just these modules of it; a newer version keeps the choice |
+| `provenza module list` | packages, which of their modules are on, who signed them, whom this server trusts |
+| `provenza module remove NAME` | takes a package out. Its tables stay, so adding it again finds its data. Refused while a module of it holds an audit key |
+| `provenza module untrust FINGERPRINT` | accepts no more packages from that publisher; those installed stay |
+
+Adding and removing build new images while the running version serves, check
+that the server really loads the modules, take a backup, and restart: the site
+is closed for about a minute. If anything goes wrong everything is put back,
+with the database from that backup if it had been migrated.
+
+**Upgrading Provenza** builds the installed packages into the new version. When
+one of them was made for the old version only, the upgrade says so and stops
+before anything changes. Get its package for the new version and bring both in
+together:
+
+```bash
+sudo provenza upgrade --module example-1.3.0.tar.gz
+```
+
+What is installed, and the trusted keys, are in `deploy/.modules/` (root only).
+Backups do not hold it: when you move to another server, copy this directory
+together with `deploy/.env`, then run `install.sh` and restore.
+
+### Making one
+
+[`examples/module`](../examples/module/README.md) is a small complete module
+with the commands that pack, sign and install it. `tools/module_package.py`
+packs: the same input gives the same file, byte for byte (with the same Python
+and zlib). A package may bring
+wheels Provenza does not have (`--deps`), but cannot change the version of one
+it does.
+
+Sign on a machine that is not the server, keep the private key offline, and
+give out the public key's fingerprint separately from the packages.
 
 ## What a module can add
 
@@ -112,21 +165,24 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
 
 ### Console sections
 
-The console is compiled, so a module's sections are built into its image: put
-their directory in `frontend/modules/` and list them in
-`frontend/modules/installed.ts` before `deploy/frontend.Dockerfile` runs.
+The console is compiled, so a module's sections are built into its image. They
+are a directory with an `index.ts` that exports `parts`:
 
 ```ts
-import type { ModulePart } from "./slots";
-import { Hello } from "./example/Hello";
+import type { ModulePart } from "../slots";
+import { Hello } from "./Hello";
 
-export const installedParts: ModulePart[] = [
+export const parts: ModulePart[] = [
   { module: "example", slot: "agent", component: Hello },
 ];
 ```
 
+Installing a package does the rest. In a checkout,
+`deploy/scripts/module-console.sh frontend example=path/to/console` puts them in
+place, for `npm run dev`, `npx tsc` and the tests.
+
 `frontend/modules/slots.tsx` names the slots and what each passes to its
 sections. A section shows only while the server runs its module, and an error
 in it stays inside it. Texts go in with `i18n.addResourceBundle`, under a key
-of the module's own, in English and Uzbek. As Provenza comes the list is empty:
+of the module's own, in English and Uzbek. As Provenza comes there are none:
 the slots draw nothing and ask the server nothing.

@@ -10,7 +10,7 @@
 #                                  the journal of one service (backend, caddy, ...)
 #                                  or of all of them; -f follows, -n lines (default 100)
 #   provenza upgrade [--yes] [--version vX]
-#                                  new code: rebuild and restart with backup and
+#             [--module FILE]     new code: rebuild and restart with backup and
 #                                  rollback (upgrade.sh); no new code: pull fresh
 #                                  third-party images and restart what changed
 #   provenza rebuild               the code already on disk (after git pull or a
@@ -19,6 +19,8 @@
 #   provenza backup                database and files backup now
 #   provenza run <command...>      one-off backend command (create-admin, alembic, ...)
 #   provenza units                 re-render the units after editing deploy/.env
+#   provenza module add|list|remove|trust ...
+#                                  signed module packages (deploy/scripts/modules.sh)
 #   provenza edge setup|refresh|status
 #                                  the egress proxy and the endpoint agent on this
 #                                  host, keys included (deploy/scripts/edge.sh)
@@ -147,7 +149,9 @@ cmd_rebuild() {
   local rev
   rev=$(git_as_owner describe --tags --always --dirty 2>/dev/null || echo unknown)
   step "Building the images from $ROOT_DIR ($rev); the running version keeps serving"
-  build_images || die "the build failed - nothing was changed, the running version keeps serving"
+  keep_images
+  build_images || { restore_images; die "the build failed - nothing was changed, the running version keeps serving"; }
+  modules_fit "$(env_get PROVENZA_MODULES)" || { restore_images; die "an installed module does not work with this code (above) - the running version keeps serving"; }
   ok "images built"
   "$DEPLOY_DIR/scripts/units.sh" install >/dev/null  # the unit templates may have changed too
   step "Backing up before the migrations run"
@@ -196,6 +200,7 @@ case "$cmd" in
   backup)  exec "$DEPLOY_DIR/scripts/backup.sh" ;;
   run)     exec "$DEPLOY_DIR/scripts/run.sh" "$@" ;;
   units)   exec "$DEPLOY_DIR/scripts/units.sh" install ;;
+  module)  exec bash "$DEPLOY_DIR/scripts/modules.sh" "$@" ;;
   edge)    exec bash "$DEPLOY_DIR/scripts/edge.sh" "$@" ;;
   demo)    exec bash "$DEPLOY_DIR/scripts/demo.sh" "$@" ;;
   -h|--help|help|"") usage ;;

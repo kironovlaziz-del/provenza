@@ -42,6 +42,9 @@ frontend/**/*.bak
 # Secrets for PostgreSQL, Redis and Grafana, written from deploy/.env
 deploy/.runtime/
 
+# Installed module packages and trusted publishers (per-server)
+deploy/.modules/
+
 # Celery beat scheduler state (runtime, per-server)
 backend/celerybeat-schedule
 backend/celerybeat-schedule.db

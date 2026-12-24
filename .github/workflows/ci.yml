@@ -698,6 +698,13 @@ jobs:
           NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
         run: npm run build
 
+      # as `provenza module add` puts a package's sections in (docs/modules.md)
+      - name: The example module's console section
+        run: |
+          ../deploy/scripts/module-console.sh . provenza_example=../examples/module/console
+          npx tsc --noEmit
+          npm run lint
+
   security:
     name: Security scan
     runs-on: ubuntu-latest

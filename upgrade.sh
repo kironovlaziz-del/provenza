@@ -14,13 +14,19 @@
 # Afterwards this host's egress proxy, endpoint agent and egress sensor, where
 # installed, get the new version's binaries.
 #
+# Installed module packages (docs/modules.md) are built into the new version.
+# If one was made for the old version only, the upgrade stops before anything
+# changes: get the package for the new version and pass it along,
+#
+#   sudo ./upgrade.sh --module example-1.2.0.tar.gz
+#
 # Downtime is step 3 to 4: usually under a minute. Options: --yes (no
 # questions), --force (upgrade over local changes to tracked files).
 
 set -euo pipefail
 
 READY_TIMEOUT=${PROVENZA_READY_TIMEOUT:-600}
-VERSION="" ASSUME_YES=0 FORCE=0
+VERSION="" ASSUME_YES=0 FORCE=0 MODULES=()
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=deploy/scripts/lib.sh
@@ -37,9 +43,10 @@ confirm() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) VERSION=${2:?}; shift 2 ;;
+    --module) MODULES+=("$(readlink -f "${2:?}")"); shift 2 ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     --force) FORCE=1; shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -50,22 +57,20 @@ cd "$DEPLOY_DIR"
 require_podman
 systemctl cat provenza-backend.service >/dev/null 2>&1 || die "the Provenza units are not installed - run ./install.sh"
 
-IMAGES=("$(image_ref backend)" "$(image_ref web)")
-rollback_ref() { printf '%s:rollback' "${1%:*}"; }
-keep_images()    { local i; for i in "${IMAGES[@]}"; do podman image exists "$i" && podman tag "$i" "$(rollback_ref "$i")"; done; return 0; }
-restore_images() { local i; for i in "${IMAGES[@]}"; do podman image exists "$(rollback_ref "$i")" && podman tag "$(rollback_ref "$i")" "$i"; done; return 0; }
-
-db_revision() { { backend_run -- alembic current 2>/dev/null || true; } | awk '/^[0-9a-f]+/ {print $1}' | tail -n1; }
-# The new (or, rolling back, the old) version: migrations first - restarting
-# them restarts the API, worker and scheduler, which require them.
-start_version() {
-  systemctl restart provenza-migrate.service --no-block
-  systemctl restart provenza-frontend.service --no-block
-  systemctl start provenza.target --no-block
-  wait_ready "$READY_TIMEOUT" backend worker frontend
-}
-
 printf '\n%sProvenza upgrade%s\n\n' "$B" "$N"
+
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+if [ ${#MODULES[@]} -gt 0 ]; then
+  step "Checking the module packages"
+  for m in "${MODULES[@]}"; do
+    open_package "$m" "$STAGE/$(basename "$m")"
+    stage_package "$STAGE"
+    ok "$PKG_NAME $PKG_VERSION ($PKG_MODULES), signed by $PKG_SIGNER"
+  done
+  modules_may_go "$NEXT_MODULES" || die "this would switch off a module that is needed (above)"
+  MODULE_PACKAGES="$STAGE/packages"
+fi
 
 # ---------------------------------------------------------------- 1. code
 
@@ -83,7 +88,10 @@ else
   [ -n "$branch" ] || die "not on a branch: pass --version"
   target=$(git_as_owner rev-parse "origin/$branch")
 fi
-if [ "$target" = "$prev" ]; then ok "already at $(git_as_owner describe --tags --always "$prev")"; exit 0; fi
+if [ "$target" = "$prev" ]; then
+  [ ${#MODULES[@]} -eq 0 ] || die "there is no new code: install the package by itself, with provenza module add"
+  ok "already at $(git_as_owner describe --tags --always "$prev")"; exit 0
+fi
 git_as_owner merge-base --is-ancestor "$prev" "$target" || warn "$(git_as_owner describe --tags --always "$target") is not ahead of the running version (a downgrade?)"
 echo "    $(git_as_owner describe --tags --always "$prev") -> $(git_as_owner describe --tags --always "$target")"
 # -n, not "| head": under pipefail, head closing the pipe early (SIGPIPE) would end the script
@@ -110,6 +118,12 @@ if ! build_images; then
   code_back
   die "the build failed - nothing was changed, the old version is still running"
 fi
+if ! modules_fit "${NEXT_MODULES-$(env_get PROVENZA_MODULES)}"; then
+  restore_images
+  code_back
+  die "an installed module does not work with this version (above) - nothing was changed, the old version is still running.
+  Get its package for this version, then: provenza upgrade --module <package.tar.gz>"
+fi
 pull_images || warn "could not pull a third-party image; the ones already here are used"
 ok "images built"
 
@@ -124,15 +138,15 @@ if ! ./scripts/backup.sh | sed 's/^/    /'; then
   code_back
   die "the backup failed - upgrade cancelled, the old version is serving again"
 fi
-backup_dir=$(env_get BACKUP_DIR); backup_dir=${backup_dir:-./backups}
-dump=$({ ls -t "$backup_dir"/provenza-*.dump 2>/dev/null || true; } | head -n1)
+dump=$(latest_dump)
 ok "backup: $dump"
 
 # ---------------------------------------------------------------- 4. start
 
 step "Starting the new version (migrations run first)"
+[ ${#MODULES[@]} -eq 0 ] || commit_packages "$STAGE" "$NEXT_MODULES"
 "$DEPLOY_DIR/scripts/units.sh" install | sed 's/^/  /'
-if start_version; then
+if start_version "$READY_TIMEOUT"; then
   systemctl start provenza-caddy.service
   ok "upgraded to $(git_as_owner describe --tags --always HEAD), database at $(db_revision)"
   # this host's egress proxy and endpoint agent: the binaries of the new version
@@ -147,6 +161,7 @@ fi
 warn "the new version did not become healthy - rolling back"
 journalctl -u provenza-backend.service -n 30 --no-pager >&2 || true
 restore_images
+[ ${#MODULES[@]} -eq 0 ] || revert_packages
 code_back
 rev_after=$(db_revision)
 data_note="the database was not changed"
@@ -155,6 +170,6 @@ if [ -n "$dump" ] && [ "$rev_after" != "$rev_before" ]; then
   PROVENZA_RESTORE_CONFIRM=restore ./scripts/restore.sh "$dump" | sed 's/^/    /'
   data_note="the database was restored from the pre-upgrade backup, taken with outside access closed"
 fi
-start_version || die "the rollback did not come up either - see ./scripts/units.sh status; the backup is $dump"
+start_version "$READY_TIMEOUT" || die "the rollback did not come up either - see ./scripts/units.sh status; the backup is $dump"
 systemctl start provenza-caddy.service
 die "upgrade failed and was rolled back to $(git_as_owner describe --tags --always "$prev"); $data_note"
