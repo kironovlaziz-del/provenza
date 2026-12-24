@@ -14,7 +14,7 @@ import {
   verifyP256Der,
 } from "./crypto.mjs";
 import {
-  APPROVAL_FIELDS, APPROVAL_TYPE, Fail, canonicalBytes, checkMandate, checkProof, checkReceipt, checkRequested,
+  APPROVAL_FIELDS, APPROVAL_TYPE, Fail, canonicalBytes, checkDocumentsKey, checkMandate, checkProof, checkReceipt, checkRequested,
   fingerprint, requireTrust, sessionSigned, shaHex, taskEnd, verifyPair,
 } from "./core.mjs";
 import { PyNum, at, eq, get, isInt, isNum, numValue, parse, pget, pyKey, show, truthy } from "./json.mjs";
@@ -104,6 +104,7 @@ export function checkRevocations(doc, trust) {
   const raw = b64decode(pub);
   if (raw === null) throw new Error("Incorrect padding");
   const kid = hex(sha256(raw));
+  const auditFp = checkDocumentsKey(key, get(doc, "org_id"));
   const entries = truthy(get(doc, "revocations")) ? doc.revocations : [];
   let prev = null;
   const fps = new Set();
@@ -141,7 +142,8 @@ export function checkRevocations(doc, trust) {
     }
     prev = h;
   }
-  if (entries.length && !fps.has(kfp) && !trust.has(kfp)) {
+  const vouching = auditFp === null ? [kfp] : [kfp, auditFp]; // the audit key itself, or the one that certified this key
+  if (entries.length && !vouching.some((fp) => fps.has(fp) || trust.has(fp))) {
     throw new Fail(`the records are signed by ${kfp}, which signed none of the checkpoints and you did not name`);
   }
   return [entries, fps, kfp];
@@ -169,7 +171,10 @@ export function checkTrace(doc, trust) {
   if (pget(key, "public_key") !== pub) throw new Fail("the export's key is not the key in cnf.jwk");
   const fp = fingerprint(pub, get(key, "pq_public_key"));
   if (get(header, "kid") !== fp || get(jwk, "kid") !== fp) throw new Fail("kid does not name the signing key");
-  if (trust.size) requireTrust(fp, new Map(), trust, "the trust record");
+  const subject = truthy(get(claims, "subject")) ? show(claims.subject) : "";
+  const org = /^did:provenza:org-([0-9]{1,18}):/.exec(subject);
+  const auditFp = checkDocumentsKey(key, org ? parse(String(BigInt(org[1]))) : null);
+  if (trust.size && !trust.has(fp)) requireTrust(auditFp === null ? fp : auditFp, new Map(), trust, "the trust record");
   verifyPair("trust record", pub, get(key, "pq_public_key"), b64encode(urlB64(parts[2])), get(doc, "pq_signature"),
     utf8(`${parts[0]}.${parts[1]}`));
   const receipts = truthy(get(doc, "receipts")) ? doc.receipts : [];

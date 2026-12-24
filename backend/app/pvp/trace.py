@@ -110,7 +110,7 @@ async def export(db: AsyncSession, org_id: int, agent: Agent, receipts: List[PVP
         raise ValueError("a trust record needs at least one action")
     now = int(time.time())
     actions = [r.action for r in receipts]
-    key = await audit_proofs.current_key(db, org_id)
+    key = await audit_proofs.documents_key(db, org_id)
     fingerprint = key.fingerprint
 
     claims: Dict[str, Any] = {
@@ -152,6 +152,7 @@ async def export(db: AsyncSession, org_id: int, agent: Agent, receipts: List[PVP
 
     header = {"alg": "EdDSA", "typ": "JWT", "kid": fingerprint}
     signing_input = f"{b64url(jcs.canonicalize(header))}.{b64url(jcs.canonicalize(claims))}".encode("ascii")
+    cert = await audit_proofs.certificate(db, key)
     signature = await audit_signer.sign_ed25519(key, signing_input)
     pq_signature = await audit_signer.sign_mldsa65(key, signing_input)
     return {
@@ -161,7 +162,7 @@ async def export(db: AsyncSession, org_id: int, agent: Agent, receipts: List[PVP
         "jwt": signing_input.decode() + "." + b64url(signature),
         "claims": claims,
         "key": {"fingerprint": fingerprint, "algorithm": key.algorithm, "public_key": key.public_key,
-                "pq_public_key": key.pq_public_key},
+                "pq_public_key": key.pq_public_key, **({"certificate": cert} if cert else {})},
         # ML-DSA-65 over the JWS signing input (hybrid audit keys); TRACE itself has no field for it
         "pq_signature": base64.b64encode(pq_signature).decode() if pq_signature else None,
         "receipts": [r.model_dump(mode="json") for r in receipts],

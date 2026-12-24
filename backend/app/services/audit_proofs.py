@@ -28,8 +28,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import agent_signing as sig
 from app.core import audit_chain as ac
 from app.core.agent_signing import canonical_text
-from app.models.audit_log import (AIAuditLog, AuditCheckpoint, AuditKeyHandover, AuditKeyRotation,
-                                  AuditSigningKey)
+from app.models.audit_log import (AIAuditLog, AuditCheckpoint, AuditDocumentsKey, AuditKeyHandover,
+                                  AuditKeyRotation, AuditSigningKey)
 from app.services import audit_signer
 
 PROOF_FORMAT = "provenza.audit.proof/1"
@@ -89,6 +89,39 @@ async def current_key(db: AsyncSession, org_id: int, create: bool = True) -> Opt
         .order_by(AuditSigningKey.id).limit(1)
     )).scalar_one_or_none()
     return key or await new_key(db, org_id)
+
+
+async def documents_key(db: AsyncSession, org_id: int, create: bool = True):
+    """The key that signs the organization's Agent Manifests, revocations and
+    TRACE records: its audit key, or, while that one is held outside the
+    server, the documents key it certified."""
+    key = await current_key(db, org_id, create)
+    if key is None or not key.held_by:
+        return key
+    return (await db.execute(select(AuditDocumentsKey).where(AuditDocumentsKey.audit_key_id == key.id))).scalar_one()
+
+
+async def certify_documents_key(db: AsyncSession, key: AuditSigningKey) -> AuditDocumentsKey:
+    """A new documents key, certified by `key`. Flushed, not committed."""
+    doc = audit_signer.create_documents(key.org_id, key.id)
+    statement = ac.documents_key_statement(
+        org_id=key.org_id, issued_at=ac.now_utc(), audit_key_fingerprint=key.fingerprint,
+        audit_algorithm=key.algorithm, documents_key_fingerprint=doc.fingerprint, documents_algorithm=doc.algorithm)
+    doc.statement = canonical_text(statement)
+    doc.signature, doc.pq_signature = await audit_signer.sign_payload(key, statement)
+    db.add(doc)
+    await db.flush()
+    return doc
+
+
+async def certificate(db: AsyncSession, key) -> Optional[Dict[str, Any]]:
+    """The audit key's certificate of a documents key, as a self-contained,
+    verifiable JSON object; None for an audit key, which needs none."""
+    if not isinstance(key, AuditDocumentsKey):
+        return None
+    audit = await db.get(AuditSigningKey, key.audit_key_id)
+    return {"statement": key.statement, "signature": key.signature, "pq_signature": key.pq_signature,
+            "public_key": audit.public_key, "pq_public_key": audit.pq_public_key, "key_fingerprint": audit.fingerprint}
 
 
 async def lock_org(db: AsyncSession, org_id: int) -> None:

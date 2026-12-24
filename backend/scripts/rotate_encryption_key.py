@@ -7,6 +7,7 @@ The master key encrypts, directly:
   - org_keys.config_secret_encrypted        BYOK: Vault token / AWS secret
   - org_keys.wrapped_dek  (provider=local)  BYOK: the organizations' data keys
   - audit_signing_keys.private_key_enc / pq_seed_enc   audit keys (checkpoints)
+  - audit_documents_keys.private_key_enc / pq_seed_enc   documents keys (manifests, while the audit key is outside)
   - audit_publication_settings.publish_private_key_enc / s3_secret_enc
                                             checkpoint publication: the publishing key, the S3 secret
   - otel_export_settings.header_value_enc  the OpenTelemetry collector's header (its token)
@@ -92,6 +93,10 @@ def targets():
         from app.models.audit_log import AuditSigningKey
         out.append((AuditSigningKey, "private_key_enc", None))
         out.append((AuditSigningKey, "pq_seed_enc", None))
+    if "audit_documents_keys" in tables:
+        from app.models.audit_log import AuditDocumentsKey
+        out.append((AuditDocumentsKey, "private_key_enc", None))
+        out.append((AuditDocumentsKey, "pq_seed_enc", None))
     if "audit_publication_settings" in tables:
         from app.models.audit_log import AuditPublicationSettings
         for col in ("publish_private_key_enc", "s3_secret_enc"):

@@ -31,6 +31,7 @@ and do not add packages to it yet; a module needs an image built on top of it.
 |---|---|
 | API routes | under `/api/v1/modules/<name>/`, nowhere else |
 | Celery tasks and a schedule | task names start with `<name>.` |
+| A holder of audit keys | a KMS or an HSM that signs in place of a key [held on the server](audit-proofs.md#an-audit-key-held-outside-the-server) |
 | Tables | with Alembic migrations of its own; the revision is kept in `alembic_version_<name>` |
 
 It cannot add pages to the console.
@@ -85,6 +86,15 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
 
 - **Every route needs its own access check**, and every query its `org_id`.
   Provenza adds neither.
+- **To hold audit keys**, name an object with `audit_signer="package.module:object"`.
+  It has `async sign_ed25519(ref, data) -> bytes` and `async sign_mldsa65(ref, data) -> bytes`;
+  `ref` is your own text for the key. Provenza checks every signature against the
+  public key and waits 10 seconds at most. Propose the key from a route of yours,
+  for an administrator only, with
+  `app.services.audit_keys.propose(db, org_id, user_id, reason, outside=OutsideKey(...))`
+  (`app.services.audit_signer.OutsideKey`: your module's name, `ref`, and the
+  public keys in base64). A module that holds a key cannot be switched off
+  before the key is changed.
 - Name tables `<name>_...`.
 - The first migration has `down_revision = None`. Migrations run after
   Provenza's own, so a foreign key to a Provenza table is fine.

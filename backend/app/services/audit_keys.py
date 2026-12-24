@@ -107,7 +107,29 @@ async def _notify(db: AsyncSession, org_id: int, subject: str, message: str, met
 # actions
 # ---------------------------------------------------------------------------
 
-async def propose(db: AsyncSession, org_id: int, user_id: int, reason: Optional[str]) -> AuditKeyRotation:
+async def _adopt(db: AsyncSession, org_id: int, old: AuditSigningKey,
+                 outside: audit_signer.OutsideKey) -> AuditSigningKey:
+    """The key a module holds, proven to sign and new to this server."""
+    if old.pq_public_key and not outside.pq_public_key:
+        raise RotationError("audit.key_downgrade", 422)   # never a silent step back from hybrid
+    try:
+        new = await audit_signer.adopt(org_id, outside)
+    except ValueError:
+        raise RotationError("audit.bad_outside_key", 422)
+    # a key hands over once and is never used again; nor do two organizations share one
+    if (await db.execute(select(AuditSigningKey.id).where(
+            AuditSigningKey.public_key == new.public_key).limit(1))).first():
+        raise RotationError("audit.key_in_use")
+    db.add(new)
+    await db.flush()
+    return new
+
+
+async def propose(db: AsyncSession, org_id: int, user_id: int, reason: Optional[str],
+                  outside: Optional[audit_signer.OutsideKey] = None) -> AuditKeyRotation:
+    """Propose a new audit key: one made here, or `outside`, one a module
+    holds (docs/modules.md). The quorum, the notice period and the handover
+    are the same for both."""
     await ap.lock_org(db, org_id)
     if await _pending(db, org_id):
         raise RotationError("audit.rotation_pending")
@@ -120,7 +142,7 @@ async def propose(db: AsyncSession, org_id: int, user_id: int, reason: Optional[
     if len(admins) < required_quorum():
         raise RotationError("audit.quorum_unreachable", have=len(admins), need=required_quorum())
     old = await ap.current_key(db, org_id, create=False)
-    new = await ap.new_key(db, org_id)
+    new = await _adopt(db, org_id, old, outside) if outside else await ap.new_key(db, org_id)
     now = ac.now_utc()
     rot = AuditKeyRotation(
         org_id=org_id, old_key_id=old.id, new_key_id=new.id, proposed_by=user_id, proposed_at=now,
@@ -132,6 +154,8 @@ async def propose(db: AsyncSession, org_id: int, user_id: int, reason: Optional[
     db.add(AuditKeyRotationApproval(rotation_id=rot.id, user_id=user_id, approved_at=now))
     meta = {"rotation_id": rot.id, "old_fingerprint": old.fingerprint, "new_fingerprint": new.fingerprint,
             "activate_after": ac.format_ts(rot.activate_after), "quorum": rot.quorum}
+    if new.held_by:
+        meta["held_by"] = new.held_by
     await AuditService(db).log(org_id, user_id, "audit_key", rot.id, "rotation_proposed", meta)  # commits
     await _notify(db, org_id, "Audit key change proposed",
                   f"A new audit key was proposed: {new.fingerprint}. Publish this fingerprint outside Provenza; "
@@ -217,12 +241,18 @@ async def complete(db: AsyncSession, org_id: int, rotation_id: int, user_id: Opt
         old_signature=old_sig, old_pq_signature=old_pq, new_signature=new_sig, new_pq_signature=new_pq,
     )
     db.add(h)
+    documents = await ap.certify_documents_key(db, new) if new.held_by else None
     rot.status, rot.decided_by, rot.decided_at = "completed", user_id, now
     await db.flush()
     meta = {"rotation_id": rot.id, "old_fingerprint": old.fingerprint, "new_fingerprint": new.fingerprint,
             "tree_size": cp.tree_size, "approvals": approvals}
+    if documents is not None:
+        meta.update(held_by=new.held_by, documents_key_fingerprint=documents.fingerprint)
     await AuditService(db).log(org_id, user_id, "audit_key", rot.id, "rotation_completed", meta)  # commits
-    await ap.checkpoint(db, org_id)  # the first checkpoint under the new key
+    try:
+        await ap.checkpoint(db, org_id)  # the first checkpoint under the new key
+    except audit_signer.SignerUnavailable:
+        await db.rollback()              # the change is made; the scheduler signs it within minutes
     await _notify(db, org_id, "Audit key changed",
                   f"Checkpoints are now signed by {new.fingerprint} (was {old.fingerprint}). "
                   "Verifiers must confirm the new fingerprint from where it was published.", meta)
@@ -260,11 +290,13 @@ def _key_out(k: Optional[AuditSigningKey]) -> Optional[Dict[str, Any]]:
         return None
     return {"fingerprint": k.fingerprint, "algorithm": k.algorithm, "public_key": k.public_key,
             "pq_public_key": k.pq_public_key, "organization_key": k.org_id is not None,
+            "held_by": k.held_by,   # the module that holds it, None: held by this server
             "created_at": ac.format_ts(k.created_at)}
 
 
 async def status(db: AsyncSession, org_id: int) -> Dict[str, Any]:
     current = await ap.current_key(db, org_id, create=False)
+    documents = await ap.documents_key(db, org_id, create=False) if current and current.held_by else None
     pending = await _pending(db, org_id)
     pending_out = None
     if pending:
@@ -292,6 +324,11 @@ async def status(db: AsyncSession, org_id: int) -> Dict[str, Any]:
         }
     return {
         "current": _key_out(current),
+        # signs Agent Manifests, revocations and TRACE records while the audit
+        # key is held outside; None: the audit key signs them itself
+        "documents_key": {"fingerprint": documents.fingerprint, "algorithm": documents.algorithm,
+                          "public_key": documents.public_key, "pq_public_key": documents.pq_public_key,
+                          "certificate": await ap.certificate(db, documents)} if documents else None,
         "pending": pending_out,
         "handovers": [ap.handover_out(h) for h in await ap.handovers(db, org_id)],
         "quorum": settings.AUDIT_KEY_ROTATION_QUORUM,

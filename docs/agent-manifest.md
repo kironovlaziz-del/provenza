@@ -76,6 +76,11 @@ the audit key is rotated, the next manifest is issued with the new key. If the
 audit key may have been copied, see [If the audit key is
 compromised](audit-proofs.md#if-the-audit-key-is-compromised).
 
+While the audit key is [held outside the
+server](audit-proofs.md#an-audit-key-held-outside-the-server), a documents key
+that it certified signs manifests and their revocations instead;
+`key_certificate` in the answer is the certificate.
+
 ## Checking it
 
 ```bash

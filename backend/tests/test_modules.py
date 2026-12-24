@@ -34,13 +34,14 @@ DESCRIPTOR = """
 from app.core.modules import Module
 module = Module(name="example", version="0.1.0", interface={interface}, router="pvz_example.api:router",
                 tasks=("pvz_example.tasks",), schedule={{"tidy": {{"task": "{task}", "schedule": 60.0}}}},
-                migrations="pvz_example:migrations")
+                migrations="pvz_example:migrations", audit_signer="pvz_example.api:SIGNER")
 """
 API = """
 from fastapi import APIRouter, Depends
 from app.api.deps import require_role
 from app.models.user import UserRole
 router = APIRouter()
+SIGNER = "the signer"
 
 @router.get("/hello")
 async def hello(user=Depends(require_role(UserRole.admin))):
@@ -144,6 +145,13 @@ def test_a_broken_router_stops_the_start(example):
     (example / "pvz_example" / "api.py").write_text("router = None")
     r = _python(example, "import app.main")
     assert r.returncode != 0 and "is not an APIRouter" in r.stderr
+
+
+def test_the_holder_of_an_audit_key_is_the_listed_module_s(example):
+    r = _python(example, "from app.core import modules; print(modules.audit_signer('example'))")
+    assert r.returncode == 0 and r.stdout.splitlines()[-1] == "the signer", r.stderr
+    r = _python(example, "from app.core import modules; modules.audit_signer('example')", listed="")
+    assert r.returncode != 0 and "holds an audit key but is not in PROVENZA_MODULES" in r.stderr
 
 
 @pytest.mark.parametrize("listed", ["Example", "a-b", "../x", "example,example"])

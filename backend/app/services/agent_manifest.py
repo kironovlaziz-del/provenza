@@ -375,7 +375,7 @@ async def current(db: AsyncSession, agent: Agent, base_url: str, user_id: Option
         if last is None:
             raise AgentNotActive(agent.status)
         return last
-    key = await audit_proofs.current_key(db, agent.org_id)
+    key = await audit_proofs.documents_key(db, agent.org_id)
     c = await content(db, agent, base_url)
     h = _content_hash(c, key.fingerprint)
     now = datetime.now(timezone.utc)
@@ -407,7 +407,8 @@ async def current(db: AsyncSession, agent: Agent, base_url: str, user_id: Option
     return rec
 
 
-def out(rec: AgentManifestRecord, key, revocation: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def out(rec: AgentManifestRecord, key, revocation: Optional[Dict[str, Any]] = None,
+        certificate: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return {
         "manifest_id": rec.manifest_id,
         "previous_manifest_id": rec.previous_manifest_id,
@@ -420,15 +421,21 @@ def out(rec: AgentManifestRecord, key, revocation: Optional[Dict[str, Any]] = No
         # the keys that signed it, for convenience: a verifier should take them
         # from Settings -> Audit keys (or the organization) rather than from here
         "trusted_keys": trusted_keys_of(key) if key is not None else {},
+        # while the audit key is held outside the server: its certificate of the
+        # documents key that signed this manifest (docs/audit-proofs.md), else None
+        "key_certificate": certificate,
         # the signed revocation record (SDK format) when it was revoked, else None
         "revocation": revocation,
     }
 
 
 async def signing_key_of(db: AsyncSession, rec: AgentManifestRecord):
-    from app.models.audit_log import AuditSigningKey
+    from app.models.audit_log import AuditDocumentsKey, AuditSigningKey
 
-    return (await db.execute(select(AuditSigningKey).where(
+    documents = (await db.execute(select(AuditDocumentsKey).where(
+        AuditDocumentsKey.org_id == rec.org_id, AuditDocumentsKey.fingerprint == rec.key_fingerprint,
+    ).limit(1))).scalar_one_or_none()
+    return documents or (await db.execute(select(AuditSigningKey).where(
         AuditSigningKey.org_id.is_(None) | (AuditSigningKey.org_id == rec.org_id),
         AuditSigningKey.fingerprint == rec.key_fingerprint,
     ).limit(1))).scalar_one_or_none()

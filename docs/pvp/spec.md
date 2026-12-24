@@ -725,7 +725,10 @@ after the approval, the same call made again is sent once (§3.1).
 a TRACE v0.2 Trust Record. TRACE is an OPAQUE specification hosted by the
 Linux Foundation; v0.2 is a developer preview. The record is a JWT whose
 payload is the RFC 8785 (JCS) form of the claims. It is signed EdDSA by
-the organization's audit key, which is also given in `cnf.jwk`.
+the organization's audit key, which is also given in `cnf.jwk`. While that key
+is held outside the server, a documents key it certified signs instead, and
+`key.certificate` in the export carries the certificate
+([audit-proofs.md](../audit-proofs.md#an-audit-key-held-outside-the-server)).
 
 Every claim states only what Provenza actually knows:
 

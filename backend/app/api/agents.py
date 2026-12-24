@@ -428,11 +428,12 @@ async def get_agent_manifest(
     """The agent's Agent Manifest (AgenTrust v0.2, composition-only): signed
     by the organization's audit key, checkable offline with the agent-manifest
     SDK. Issued again when what it binds changes (app/services/agent_manifest.py)."""
-    from app.services import agent_manifest, manifest_revocation
+    from app.services import agent_manifest, audit_proofs, manifest_revocation
 
     rec = await _manifest(request, agent_id, db, current_user)
-    return agent_manifest.out(rec, await agent_manifest.signing_key_of(db, rec),
-                              await manifest_revocation.status(db, rec.manifest_id))
+    key = await agent_manifest.signing_key_of(db, rec)
+    return agent_manifest.out(rec, key, await manifest_revocation.status(db, rec.manifest_id),
+                              await audit_proofs.certificate(db, key))
 
 
 @router.get("/{agent_id}/manifest.cose")
