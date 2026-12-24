@@ -62,7 +62,9 @@ governs it** quarantines the agent too: leaving its cgroup, switching the
 sensor off, or touching a protected place - Provenza's files, the host's
 ways to persist or escalate, secrets, control sockets, mounts
 ([egress lockdown](egress-lockdown.md#what-a-governed-process-may-not-touch)).
-The sensor has refused it already; the incident names what and where.
+The sensor has refused it already; the incident names what and where. So does
+a touch of a [trap](egress-lockdown.md#the-organizations-own-places) the
+organization has set.
 
 A **tripwire tool** is a name no agent has a reason to call - a decoy such
 as `secrets.dump` or `admin.delete_*`. One call quarantines the agent, and

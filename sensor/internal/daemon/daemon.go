@@ -102,6 +102,7 @@ type Daemon struct {
 	// up (protect.go, rules.go, hostpath.go)
 	protectNotes  []string
 	fileRuleNotes []string
+	placeNotes    []string
 
 	// when each agent run cgroup was made, under mu (runs.go)
 	runsMade map[string]time.Time

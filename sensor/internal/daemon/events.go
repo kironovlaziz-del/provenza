@@ -249,6 +249,10 @@ func kindName(k uint8) string {
 		return "write"
 	case bpfobj.KindExec:
 		return "exec"
+	case bpfobj.KindPlace:
+		return "protected_path"
+	case bpfobj.KindTrap:
+		return "trap"
 	}
 	return "unknown"
 }

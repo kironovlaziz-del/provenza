@@ -326,6 +326,7 @@ func (d *Daemon) protectLoop(ctx context.Context) {
 			last = time.Now()
 		}
 		d.refreshFileRules()
+		d.refreshPlaces()
 		select {
 		case <-ctx.Done():
 			return

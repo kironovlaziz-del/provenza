@@ -155,6 +155,7 @@ async def bundle_content(db: AsyncSession, org_id: int) -> Dict[str, Any]:
     from app.models.team import Team
     from app.models.tool_registry import SupplyChainSettings, ToolRegistryEntry
     from app.services import agent_identity, gateway_service, supply_chain
+    from app.services.egress_sensor import places_for
 
     async def rows(model, *where):
         return list((await db.execute(select(model).where(model.org_id == org_id, *where))).scalars())
@@ -166,6 +167,10 @@ async def bundle_content(db: AsyncSession, org_id: int) -> Dict[str, Any]:
     ident = (await rows(AgentIdentitySettings))
     gw = (await rows(GatewaySettings))
     provider = (await db.execute(select(Organization.ai_provider_policy).where(Organization.id == org_id))).scalar()
+    workloads = await rows(EgressWorkload, EgressWorkload.deleted_at.is_(None))
+    # the organization's own protected places: signed with the workload, so a
+    # sensor that follows the signed policy keeps them until a release without them
+    places = await places_for(db, org_id, workloads)
     return {
         "agents": by_id(await rows(Agent), agent_view),
         "agent_policies": by_id(await rows(AgentPolicy), policy_view),
@@ -198,8 +203,8 @@ async def bundle_content(db: AsyncSession, org_id: int) -> Dict[str, Any]:
         "a2a_peers": by_id(await rows(A2APeer), a2a_peer_view),
         "http_tools": by_id(await rows(HttpTool), http_tool_view),
         "egress_routes": by_id(await rows(EgressRoute), egress_route_view),
-        "egress_workloads": by_id(await rows(EgressWorkload, EgressWorkload.deleted_at.is_(None)),
-                                  egress_workload_view),
+        "egress_workloads": by_id(workloads, lambda w: {
+            **egress_workload_view(w), **({"places": places[w.id]} if w.id in places else {})}),
     }
 
 

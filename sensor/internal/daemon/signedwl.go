@@ -14,6 +14,7 @@ package daemon
 //     its "*." name), the same protocol, a port it allows;
 //   - the stricter mode wins (enforce over alert over observe), isolation by
 //     either side holds, "listed" DNS wins over "any";
+//   - the organization's own places are those of either side;
 //   - its cgroup patterns, users and agent are the signed ones, and they come
 //     first: the server can add patterns, users and workloads (governing more
 //     is tighter), but cannot take a cgroup or a user away from a signed
@@ -94,6 +95,7 @@ func constrain(server *config.Policy, signed map[uint32]config.Workload) (*confi
 		// the agent's own file and program rules: as strict as both
 		c.FilesMode, c.WriteAllow = stricterRules(w.FilesMode, w.WriteAllow, s.FilesMode, s.WriteAllow, underAny)
 		c.ExecMode, c.ExecAllow = stricterRules(w.ExecMode, w.ExecAllow, s.ExecMode, s.ExecAllow, inList)
+		c.Places = bothPlaces(s.Places, w.Places)
 		c.DNS = s.DNS
 		if s.DNS == "any" && w.DNS == "listed" {
 			c.DNS = "listed"
@@ -151,6 +153,21 @@ func stricterRules(mode string, list []string, signedMode string, signed []strin
 		}
 	}
 	return out, kept
+}
+
+// bothPlaces: the signed places and the server's. The server can add one, or
+// make a signed one a trap; one it dropped stands until a release without it.
+func bothPlaces(signed, server []config.Place) []config.Place {
+	trap := map[string]bool{}
+	for _, p := range append(append([]config.Place(nil), signed...), server...) {
+		trap[p.Path] = trap[p.Path] || p.Trap
+	}
+	var out []config.Place
+	for path, t := range trap {
+		out = append(out, config.Place{Path: path, Trap: t})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
 }
 
 // underAny: p is one of the directories or under one.

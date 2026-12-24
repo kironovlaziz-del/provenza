@@ -174,6 +174,36 @@ Claude Code or Cursor, say - is not contained by this: only its calls
 through Provenza (MCP tools, the LLM gateway) are governed. Its page says
 so.
 
+## The organization's own places
+
+Every organization has files no agent should reach, under names only it knows.
+A [module](modules.md) can name them, per workload, beside the built-in places
+above. A governed process may then neither open nor change them, nor anything
+under them, whatever its workload's mode and whatever user it runs as:
+
+| | Refused | Then |
+|---|---|---|
+| **protected path** | `EPERM` | a `protected_path` event and a high incident, at most one a minute per path; the agent goes on |
+| **trap** - a path nothing the agent does leads to | `EPERM` | a `trap` event, a critical incident, and the agent is quarantined at once, like for a built-in place |
+
+The built-in places stay as they are: a module only adds.
+
+- Paths are absolute, as the agent sees them, and hold on the host and inside
+  a workload's containers. The kernel matches the file itself, so no symbolic
+  link, hard link or bind mount leads around them. A path that is not there
+  yet is protected by its name: making it is refused.
+- A container's own files (not the host's) are looked up when it runs: a
+  container that just started is held to such a path within 5 seconds.
+- Listing a directory opens it; looking at a file's name, size or times
+  (`stat`) does not. A search through a whole tree (`find`, `grep -r`) opens
+  every directory on its way, so put a trap where no honest search goes.
+- With a [signed policy](pvp/edge.md) the places are part of the release: a new
+  one holds at once, and one taken away, or an agent let in, only from the
+  next signed release.
+- It needs a sensor that lists `protected_paths` among its hooks, on a host
+  with BPF LSM. Where it cannot hold them the sensor says so among its
+  warnings (Runtime page). An older sensor does not know them and says nothing.
+
 ## The agent's files and programs
 
 The network is one way an agent acts; the host is the other. An agent with

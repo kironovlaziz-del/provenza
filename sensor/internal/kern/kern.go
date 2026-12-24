@@ -77,6 +77,10 @@ type Kernel struct {
 	WriteAllow *ebpf.Map
 	ExecAllow  *ebpf.Map
 	ExecNames  *ebpf.Map
+	// the organization's own places (places.go fills them)
+	PlaceSets   *ebpf.Map
+	PlaceInodes *ebpf.Map
+	PlaceNames  *ebpf.Map
 
 	// the optional LSM programs the kernel accepted, and the hooks attached:
 	// Tamper - a governed process cannot leave its cgroup or switch the
@@ -168,6 +172,9 @@ func Load(opt Options) (*Kernel, error) {
 	k.WriteAllow = coll.Maps["write_allow"]
 	k.ExecAllow = coll.Maps["exec_allow"]
 	k.ExecNames = coll.Maps["exec_names"]
+	k.PlaceSets = coll.Maps["place_sets"]
+	k.PlaceInodes = coll.Maps["place_inodes"]
+	k.PlaceNames = coll.Maps["place_names"]
 	// the tamper hooks never hold the sensor's own process
 	if err := k.SensorSelf.Update(uint32(0), bpfobj.SelfCfg{TGID: uint32(os.Getpid())}, ebpf.UpdateAny); err != nil {
 		coll.Close()
@@ -255,6 +262,10 @@ const (
 	NoteProtectMissing = "BPF LSM: not every hook of the protected places is in force"
 )
 
+// HookPlaces: listed among the hooks by a sensor that holds agents to the
+// organization's own places (policy "places"); an older one does not know them.
+const HookPlaces = "protected_paths"
+
 // attachLSM attaches the loaded programs of a group; the hooks attached.
 func (k *Kernel) attachLSM(opt Options, progs []string, pin, note string) []string {
 	var attached, missing []string
@@ -321,6 +332,9 @@ func (k *Kernel) Attach(opt Options) error {
 	if k.LSM {
 		k.Tamper = k.attachLSM(opt, bpfobj.TamperProgs, "tamper", NoteTamperMissing)
 		k.Protect = k.attachLSM(opt, bpfobj.ProtectProgs, "protect", NoteProtectMissing)
+		if len(k.Protect) == len(bpfobj.ProtectProgs) {
+			k.Hooks = append(k.Hooks, HookPlaces)
+		}
 	}
 	if k.Mkdir {
 		for _, tp := range []struct{ prog, name string }{

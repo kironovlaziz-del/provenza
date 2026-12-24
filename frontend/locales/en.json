@@ -1900,6 +1900,8 @@
       "protected_write": "Attempt to change a protected place",
       "control_socket": "Attempt to use the host's control socket",
       "mount": "Attempt to mount a file system",
+      "protected_path": "Attempt to open or change a protected path of the organization",
+      "trap": "Touched a trap",
       "escape": "Attempt to get around the sensor"
     }
   },

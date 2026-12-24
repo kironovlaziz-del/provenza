@@ -88,6 +88,9 @@ const (
 	// the agent's own rules
 	KindWrite = 18
 	KindExec  = 19
+	// the organization's own places
+	KindPlace = 20
+	KindTrap  = 21
 
 	// FileCfg.Files / .Exec
 	RulesOff     = 0
@@ -100,6 +103,8 @@ const (
 	PConnect  = 4
 	PRootOnly = 8
 	PWorkdir  = 16
+	PPlace    = 32
+	PTrap     = 64
 
 	EvViolation = 1
 	EvMkdir     = 2
