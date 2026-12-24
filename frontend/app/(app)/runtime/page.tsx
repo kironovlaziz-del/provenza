@@ -3,7 +3,7 @@
 // Runtime: egress workloads on hosts (cgroup v2 paths) whose connections the
 // Provenza egress sensor governs, the sensors themselves, and the
 // connections they made or tried outside policy.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
@@ -188,12 +188,20 @@ export default function RuntimePage() {
   const loadWorkloads = useCallback(() => {
     listWorkloads(showDeleted).then(setWorkloads).catch((err) => setError(apiError(err, t, t("rt.load_failed"))));
   }, [t, showDeleted]);
-  const loadViolations = useCallback(() => {
-    listViolations({
+  // Only the latest question's answer counts: one asked before the filter was
+  // changed must not come in last and put the old list back.
+  const askedViolations = useRef(0);
+  const fetchViolations = useCallback(async () => {
+    const mine = ++askedViolations.current;
+    const rows = await listViolations({
       workload_id: filterWl ? Number(filterWl) : undefined,
       action: (filterAction || undefined) as ViolationAction | undefined,
-    }).then(setViolations).catch((err) => setError(apiError(err, t, t("rt.load_failed"))));
-  }, [t, filterWl, filterAction]);
+    });
+    if (mine === askedViolations.current) setViolations(rows);
+  }, [filterWl, filterAction]);
+  const loadViolations = useCallback(() => {
+    fetchViolations().catch((err) => setError(apiError(err, t, t("rt.load_failed"))));
+  }, [t, fetchViolations]);
   const loadSensors = useCallback(() => {
     listSensors(showRevokedSensors).then(setSensors).catch((err) => setError(apiError(err, t, t("rt.load_failed"))));
   }, [t, showRevokedSensors]);
@@ -247,6 +255,9 @@ export default function RuntimePage() {
   }, [showRevokedSensors]);
   usePollWhileVisible(refreshSensors,
     Math.min(60, Math.max(10, settings?.heartbeat_seconds ?? 30)) * 1000);
+
+  // What the sensors refused or observed arrives on its own as well.
+  usePollWhileVisible(() => { fetchViolations().catch(() => {}); }, 30_000);
 
   // Poll the command history while a details row is open and something in
   // it is still in flight. When every command is terminal (done/failed/

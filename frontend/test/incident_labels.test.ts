@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { TFunction } from "i18next";
+import i18n from "@/lib/i18n";
 import en from "../locales/en.json";
 import uz from "../locales/uz.json";
 import {
-  agentIncidentLabel, humanizeType, sensorIncidentFacts, sensorKindGroup, sensorKinds,
+  agentIncidentLabel, humanizeType, sensorIncidentFacts, sensorKindGroup, sensorKinds, sensorQuarantineReason,
 } from "../lib/incident_labels";
 
 // a t() that reads the English file, as i18next would
@@ -49,6 +50,13 @@ describe("agent incident titles", () => {
       for (const g of groups) expect(ai.sensor_kinds[g]).toBeTruthy();
       expect(ai.types.egress_violation).toBeTruthy();
     }
+  });
+
+  it("says why the sensor had an agent quarantined, and calls only an escape an escape", () => {
+    expect(sensorQuarantineReason(i18n.t, "trap", "/srv/bait.txt")).toBe("Touched a trap: /srv/bait.txt");
+    expect(sensorQuarantineReason(i18n.t, "secret_read", null)).toBe("Attempt to read a protected secret");
+    expect(sensorQuarantineReason(i18n.t, "signal_sensor", null)).toBe("tried to get away from the egress sensor: signal_sensor");
+    expect(sensorQuarantineReason(i18n.t, "new_kind", "/x")).toContain("new_kind /x");
   });
 
   it("shows where and what, not the sensor's ids", () => {

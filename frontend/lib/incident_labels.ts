@@ -35,6 +35,16 @@ export function sensorKindGroup(kind: unknown): string | undefined {
   return typeof kind === "string" ? SENSOR_KIND_GROUP[kind] : undefined;
 }
 
+/** Why the sensor had an agent quarantined: what it did and where. Only an
+ * attempt to get around the sensor is called one - touching a trap or a
+ * secret is not. */
+export function sensorQuarantineReason(t: TFunction, kind: string | null | undefined, path: string | null | undefined): string {
+  const group = sensorKindGroup(kind);
+  if (!group || group === "escape") return t("behavior.why_sensor", { kind: kind ?? "", path: path ? ` ${path}` : "" });
+  const what = t(`agent_incidents.sensor_kinds.${group}`);
+  return path ? `${what}: ${path}` : what;
+}
+
 export function humanizeType(type: string): string {
   return type.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }

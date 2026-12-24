@@ -16,6 +16,7 @@ import {
   type BehaviorSettings,
 } from "@/lib/behavior_api";
 import { confirmDialog } from "@/components/Dialog";
+import { sensorQuarantineReason } from "@/lib/incident_labels";
 import { splitNames } from "@/lib/tool_names";
 
 const MODES: BehaviorMode[] = ["off", "monitor", "enforce"];
@@ -98,8 +99,7 @@ export default function AgentBehaviorPage() {
     if (!q) return null;
     if (q.reason === "tripwire") return t("behavior.why_tripwire", { tool: q.tool });
     if (q.reason === "boundary_refusals") return t("behavior.why_boundary", { count: q.count ?? 0 });
-    if (q.reason === "sensor_attempt")
-      return t("behavior.why_sensor", { kind: q.kind ?? "", path: q.path ? " " + q.path : "" });
+    if (q.reason === "sensor_attempt") return sensorQuarantineReason(t, q.kind, q.path);
     return t("behavior.why_behavior", { score: q.score ?? 0 });
   };
 
