@@ -166,6 +166,13 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
   record and commits. The terms are kept in the event's `lift_proof` and in the
   audit record; keeping to them is the module's work. `engage` and
   `record_engaged(db, None, event, details={...})` stop again.
+- **To stop and lift with nobody there**, for example to test the kill switch,
+  have an administrator sign beforehand what the module may stop and lift, and
+  until when (`signing_sessions.verify_signed`). `lift` then lifts without a
+  statement of its own: keep the signed permission as the event's `lift_proof`,
+  and call `record_lifted(db, None, event)`. Never lift a stop that the
+  permission does not name. `quiet=True` for `record_engaged` and
+  `record_lifted` leaves out the notification; the audit record is always made.
 - **When switching the module off would leave something undone**, say so with
   `in_use="package.module:function"`: `async (db) -> ["one reason", ...]`.
   `provenza module remove` shows the reasons and stops. An empty list lets it go.

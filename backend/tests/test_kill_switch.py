@@ -410,3 +410,29 @@ async def test_terms_a_module_adds_are_signed_with_the_lift(client, admin_token,
         AIAuditLog.entity_type == "kill_switch", AIAuditLog.entity_id == ev["id"],
         AIAuditLog.action == "lifted"))).scalar_one()
     assert rec.metadata_json["terms"] == {"until": 1}
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_stop_is_recorded_all_the_same(client, admin_token, db_session, monkeypatch):
+    """For a stop a module makes and lifts itself, on a permission signed beforehand."""
+    from app.services import kill_switch
+
+    sent = []
+
+    async def notify(db, event, lifted):
+        sent.append((event.id, lifted))
+
+    monkeypatch.setattr(kill_switch, "notify", notify)
+    a = await _agent(client, admin_token)
+    org_id = (await db_session.get(Agent, a["id"])).org_id
+    for quiet in (True, False):
+        event = await kill_switch.engage(db_session, org_id, None, "agent", a["id"], "a test")
+        await kill_switch.record_engaged(db_session, None, event, {"test": 1}, quiet=quiet)
+        event = await kill_switch.lift(db_session, org_id, None, event.id, "over")
+        event.lift_proof = {"statement": {"type": "a permission"}}
+        await kill_switch.record_lifted(db_session, None, event, {"test": 1}, quiet=quiet)
+        records = (await db_session.execute(select(AIAuditLog).where(
+            AIAuditLog.entity_type == "kill_switch", AIAuditLog.entity_id == event.id,
+            AIAuditLog.action.in_(("engaged", "lifted"))).order_by(AIAuditLog.id))).scalars().all()
+        assert [(r.action, r.metadata_json["test"]) for r in records] == [("engaged", 1), ("lifted", 1)]
+        assert sent == ([] if quiet else [(event.id, False), (event.id, True)])

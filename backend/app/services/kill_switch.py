@@ -408,9 +408,10 @@ async def lift_signed(db: AsyncSession, user, event_id: int, reason: Optional[st
 
 
 async def record_engaged(db: AsyncSession, user_id: Optional[int], event: KillSwitchEvent,
-                         details: Optional[Dict[str, Any]] = None) -> None:
+                         details: Optional[Dict[str, Any]] = None, quiet: bool = False) -> None:
     """A stop just engaged: its audit record (which commits it), its receipt
-    when there is no point to wait for, and word to the organization."""
+    when there is no point to wait for, and - unless `quiet`, for a stop
+    nobody has to act on - word to the organization."""
     from app.services import stop_receipt
     from app.services.audit_service import AuditService
 
@@ -421,12 +422,15 @@ async def record_engaged(db: AsyncSession, user_id: Optional[int], event: KillSw
         **(details or {})})
     # no point to wait for (none, or none with a key): the receipt now
     await stop_receipt.finalize(db, event.id, only_if_complete=True)
-    await notify(db, event, lifted=False)
+    if not quiet:
+        await notify(db, event, lifted=False)
 
 
-async def record_lifted(db: AsyncSession, user_id: Optional[int], event: KillSwitchEvent) -> None:
-    """A stop just lifted with a signature: its audit record (which commits it)
-    and word to the organization."""
+async def record_lifted(db: AsyncSession, user_id: Optional[int], event: KillSwitchEvent,
+                        details: Optional[Dict[str, Any]] = None, quiet: bool = False) -> None:
+    """A stop just lifted on something an administrator signed (`lift_proof`):
+    its audit record (which commits it) and, unless `quiet`, word to the
+    organization."""
     from app.core.agent_signing import content_hash
     from app.services.audit_service import AuditService
 
@@ -436,9 +440,10 @@ async def record_lifted(db: AsyncSession, user_id: Optional[int], event: KillSwi
         **({"terms": statement["terms"]} if "terms" in statement else {}),
         "restored": [a["id"] for a in r.get("restored") or []],
         "kept": [a["id"] for a in r.get("kept") or []],
-        "skipped": [a["id"] for a in r.get("skipped") or []],
+        "skipped": [a["id"] for a in r.get("skipped") or []], **(details or {}),
     })
-    await notify(db, event, lifted=True)
+    if not quiet:
+        await notify(db, event, lifted=True)
 
 
 RETIRED_REASON = "Agent retired"
