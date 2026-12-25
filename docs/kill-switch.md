@@ -149,7 +149,9 @@ A sensor says, for each covered workload it governs on its host, whether its
 network is cut and what became of its processes (`killed`, `frozen`,
 `not_stopped` - refused, failed, or governed by user only - or `not_touched`
 for a workload that is not an agent's); it answers once the containment pass
-after the stop has run, so the statement is what is true on the host. A proxy
+after the stop has run, so the statement is what is true on the host. A
+service whose processes it killed is named also when nothing is left of it by
+then. A proxy
 says whom it refuses (`{"refuses": "all"}`, or `{"refuses": "agents",
 "agents": [12]}`) - itself, also when it can no longer reach Provenza.
 

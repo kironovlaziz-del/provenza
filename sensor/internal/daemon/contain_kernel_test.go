@@ -72,6 +72,21 @@ func TestFreezeAndKillRealProcesses(t *testing.T) {
 
 	c.apply(map[uint32]string{}, gov, plainHost)
 	waitFor(t, func() bool { return cgroupEvent(dir, "frozen") == "0" }, "thawed")
+
+	// killed, and its cgroup removed at once, as a service manager does
+	cmd = exec.Command("sleep", "300")
+	cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: fd}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	c.apply(map[uint32]string{9: config.ProcessesKill}, gov, plainHost)
+	_ = cmd.Wait()
+	waitFor(t, func() bool { return os.Remove(dir) == nil }, "removed")
+	c.apply(map[uint32]string{9: config.ProcessesKill}, gov, plainHost)
+	c.apply(map[uint32]string{9: config.ProcessesKill}, map[uint32][]string{}, plainHost)
+	if c.held(9) != heldKilled || len(c.notes()) != 0 {
+		t.Fatalf("held %q, notes %v", c.held(9), c.notes())
+	}
 }
 
 func waitFor(t *testing.T, ok func() bool, what string) {

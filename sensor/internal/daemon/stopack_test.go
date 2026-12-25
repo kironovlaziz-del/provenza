@@ -186,6 +186,53 @@ func TestAStopIsAcknowledgedSignedWithWhatTheHostHolds(t *testing.T) {
 	}
 }
 
+// A service manager removes a killed service's cgroup within milliseconds,
+// before the acknowledgement: it must not read as "nothing ran here".
+func TestAKilledServiceWhoseCgroupIsGoneIsStillAcknowledged(t *testing.T) {
+	srv := &ackServer{}
+	ts := httptest.NewServer(srv.handler(t))
+	defer ts.Close()
+	cl, _ := client.New(config.Settings{ProvenzaURL: ts.URL, Key: "pvz_sensor_test"})
+	f := newFakeCgroups(t)
+	f.mk("system.slice/agent.service", "101")
+	a, _ := newStopAcker(t.TempDir())
+	agent := int64(12)
+	now := time.Unix(1_800_000_000, 0)
+	d := &Daemon{client: cl, acks: a, contain: newContainment(f.root, t.TempDir(), nil),
+		cgWid: map[uint64]uint32{1: 7}, cgRel: map[uint64]string{1: "system.slice/agent.service"},
+		clock: func() time.Time { return now }}
+	d.contain.now = d.clock
+	p := &config.Policy{
+		Workloads: []config.Workload{
+			{ID: 7, AgentID: &agent, Isolated: true, Processes: config.ProcessesKill},
+			{ID: 8, AgentID: &agent, Isolated: true, Processes: config.ProcessesKill}, // another host's
+		},
+		Stops: []config.Stop{{ID: 31, Workloads: []uint32{7, 8},
+			Check: &config.StopCheck{ID: 5, Nonce: "bm9uY2Utb2YtdGhlLWFza2VyLTEyMzQ1"}}},
+	}
+	d.policy, d.serverPolicy, d.lastPolicyAt = p, p, now
+	d.registerAckKey(context.Background())
+	d.containPassWith(plainHost)
+	if err := os.RemoveAll(filepath.Join(f.root, "system.slice/agent.service")); err != nil {
+		t.Fatal(err)
+	}
+	d.cgWid, d.cgRel = map[uint64]uint32{}, map[uint64]string{}
+	d.containPassWith(plainHost)
+	d.ackStops(context.Background())
+	if len(srv.acks) != 1 || len(srv.attests) != 1 {
+		t.Fatalf("%d acknowledgements, %d answers", len(srv.acks), len(srv.attests))
+	}
+	for _, st := range []map[string]any{srv.acks[0], srv.attests[0]} {
+		holds := st["holds"].(map[string]any)["workloads"].([]any)
+		if len(holds) != 1 {
+			t.Fatalf("holds %v", holds)
+		}
+		if w := holds[0].(map[string]any); toString(w["id"]) != "7" || w["processes"] != heldKilled || w["network"] != "isolated" {
+			t.Fatalf("holds %v", w)
+		}
+	}
+}
+
 func TestARefusedAcknowledgementIsNotRepeated(t *testing.T) {
 	srv := &ackServer{code: http.StatusNotFound}
 	ts := httptest.NewServer(srv.handler(t))

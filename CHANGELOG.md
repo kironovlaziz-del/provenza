@@ -54,6 +54,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A stop receipt no longer says that an agent did not run on a host where the egress sensor had just killed it: a service manager removes the killed service's cgroup within milliseconds, and the sensor took that for "nothing here". It now remembers what it killed until the stop is lifted, across a restart too. A cgroup that is gone before it can be stopped is no longer reported as processes that could not be stopped.
 - A kill-switch stop is no longer shown as a policy change that needs signing: it works without a signature, and lifting it gives the signed status back. Preparing a release while a stop is in force asks first, and a draft that states a stopped agent as suspended says so: signed, it would keep the agent refused after the lift.
 - The Behavior Monitor says what an agent did when the egress sensor had it quarantined - touched a trap, tried to read a protected secret - instead of calling all of it an attempt to get away from the sensor.
 - The Violations list on the Runtime page keeps itself current, as the sensors above it do.

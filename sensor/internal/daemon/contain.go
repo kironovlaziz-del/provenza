@@ -81,6 +81,10 @@ type containEntry struct {
 	// frozen while nothing ran in it (an ended run): no event for it, nor
 	// for its kill or thaw, until a process is found there
 	Empty bool `json:"empty,omitempty"`
+	// killed, and then its cgroup was removed (a service manager clears up at
+	// once): kept until the workload is no longer to be stopped, so a receipt
+	// made a moment later still says what was done
+	Gone bool `json:"gone,omitempty"`
 }
 
 // a cgroup left alone, and why (for the heartbeat; an event goes once)
@@ -371,9 +375,15 @@ func (c *containment) apply(want map[uint32]string, governed map[uint32][]string
 		}
 		delete(c.refused, rel)
 		e, had := c.cg[rel]
+		had = had && !e.Gone // back under the same name: a new cgroup
 		if had {
 			// still frozen: say it again (nothing changes when it is)
 			if err := c.write(rel, "cgroup.freeze", "1"); err != nil {
+				if c.vanished(rel) {
+					c.leave(rel, e)
+					changed = true
+					continue
+				}
 				c.fail(t.wid, t.state, rel, "freeze", err)
 				continue
 			}
@@ -388,6 +398,10 @@ func (c *containment) apply(want map[uint32]string, governed map[uint32][]string
 		} else {
 			n := c.count(rel)
 			if err := c.write(rel, "cgroup.freeze", "1"); err != nil {
+				if c.vanished(rel) {
+					delete(c.failed, rel) // it ended by itself
+					continue
+				}
 				c.fail(t.wid, t.state, rel, "freeze", err)
 				continue
 			}
@@ -402,6 +416,11 @@ func (c *containment) apply(want map[uint32]string, governed map[uint32][]string
 		if t.state == config.ProcessesKill && e.State != stateKilled && !e.Empty {
 			n := c.count(rel)
 			if err := c.write(rel, "cgroup.kill", "1"); err != nil {
+				if c.vanished(rel) {
+					c.leave(rel, e)
+					changed = true
+					continue
+				}
 				c.fail(t.wid, t.state, rel, "kill", err)
 				continue
 			}
@@ -419,10 +438,23 @@ func (c *containment) apply(want map[uint32]string, governed map[uint32][]string
 		if _, ok := targets[rel]; ok {
 			continue
 		}
+		_, still := want[e.Wid]
+		if e.Gone {
+			if !still {
+				delete(c.cg, rel) // whatever has its name now, this sensor did not freeze
+				changed = true
+			}
+			continue
+		}
 		err := c.write(rel, "cgroup.freeze", "0")
-		if errors.Is(err, fs.ErrNotExist) {
-			delete(c.cg, rel) // the cgroup is gone, and its processes with it
-			delete(c.failed, rel)
+		if err != nil && c.vanished(rel) {
+			// the cgroup is gone, and its processes with it
+			if still {
+				c.leave(rel, e)
+			} else {
+				delete(c.cg, rel)
+				delete(c.failed, rel)
+			}
 			changed = true
 			continue
 		}
@@ -462,6 +494,29 @@ func (c *containment) apply(want map[uint32]string, governed map[uint32][]string
 	}
 }
 
+// vanished: the cgroup is not there any more.
+func (c *containment) vanished(rel string) bool {
+	_, err := os.Stat(filepath.Join(c.root, rel))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// leave notes that the cgroup of a workload still to be stopped is gone: what
+// this sensor killed there stays known, one entry for each workload.
+func (c *containment) leave(rel string, e containEntry) {
+	delete(c.failed, rel)
+	delete(c.cg, rel)
+	if e.State != stateKilled || e.Empty {
+		return
+	}
+	for r, o := range c.cg {
+		if o.Gone && o.Wid == e.Wid {
+			delete(c.cg, r)
+		}
+	}
+	e.Gone = true
+	c.cg[rel] = e
+}
+
 // passedSince: a pass finished after t.
 func (c *containment) passedSince(t time.Time) bool {
 	if c == nil {
@@ -473,7 +528,8 @@ func (c *containment) passedSince(t time.Time) bool {
 }
 
 // held: what this sensor holds of a workload's processes - killed, frozen,
-// not_stopped (refused or failed) - or "" when nothing yet.
+// not_stopped (refused or failed) - or "" when nothing yet. What it killed
+// counts until the stop is over, also when nothing is left of it.
 func (c *containment) held(wid uint32) string {
 	if c == nil {
 		return ""
@@ -586,7 +642,7 @@ func (c *containment) stopped() map[uint32]string {
 	defer c.mu.Unlock()
 	out := map[uint32]string{}
 	for _, e := range c.cg {
-		if out[e.Wid] != stateKilled {
+		if !e.Gone && out[e.Wid] != stateKilled {
 			out[e.Wid] = e.State
 		}
 	}
