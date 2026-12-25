@@ -4051,6 +4051,9 @@
     "banner_sign": "Release #{{n}} waits for your signature.",
     "banner_soon": "The signed policy expires on {{date}} - sign a new release.",
     "banner_unsigned": "{{n}} policy changes take effect only after signing.",
+    "held_by_stop": "Stopped by the kill switch: {{agents}}. That needs no signature: the stop works already, and lifting it gives the agents back.",
+    "prepare_stopped": "A stop is in force for {{agents}}. A release prepared now states that they are suspended: once it is signed, they stay refused after the stop is lifted, until another release is signed. Better lift the stop first. Prepare it all the same?",
+    "draft_stopped": "This release states that these agents are suspended: {{agents}}. Signed, it keeps them refused after their stop is lifted. Withdraw it, and prepare a new one when the stop is lifted.",
     "sections": {
       "agents": "agent",
       "agent_policies": "agent policy",

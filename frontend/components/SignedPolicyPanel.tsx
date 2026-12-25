@@ -24,6 +24,9 @@ function short(v: unknown): string {
   return s.length > 120 ? s.slice(0, 117) + "…" : s;
 }
 
+/** A few names, and how many more. */
+const names = (all: string[]) => all.slice(0, 5).join(", ") + (all.length > 5 ? ` +${all.length - 5}` : "");
+
 function Changes({ items, total }: { items: Change[]; total?: number }) {
   const { t } = useTranslation();
   if (!items.length) return <p className="hint-text">{t("release.no_changes", "Nothing differs.")}</p>;
@@ -122,6 +125,9 @@ export function SignedPolicyPanel() {
                       {t("release.unsigned", { n: st.unsigned_count, defaultValue: `${st.unsigned_count} changes are not signed` })} {showUnsigned ? "▲" : "▼"}
                     </button>
                   )}
+                {st.held_by_stop.length > 0 && (
+                  <p className="hint-text" style={{ margin: "6px 0 0" }}>{t("release.held_by_stop", { agents: names(st.held_by_stop) })}</p>
+                )}
                 {showUnsigned && st.unsigned_changes && <Changes items={st.unsigned_changes} total={st.unsigned_count ?? undefined} />}
               </div>
             )}
@@ -141,6 +147,9 @@ export function SignedPolicyPanel() {
               {t("release.check_hash", "Your passkey signs this exact release:")}{" "}
               <span className="mono">bundle {d.bundle.sha256.slice(0, 16)} · manifest {d.manifest.sha256.slice(0, 16)}</span>
             </p>
+            {d.stopped_agents.length > 0 && (
+              <p className="error-text" role="alert">{t("release.draft_stopped", { agents: names(d.stopped_agents) })}</p>
+            )}
             <Changes items={d.changes} />
             {isAdmin && (
               <div className="u-btn-row" style={{ marginTop: 8 }}>
@@ -167,7 +176,11 @@ export function SignedPolicyPanel() {
         {isAdmin && (
           <div className="u-btn-row u-mb-12">
             <button className="btn btn-sm" disabled={busy} onClick={async () => {
-              if (!d || await confirmDialog(t("release.replace_confirm", "Prepare a new release from the working copy? The current draft and its signatures are withdrawn."))) await run(prepareRelease);
+              const ask = [
+                ...(st.held_by_stop.length ? [t("release.prepare_stopped", { agents: names(st.held_by_stop) })] : []),
+                ...(d ? [t("release.replace_confirm", "Prepare a new release from the working copy? The current draft and its signatures are withdrawn.")] : []),
+              ];
+              if (!ask.length || await confirmDialog(ask.join(" "))) await run(prepareRelease);
             }}>
               {f ? t("release.prepare", "Prepare a release of the changes") : t("release.prepare_first", "Prepare the first release")}
             </button>

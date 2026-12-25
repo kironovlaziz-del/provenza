@@ -67,6 +67,12 @@ The event records what it changed:
 {"agents": [{"id": 12, "name": "billing-bot", "status": "active"}], "chains": [301], "team_ids": [7, 9]}
 ```
 
+A stop needs no signed [policy release](pvp/edge.md#31-signed-policy-releases):
+the agents' changed status is not counted among the changes that wait for a
+signature. Do not sign a release while a stop is in force if you can wait. It
+would state the stopped agents as suspended, and keep them refused after the
+lift until another release is signed; the *Signed policy* panel warns of that.
+
 ## Lifting
 
 Lifting is signed, like a [release from quarantine](containment.md): the
