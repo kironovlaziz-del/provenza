@@ -380,4 +380,33 @@ async def test_lifting_is_signed_by_an_administrators_passkey(client, admin_toke
     rec = (await db_session.execute(select(AIAuditLog).where(
         AIAuditLog.entity_type == "kill_switch", AIAuditLog.entity_id == ev["id"],
         AIAuditLog.action == "lifted"))).scalar_one()
-    assert rec.metadata_json["statement_sha256"]
+    assert rec.metadata_json["statement_sha256"] and "terms" not in st and "terms" not in rec.metadata_json
+
+
+@pytest.mark.asyncio
+async def test_terms_a_module_adds_are_signed_with_the_lift(client, admin_token, db_session, org_and_users):
+    from types import SimpleNamespace
+
+    from app.services import kill_switch, signing_sessions
+    from tests import signer
+
+    a = await _agent(client, admin_token)
+    ev = (await _stop(client, admin_token, "agent", a["id"])).json()
+    s = await signer.signer(client, admin_token)
+    st = (await client.post(f"{K}/events/{ev['id']}/lift/statement", json={"reason": "ok"},
+                            headers=auth_headers(admin_token))).json()["statement"]
+    # what came with the statement but was not offered lifts nothing
+    more = dict(st, terms={"until": 1})
+    r = await client.post(f"{K}/events/{ev['id']}/lift", headers=auth_headers(admin_token),
+                          json={"reason": "ok", "statement": more, "signature": s.sign(more)})
+    assert r.status_code == 422 and _code(r) == "session.statement_mismatch"
+
+    session = await db_session.get(signing_sessions.SigningSession, st["session_id"])
+    user = SimpleNamespace(id=st["user_id"], org_id=st["org_id"], _signing_session=session)
+    event = await kill_switch.lift_signed(db_session, user, ev["id"], "ok", more, s.sign(more), terms={"until": 1})
+    await kill_switch.record_lifted(db_session, user.id, event)
+    assert event.lift_proof["statement"]["terms"] == {"until": 1}
+    rec = (await db_session.execute(select(AIAuditLog).where(
+        AIAuditLog.entity_type == "kill_switch", AIAuditLog.entity_id == ev["id"],
+        AIAuditLog.action == "lifted"))).scalar_one()
+    assert rec.metadata_json["terms"] == {"until": 1}

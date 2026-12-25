@@ -189,3 +189,11 @@ async def test_a_module_that_holds_an_audit_key_is_in_use(db_session, org_and_us
     await db_session.flush()
     assert len(await modules_check.in_use(["alpha"])) == 1
     assert await modules_check.in_use(["beta"]) == []
+
+    # a module may have reasons of its own; only those of the one switched off count
+    async def why(db):
+        return ["one agent runs on time"]
+
+    monkeypatch.setattr("app.core.modules.in_use", lambda: {"beta": why})
+    assert await modules_check.in_use(["beta"]) == ["one agent runs on time"]
+    assert len(await modules_check.in_use(["alpha"])) == 1

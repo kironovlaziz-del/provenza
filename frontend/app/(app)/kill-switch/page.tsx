@@ -15,10 +15,11 @@ import type { Agent } from "@/lib/agent_types";
 import { listTeams, type TeamT } from "@/lib/teams_api";
 import {
   KILL_SCOPES, ORG_WIDE, killEvents, killOverview, liftStop, stopScope,
-  type KillEventT, type KillOverviewT, type KillScope, type StoppedAgent,
+  type KillEventT, type KillOverviewT, type KillScope, type LiftWayT, type StoppedAgent,
 } from "@/lib/kill_switch_api";
 import { confirmDialog } from "@/components/Dialog";
 import { StopReceiptDetails } from "@/components/StopReceipt";
+import { ModuleSlot } from "@/modules/slots";
 
 const CONFIRM_WORD = "STOP";
 
@@ -43,6 +44,7 @@ export default function KillSwitchPage() {
   const [chains, setChains] = useState(true);
   const [liftFor, setLiftFor] = useState<number | null>(null);
   const [liftReason, setLiftReason] = useState("");
+  const [liftWay, setLiftWay] = useState<LiftWayT | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -113,7 +115,7 @@ export default function KillSwitchPage() {
     setError(null);
     setNotice(null);
     try {
-      const out = await liftStop(ev.id, liftReason.trim());
+      const out = await (liftWay?.lift ?? liftStop)(ev.id, liftReason.trim());
       const r = out.lift_result;
       setNotice(t("ks.lifted_notice", {
         restored: r?.restored.length ?? 0, kept: r?.kept.length ?? 0, skipped: r?.skipped.length ?? 0,
@@ -170,7 +172,7 @@ export default function KillSwitchPage() {
                   <span className="hint-text ag-small">#{ev.id} · {fmt(ev.created_at)} · {ev.created_by_email ?? "—"}</span>
                   {isAdmin && liftFor !== ev.id && (
                     <div className="ag-row-actions">
-                      <button className="btn btn-sm" disabled={busy} onClick={() => { setLiftFor(ev.id); setLiftReason(""); }}>{t("ks.lift")}</button>
+                      <button className="btn btn-sm" disabled={busy} onClick={() => { setLiftFor(ev.id); setLiftReason(""); setLiftWay(null); }}>{t("ks.lift")}</button>
                     </div>
                   )}
                 </div>
@@ -189,8 +191,9 @@ export default function KillSwitchPage() {
                       <input id={`lift-${ev.id}`} maxLength={2000} value={liftReason} placeholder={t("ks.lift_reason_ph")}
                         onChange={(e) => setLiftReason(e.target.value)} />
                     </div>
+                    <ModuleSlot key={ev.id} name="stop-lift" stop={ev} setWay={setLiftWay} />
                     <div className="ag-actions">
-                      <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => lift(ev)}>{t("ks.lift_confirm")}</button>
+                      <button className="btn btn-sm btn-primary" disabled={busy || liftWay?.ready === false} onClick={() => lift(ev)}>{t("ks.lift_confirm")}</button>
                       <button className="btn btn-sm" onClick={() => setLiftFor(null)}>{t("ks.cancel")}</button>
                     </div>
                   </div>
@@ -200,6 +203,8 @@ export default function KillSwitchPage() {
             </div>
           </div>
         </section>
+
+        <ModuleSlot name="kill-switch" events={events} onChange={load} />
 
         {/* ---------------- stop ---------------- */}
         {isAdmin && (

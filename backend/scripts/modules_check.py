@@ -6,7 +6,8 @@
 Used by `provenza module` and the upgrade (deploy/scripts/lib.sh).
 
     python scripts/modules_check.py load            the modules in PROVENZA_MODULES work with this server
-    python scripts/modules_check.py in-use NAME...  none of these holds an audit key (or one proposed)
+    python scripts/modules_check.py in-use NAME...  these can be switched off: none holds an audit
+                                                    key (or one proposed) or says it is needed
 """
 
 import asyncio
@@ -32,6 +33,7 @@ def load() -> str:
             if m.audit_signer is not None:
                 modules.audit_signer(m.name)
         modules.sensor_places()
+        modules.in_use()
     except Exception as exc:
         return f"{type(exc).__name__}: {exc}"
     return ""
@@ -41,6 +43,7 @@ async def in_use(names: list[str]) -> list[str]:
     """Why the modules cannot be switched off."""
     from sqlalchemy import select
 
+    from app.core import modules
     from app.core.database import AsyncSessionLocal
     from app.models.audit_log import AuditKeyRotation, AuditSigningKey
     from app.models.organization import Organization
@@ -57,6 +60,9 @@ async def in_use(names: list[str]) -> list[str]:
                     .where(AuditKeyRotation.org_id == org.id, AuditKeyRotation.status == "pending",
                            AuditSigningKey.held_by.in_(names)))).scalars():
                 out.append(f"a key of {held} is proposed as the audit key of {org.name}: cancel that change first")
+        for name, why in modules.in_use().items():
+            if name in names:
+                out += await why(db)
     return out
 
 

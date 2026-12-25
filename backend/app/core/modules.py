@@ -77,6 +77,9 @@ class Module:
     #   async (db, org_id, workloads) -> {workload id: [{"path": "/srv/finance", "mode": "protect"}]}
     # mode: observe | protect | trap
     sensor_places: Optional[str] = None
+    # "package.module:function" that says why the module cannot be switched off now:
+    #   async (db) -> ["one reason", ...], empty when it can
+    in_use: Optional[str] = None
 
     @property
     def version_table(self) -> str:
@@ -139,12 +142,17 @@ def audit_signer(name: str) -> Any:
 
 def sensor_places() -> list:
     """What names the organizations' own protected places, one per module that does."""
-    out = []
-    for m in active():
-        if m.sensor_places is not None:
-            path, _, attribute = m.sensor_places.partition(":")
-            out.append(getattr(importlib.import_module(path), attribute))
-    return out
+    return [_named(m.sensor_places) for m in active() if m.sensor_places is not None]
+
+
+def in_use() -> Dict[str, Any]:
+    """What says why a module cannot be switched off now, by module, for those that can say it."""
+    return {m.name: _named(m.in_use) for m in active() if m.in_use is not None}
+
+
+def _named(where: str) -> Any:
+    path, _, attribute = where.partition(":")
+    return getattr(importlib.import_module(path), attribute)
 
 
 def include_routers(app: Any) -> None:
