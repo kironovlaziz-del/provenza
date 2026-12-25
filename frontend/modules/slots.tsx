@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { KeyStatusT } from "@/lib/audit_api";
+import type { KillEventT, LiftWayT } from "@/lib/kill_switch_api";
 import { activeModules } from "@/lib/modules_api";
 import { installedParts } from "./installed";
 
@@ -20,6 +21,10 @@ export interface SlotProps {
   agent: { agentId: number };
   /** The Audit Log page, under the organization's audit key. */
   "audit-key": { keys: KeyStatusT; onChange: () => void };
+  /** The Kill Switch page, after the stops in force; `events` is a new list whenever the page read them again. */
+  "kill-switch": { events: KillEventT[]; onChange: () => void };
+  /** The form that lifts a stop, above its button: a part may lift it in a way of its own (null: Provenza's). */
+  "stop-lift": { stop: KillEventT; setWay: (way: LiftWayT | null) => void };
 }
 export type SlotName = keyof SlotProps;
 

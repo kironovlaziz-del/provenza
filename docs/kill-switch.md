@@ -91,7 +91,9 @@ signed in its canonical form with the session key (Ed25519), at most five
 minutes old ([signed objects](pvp/edge.md#3-signed-objects)). A statement
 for one stop lifts no other, and the reason sent must be the one signed. A
 session its passkey has not certified gets `403 session.not_certified`: an
-administrator without a passkey adds one first (**My profile → Passkeys**). The
+administrator without a passkey adds one first (**My profile → Passkeys**). A
+lift made through a [module](modules.md) may carry `terms`, signed with the
+rest; Provenza itself adds none. The
 proof - the statement, the signature, the session's certificate and the
 passkey's public key - is kept on the event (`lift_proof`) and checks
 without the server; the audit record carries the statement's SHA-256.

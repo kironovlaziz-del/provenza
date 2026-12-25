@@ -43,9 +43,9 @@ code inside your Provenza, so trust few.
 
 | | |
 |---|---|
-| `provenza module add FILE` | installs a package, or a newer version of it. `--only a,b` switches on just these modules of it; a newer version keeps the choice |
+| `provenza module add FILE` | installs a package, or a newer version of it. `--only a,b` switches on just these modules of it; a newer version keeps the choice, so a module that is new in it stays off until named with `--only` |
 | `provenza module list` | packages, which of their modules are on, who signed them, whom this server trusts |
-| `provenza module remove NAME` | takes a package out. Its tables stay, so adding it again finds its data. Refused while a module of it holds an audit key |
+| `provenza module remove NAME` | takes a package out. Its tables stay, so adding it again finds its data. Refused while a module of it holds an audit key or says it is still needed |
 | `provenza module untrust FINGERPRINT` | accepts no more packages from that publisher; those installed stay |
 
 Adding and removing build new images while the running version serves, check
@@ -87,7 +87,8 @@ give out the public key's fingerprint separately from the packages.
 | A holder of audit keys | a KMS or an HSM that signs in place of a key [held on the server](audit-proofs.md#an-audit-key-held-outside-the-server) |
 | Protected paths | an organization's own places the [egress sensor](egress-lockdown.md#the-organizations-own-places) keeps agents out of |
 | Tables | with Alembic migrations of its own; the revision is kept in `alembic_version_<name>` |
-| Console sections | on the Runtime page, on an agent's page and under the audit key ([below](#console-sections)) |
+| Another way to lift a stop | with terms of its own, signed with the lift |
+| Console sections | on the Runtime and Kill Switch pages, in the form that lifts a stop, on an agent's page and under the audit key ([below](#console-sections)) |
 
 It cannot add pages to the console, or change what is there.
 
@@ -158,6 +159,16 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
   policy fail to build, and the sensors stay on the last one. What each sensor
   answers is in `EgressSensor.places` (`[{"path", "state"}]`: `held`, `waiting`,
   `absent`, `failed` or `unsupported`; [what they mean](egress-lockdown.md#the-organizations-own-places)).
+- **To lift a stop on terms**, for example until a time, use
+  `app.services.kill_switch`: `lift_statement(db, user, event_id, reason, terms={...})`
+  is what the administrator signs, `lift_signed(..., terms={...})` checks the
+  signature over the same terms and lifts, and `record_lifted` writes the audit
+  record and commits. The terms are kept in the event's `lift_proof` and in the
+  audit record; keeping to them is the module's work. `engage` and
+  `record_engaged(db, None, event, details={...})` stop again.
+- **When switching the module off would leave something undone**, say so with
+  `in_use="package.module:function"`: `async (db) -> ["one reason", ...]`.
+  `provenza module remove` shows the reasons and stops. An empty list lets it go.
 - Name tables `<name>_...`.
 - The first migration has `down_revision = None`. Migrations run after
   Provenza's own, so a foreign key to a Provenza table is fine.

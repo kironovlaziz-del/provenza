@@ -72,19 +72,30 @@ export async function stopScope(input: {
   return data;
 }
 
+/** Another way to lift a stop, from a module's part of the form (modules/slots.tsx). */
+export interface LiftWayT {
+  /** what the part asks for is filled in */
+  ready: boolean;
+  lift: (id: number, reason?: string) => Promise<KillEventT>;
+}
+
+/** What this session's key signs, signed; the caller sends it back. */
+export async function signStatement(statement: Record<string, unknown>) {
+  try {
+    return await signWithSessionKey(String(statement.session_id), statement);
+  } catch {
+    // the key is not in this browser (cleared storage, another browser)
+    throw { response: { data: { detail: "session.no_key" } } };
+  }
+}
+
 /** Lifting is signed with this session's key, like a release from quarantine:
  *  the statement names the stop and the reason. Stopping is not signed. */
 export async function liftStop(id: number, reason?: string) {
   const base = `/kill-switch/events/${id}/lift`;
   const body = { reason: reason || null };
   const { data: st } = await api.post<{ statement: Record<string, unknown> }>(`${base}/statement`, body);
-  let signature: string;
-  try {
-    signature = await signWithSessionKey(String(st.statement.session_id), st.statement);
-  } catch {
-    // the key is not in this browser (cleared storage, another browser)
-    throw { response: { data: { detail: "session.no_key" } } };
-  }
+  const signature = await signStatement(st.statement);
   const { data } = await api.post<KillEventT>(base, { ...body, statement: st.statement, signature });
   return data;
 }

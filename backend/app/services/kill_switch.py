@@ -214,7 +214,7 @@ async def _team_ids(db: AsyncSession, org_id: int, team_id: int) -> List[int]:
 
 async def engage(db: AsyncSession, org_id: int, user_id: Optional[int], scope: str, target_id: Optional[int],
                  reason: str, terminate_chains: bool = True) -> KillSwitchEvent:
-    """Stop the scope now. The caller writes the audit record (which commits)."""
+    """Stop the scope now. The caller then records it (record_engaged, which commits)."""
     if scope not in SCOPES:
         raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "kill_switch.bad_scope")
     reason = (reason or "").strip()
@@ -366,16 +366,19 @@ def _reason(reason: Optional[str]) -> Optional[str]:
     return (reason or "").strip()[:2000] or None
 
 
-def build_lift(user, session_id: str, event: KillSwitchEvent, reason: Optional[str]) -> Dict[str, Any]:
+def build_lift(user, session_id: str, event: KillSwitchEvent, reason: Optional[str],
+               terms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The lift statement, without issued_at (taken from what the browser
     signed). It names the stop it ends and the reason given: a signature over
-    it lifts that stop, never another one."""
+    it lifts that stop, never another one. `terms` is what a module that lifts
+    adds to be signed with it (docs/modules.md); Provenza itself adds none."""
     return {"type": LIFT, "v": V, "org_id": user.org_id, "user_id": user.id, "session_id": session_id,
             "event_id": event.id, "scope": event.scope, "agent_id": event.agent_id, "team_id": event.team_id,
-            "reason": _reason(reason)}
+            "reason": _reason(reason), **({"terms": terms} if terms else {})}
 
 
-async def lift_statement(db: AsyncSession, user, event_id: int, reason: Optional[str]) -> Dict[str, Any]:
+async def lift_statement(db: AsyncSession, user, event_id: int, reason: Optional[str],
+                         terms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """What the person's session key signs to lift the stop."""
     from app.services import signing_sessions
 
@@ -383,12 +386,12 @@ async def lift_statement(db: AsyncSession, user, event_id: int, reason: Optional
     event = await get_event(db, user.org_id, event_id)
     if event.lifted_at is not None:
         raise api_error(status.HTTP_409_CONFLICT, "kill_switch.already_lifted")
-    return dict(build_lift(user, s.id, event, reason), issued_at=int(time.time()))
+    return dict(build_lift(user, s.id, event, reason, terms), issued_at=int(time.time()))
 
 
 async def lift_signed(db: AsyncSession, user, event_id: int, reason: Optional[str], statement: Any,
-                      signature: Any) -> KillSwitchEvent:
-    """Lift the stop, signed. The caller writes the audit record (which commits)."""
+                      signature: Any, terms: Optional[Dict[str, Any]] = None) -> KillSwitchEvent:
+    """Lift the stop, signed. The caller then records it (record_lifted, which commits)."""
     from app.services import signing_sessions
 
     s = signing_sessions.require_certified(getattr(user, "_signing_session", None))
@@ -396,11 +399,46 @@ async def lift_signed(db: AsyncSession, user, event_id: int, reason: Optional[st
     event = await get_event(db, user.org_id, event_id, for_update=True)
     if event.lifted_at is not None:
         raise api_error(status.HTTP_409_CONFLICT, "kill_switch.already_lifted")
-    proof = await signing_sessions.verify_signed(db, s, build_lift(user, s.id, event, reason), statement, signature)
+    proof = await signing_sessions.verify_signed(db, s, build_lift(user, s.id, event, reason, terms), statement,
+                                                 signature)
     event = await lift(db, user.org_id, user.id, event_id, reason)
     event.lift_proof = proof
     await db.flush()
     return event
+
+
+async def record_engaged(db: AsyncSession, user_id: Optional[int], event: KillSwitchEvent,
+                         details: Optional[Dict[str, Any]] = None) -> None:
+    """A stop just engaged: its audit record (which commits it), its receipt
+    when there is no point to wait for, and word to the organization."""
+    from app.services import stop_receipt
+    from app.services.audit_service import AuditService
+
+    s = event.stopped or {}
+    await AuditService(db).log(event.org_id, user_id, "kill_switch", event.id, "engaged", {
+        "scope": event.scope, "target_id": event.agent_id or event.team_id, "target_name": event.target_name,
+        "reason": event.reason, "agents": [a["id"] for a in s.get("agents") or []], "chains": s.get("chains") or [],
+        **(details or {})})
+    # no point to wait for (none, or none with a key): the receipt now
+    await stop_receipt.finalize(db, event.id, only_if_complete=True)
+    await notify(db, event, lifted=False)
+
+
+async def record_lifted(db: AsyncSession, user_id: Optional[int], event: KillSwitchEvent) -> None:
+    """A stop just lifted with a signature: its audit record (which commits it)
+    and word to the organization."""
+    from app.core.agent_signing import content_hash
+    from app.services.audit_service import AuditService
+
+    r, statement = event.lift_result or {}, event.lift_proof["statement"]
+    await AuditService(db).log(event.org_id, user_id, "kill_switch", event.id, "lifted", {
+        "scope": event.scope, "reason": event.lift_reason, "statement_sha256": content_hash(statement),
+        **({"terms": statement["terms"]} if "terms" in statement else {}),
+        "restored": [a["id"] for a in r.get("restored") or []],
+        "kept": [a["id"] for a in r.get("kept") or []],
+        "skipped": [a["id"] for a in r.get("skipped") or []],
+    })
+    await notify(db, event, lifted=True)
 
 
 RETIRED_REASON = "Agent retired"

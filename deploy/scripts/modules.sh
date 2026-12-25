@@ -124,7 +124,7 @@ ready_to_change() {
 }
 
 cmd_add() {
-  local file="" only="" had=""
+  local file="" only="" had="" new
   while [ $# -gt 0 ]; do
     case "$1" in
       --only) only=${2:?--only which modules?}; shift 2 ;;
@@ -144,6 +144,8 @@ cmd_add() {
   stage_package "$STAGE" "$only"
   modules_may_go "$NEXT_MODULES" || die "this would switch off a module that is needed (above)"
   echo "    modules on after this: ${NEXT_MODULES:-none}"
+  new=$(list_minus "$PKG_MODULES" "$NEXT_MODULES")
+  [ -z "$new" ] || echo "    also in it, off: $new (--only a,b names all that should be on)"
   confirm "Install it? The site is closed for about a minute" || die "not installed"
   switch_to "$STAGE" "$NEXT_MODULES"
   printf '\n%s✓ %s %s is installed%s (provenza module list)\n' "$G$B" "$PKG_NAME" "$PKG_VERSION" "$N"

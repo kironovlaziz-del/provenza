@@ -29,12 +29,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
-from app.core.agent_signing import content_hash
 from app.core.database import get_db
 from app.core.errors import api_error
 from app.models.user import User, UserRole
 from app.services import kill_switch, stop_receipt
-from app.services.audit_service import AuditService
 
 router = APIRouter()
 _admin = require_role(UserRole.admin)
@@ -81,14 +79,7 @@ async def stop(data: StopIn, db: AsyncSession = Depends(get_db), current_user: U
         raise api_error(422, "kill_switch.target_required")
     event = await kill_switch.engage(db, current_user.org_id, current_user.id, data.scope, data.target_id,
                                      data.reason, terminate_chains=data.terminate_chains)
-    s = event.stopped or {}
-    await AuditService(db).log(current_user.org_id, current_user.id, "kill_switch", event.id, "engaged", {
-        "scope": event.scope, "target_id": data.target_id, "target_name": event.target_name, "reason": event.reason,
-        "agents": [a["id"] for a in s.get("agents") or []], "chains": s.get("chains") or [],
-    })  # commits the stop with its record
-    # no point to wait for (none, or none with a key): the receipt now
-    await stop_receipt.finalize(db, event.id, only_if_complete=True)
-    await kill_switch.notify(db, event, lifted=False)
+    await kill_switch.record_engaged(db, current_user.id, event)
     return kill_switch.event_out(event, {current_user.id: current_user.email})
 
 
@@ -104,15 +95,7 @@ async def lift(event_id: int, data: LiftIn, db: AsyncSession = Depends(get_db),
                current_user: User = Depends(_admin)):
     """Undo the stop, signed: the statement names this stop and the reason."""
     event = await kill_switch.lift_signed(db, current_user, event_id, data.reason, data.statement, data.signature)
-    r = event.lift_result or {}
-    await AuditService(db).log(current_user.org_id, current_user.id, "kill_switch", event.id, "lifted", {
-        "scope": event.scope, "reason": event.lift_reason,
-        "statement_sha256": content_hash(event.lift_proof["statement"]),
-        "restored": [a["id"] for a in r.get("restored") or []],
-        "kept": [a["id"] for a in r.get("kept") or []],
-        "skipped": [a["id"] for a in r.get("skipped") or []],
-    })
-    await kill_switch.notify(db, event, lifted=True)
+    await kill_switch.record_lifted(db, current_user.id, event)
     users = await kill_switch.emails(db, [event.created_by, event.lifted_by])
     return kill_switch.event_out(event, users)
 
