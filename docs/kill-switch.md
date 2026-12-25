@@ -93,7 +93,8 @@ for one stop lifts no other, and the reason sent must be the one signed. A
 session its passkey has not certified gets `403 session.not_certified`: an
 administrator without a passkey adds one first (**My profile → Passkeys**). A
 lift made through a [module](modules.md) may carry `terms`, signed with the
-rest; Provenza itself adds none. The
+rest; Provenza itself adds none. A stop that a module made itself, it may also
+lift on a permission an administrator signed beforehand. The
 proof - the statement, the signature, the session's certificate and the
 passkey's public key - is kept on the event (`lift_proof`) and checks
 without the server; the audit record carries the statement's SHA-256.
