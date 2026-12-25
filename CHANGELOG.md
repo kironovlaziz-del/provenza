@@ -54,6 +54,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The Behavior Monitor says what an agent did when the egress sensor had it quarantined - touched a trap, tried to read a protected secret - instead of calling all of it an attempt to get away from the sensor.
+- The Violations list on the Runtime page keeps itself current, as the sensors above it do.
 - The Audit Log page no longer runs past the edge of a phone's screen.
 - The offline verifier page no longer says a file "was changed" when it is refused only because a key you trust did not sign it: it says so, and asks you to compare the fingerprint you entered. The trust chain names "what you entered" rather than the command-line `--fingerprint`, and a field the file's kind does not use is named under Notes instead of being dropped silently.
 - `provenza_audit.py` and the offline verifier page take a key fingerprint with or without its `SHA256:` prefix.
