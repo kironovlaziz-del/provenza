@@ -47,9 +47,15 @@ export interface ReleaseSettings {
 export interface ReleaseState {
   settings: ReleaseSettings;
   in_force: (ReleaseSummary & { signers: Signer[]; problem: string | null; expired: boolean }) | null;
-  draft: (ReleaseSummary & { signers: Signer[]; changes: Change[]; can_sign: boolean }) | null;
+  draft: (ReleaseSummary & {
+    signers: Signer[]; changes: Change[]; can_sign: boolean;
+    /** agents it states as suspended though only a kill-switch stop holds them, or nothing any more */
+    stopped_agents: string[];
+  }) | null;
   unsigned_changes: Change[] | null;
   unsigned_count: number | null;
+  /** agents a kill-switch stop suspended: that alone is no change to sign */
+  held_by_stop: string[];
 }
 
 export async function getReleaseState(): Promise<ReleaseState> {

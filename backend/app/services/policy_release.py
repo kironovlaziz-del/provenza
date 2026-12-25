@@ -25,11 +25,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import webauthn
 from app.core.errors import api_error
+from app.models.agent import Agent
 from app.models.policy_release import PolicyRelease, PolicyReleaseSignature, PolicySigningSettings
 from app.models.user import User
 from app.pvp import policy_bundle as pb
 from app.pvp import signed_policy as sp
 from app.services import signing_sessions as ss
+from app.services.kill_switch import held_agents
 
 DEFAULTS = {"quorum": 1, "validity_days": 90, "offline_seconds": 900}
 LIMITS = {"quorum": (1, 10), "validity_days": (1, 365), "offline_seconds": (60, 86400)}
@@ -319,15 +321,46 @@ def _summary(r: PolicyRelease) -> Dict[str, Any]:
             "quorum": sp.quorum_of(r.manifest)}
 
 
+def _without_stops(changes: List[Dict[str, Any]], held: Dict[int, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The changes without the status of agents that a stop in force suspended:
+    the stop works without a signature, and lifting it gives the signed status
+    back. Anything else changed about such an agent stays."""
+    out = []
+    for c in changes:
+        agent = held.get(int(c["key"])) if c["section"] == "agents" and c["change"] == "changed" else None
+        if agent is not None:
+            fields = [f for f in c["fields"] if (f["field"], f["before"], f["after"]) != (
+                "status", agent["status"], "suspended")]
+            if not fields:
+                continue
+            c = dict(c, fields=fields)
+        out.append(c)
+    return out
+
+
+async def _stale_stops(db: AsyncSession, release: PolicyRelease, held: Dict[int, Dict[str, Any]]) -> List[str]:
+    """Agents that the release states as suspended though only a stop holds
+    them, or nothing any more: signed, it keeps them stopped after the lift."""
+    suspended = [int(k) for k, a in (release.bundle.get("agents") or {}).items() if a.get("status") == "suspended"]
+    if not suspended:
+        return []
+    rows = (await db.execute(select(Agent.id, Agent.name, Agent.status).where(
+        Agent.org_id == release.org_id, Agent.id.in_(suspended)).order_by(Agent.id))).tuples()
+    return [name for i, name, now in rows if i in held or now == "active"]
+
+
 async def state(db: AsyncSession, user: User, with_changes: bool = True) -> Dict[str, Any]:
     """The release in force, the draft waiting for signatures, and what the
-    working copy changes that is not signed yet."""
+    working copy changes that is not signed yet. `held_by_stop`: the agents a
+    kill-switch stop suspended; that alone is no change to sign."""
     org_id = user.org_id
     current = await sp.current_release(db, org_id)
     policy = await sp.in_force(db, org_id) if current else None
     draft = await _draft(db, org_id)
     out: Dict[str, Any] = {"settings": await settings(db, org_id), "in_force": None, "draft": None,
                            "unsigned_changes": None, "unsigned_count": None}
+    held = await held_agents(db, org_id)
+    out["held_by_stop"] = [a["name"] for a in held.values()]
     if current is not None:
         out["in_force"] = {**_summary(current), "signers": await _signers(db, current),
                            "problem": policy.problem if policy else None,
@@ -338,11 +371,12 @@ async def state(db: AsyncSession, user: User, with_changes: bool = True) -> Dict
         signers = await _signers(db, draft)
         out["draft"] = {**_summary(draft), "quorum": sp.quorum_of(gm), "signers": signers,
                         "changes": draft.changes or [],
+                        "stopped_agents": await _stale_stops(db, draft, held),
                         "can_sign": bool(_signable(user, draft, gov))
                         and all(s["user_id"] != user.id for s in signers)}
     if with_changes and current is not None:
         bundle_c, manifest_c, _ = await working_copy(db, org_id)
-        changes = (pb.diff(current.bundle, bundle_c, pb.SECTIONS, CHANGE_LIMIT)
+        changes = (_without_stops(pb.diff(current.bundle, bundle_c, pb.SECTIONS, CHANGE_LIMIT), held)
                    + [dict(c, section=f"manifest.{c['section']}") for c in
                       pb.diff(current.manifest, manifest_c, pb.MANIFEST_SECTIONS, CHANGE_LIMIT)])
         out["unsigned_changes"], out["unsigned_count"] = changes[:CHANGE_LIMIT], len(changes)

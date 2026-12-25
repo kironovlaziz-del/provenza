@@ -615,3 +615,78 @@ class TestOffline:
             signature=d["signatures"][0]["assertion"]["signature"][:-4] + "AAAA"), "valid administrator")
         with pytest.raises(tool.Fail, match="none of the passkeys"):
             tool.check_release(doc, ["SHA256:someoneelse"])
+
+
+class TestWhileAStopIsInForce:
+    """A stop suspends agents without a signature and gives them back when it is
+    lifted: that is no policy change, and must not end up in a signed one."""
+
+    async def _state(self, client, token):
+        return (await client.get(f"{R}/state", headers=auth_headers(token))).json()
+
+    async def _stop(self, client, token, scope, target=None):
+        r = await client.post("/api/v1/kill-switch/events", headers=auth_headers(token), json={
+            "scope": scope, "target_id": target, "reason": "incident",
+            **({"confirm": scope} if scope == "all_agents" else {})})
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("scope", ["agent", "all_agents"])
+    async def test_a_stopped_agent_is_no_change_to_sign(self, client, admin_token, scope):
+        a, b = await _agent(client, admin_token), await _agent(client, admin_token)
+        await _release(client, admin_token)
+        stop = await self._stop(client, admin_token, scope, a["id"] if scope == "agent" else None)
+        st = await self._state(client, admin_token)
+        assert st["unsigned_count"] == 0 and st["unsigned_changes"] == []
+        assert len(st["held_by_stop"]) == (1 if scope == "agent" else 2)
+        assert (await _check(client, admin_token, a))["decision"] == "denied"
+        # what else changes about a stopped agent is still to be signed, without its status
+        r = await client.put(f"{A}/{a['id']}", json={"allowed_tools": ["db.read", "db.write"]},
+                             headers=auth_headers(admin_token))
+        assert r.status_code == 200, r.text
+        [c] = [c for c in (await self._state(client, admin_token))["unsigned_changes"] if c["section"] == "agents"]
+        assert c["key"] == str(a["id"]) and [f["field"] for f in c["fields"]] == ["allowed_tools"]
+        await signer.lift_stop(client, admin_token, stop, "ok")
+        assert (await self._state(client, admin_token))["held_by_stop"] == []
+        assert (await _check(client, admin_token, b))["decision"] == "allowed"
+
+    @pytest.mark.asyncio
+    async def test_an_agent_suspended_by_hand_is_a_change(self, client, admin_token, db_session):
+        from app.models.agent import Agent
+
+        a, b = await _agent(client, admin_token), await _agent(client, admin_token)
+        await _release(client, admin_token)
+        (await db_session.get(Agent, a["id"])).status = "suspended"
+        await db_session.commit()
+        await self._stop(client, admin_token, "agent", b["id"])
+        st = await self._state(client, admin_token)
+        [c] = st["unsigned_changes"]
+        assert c["key"] == str(a["id"]) and c["fields"][0]["after"] == "suspended" and len(st["held_by_stop"]) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_draft_made_during_a_stop_says_so_until_it_is_made_anew(self, client, admin_token):
+        a = await _agent(client, admin_token)
+        await _release(client, admin_token)
+        stop = await self._stop(client, admin_token, "agent", a["id"])
+        draft = await _prepare(client, admin_token)
+        name = (await self._state(client, admin_token))["held_by_stop"][0]
+        assert draft["stopped_agents"] == [name]
+        # lifted meanwhile: signing it would stop the agent all over again
+        await signer.lift_stop(client, admin_token, stop, "ok")
+        st = await self._state(client, admin_token)
+        assert st["draft"]["stopped_agents"] == [name] and st["held_by_stop"] == []
+        assert (await _prepare(client, admin_token))["stopped_agents"] == []
+
+    @pytest.mark.asyncio
+    async def test_signed_all_the_same_it_shows_after_the_lift(self, client, admin_token):
+        a = await _agent(client, admin_token)
+        await _release(client, admin_token)
+        stop = await self._stop(client, admin_token, "agent", a["id"])
+        await _release(client, admin_token)
+        await signer.lift_stop(client, admin_token, stop, "ok")
+        assert (await _check(client, admin_token, a))["decision"] == "denied"
+        [c] = (await self._state(client, admin_token))["unsigned_changes"]
+        assert [(f["before"], f["after"]) for f in c["fields"]] == [("suspended", "active")]
+        await _release(client, admin_token)
+        assert (await _check(client, admin_token, a))["decision"] == "allowed"

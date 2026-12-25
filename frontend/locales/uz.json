@@ -4051,6 +4051,9 @@
     "banner_sign": "#{{n}}-reliz sizning imzoingizni kutmoqda.",
     "banner_soon": "Imzolangan siyosat muddati {{date}} da tugaydi - yangi relizni imzolang.",
     "banner_unsigned": "{{n}} ta siyosat o'zgarishi faqat imzolangandan keyin kuchga kiradi.",
+    "held_by_stop": "Favqulodda to'xtatilgan: {{agents}}. Buni imzolash shart emas: to'xtatish allaqachon ishlayapti, u bekor qilinganda agentlar qayta yoqiladi.",
+    "prepare_stopped": "Hozir to'xtatish amalda: {{agents}}. Hozir tayyorlangan reliz ularni to'xtatilgan deb qayd etadi: u imzolansa, to'xtatish bekor qilingandan keyin ham, yangi reliz imzolanmaguncha ularga ruxsat berilmaydi. Avval to'xtatishni bekor qilgan ma'qul. Baribir tayyorlansinmi?",
+    "draft_stopped": "Bu relizda quyidagi agentlar to'xtatilgan deb qayd etilgan: {{agents}}. U imzolansa, to'xtatish bekor qilingandan keyin ham ularga ruxsat berilmaydi. Uni qaytarib oling va to'xtatish bekor qilingach yangisini tayyorlang.",
     "sections": {
       "agents": "agent",
       "agent_policies": "agent siyosati",

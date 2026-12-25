@@ -87,6 +87,19 @@ async def active_events(db: AsyncSession, org_id: int, for_update: bool = False)
     return sorted(rows, key=lambda e: (_ORDER[e.scope], e.id))
 
 
+async def held_agents(db: AsyncSession, org_id: int) -> Dict[int, Dict[str, Any]]:
+    """The agents that a stop in force suspended, by id: {"name", "status"},
+    the status that lifting gives back. An agent suspended for another reason,
+    or changed since, is not among them."""
+    before = {a["id"]: a.get("status") or "active" for e in await active_events(db, org_id)
+              for a in (e.stopped or {}).get("agents") or []}
+    if not before:
+        return {}
+    rows = await db.execute(select(Agent.id, Agent.name).where(
+        Agent.org_id == org_id, Agent.id.in_(before), Agent.status == "suspended").order_by(Agent.id))
+    return {i: {"name": name, "status": before[i]} for i, name in rows.tuples()}
+
+
 async def _ancestors(db: AsyncSession, org_id: int, team_id: Optional[int]) -> set:
     """The team and every team above it."""
     if team_id is None:
