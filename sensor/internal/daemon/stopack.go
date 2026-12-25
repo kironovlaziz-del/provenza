@@ -252,8 +252,8 @@ func (d *Daemon) ackStops(ctx context.Context) {
 }
 
 // stopHolds: what the sensor holds for the stop's workloads that it governs
-// on this host; ready is false while a workload's processes are still being
-// stopped.
+// on this host, or whose processes it killed here for the stop; ready is
+// false while a workload's processes are still being stopped.
 func (d *Daemon) stopHolds(st config.Stop, eff *config.Policy, governed map[uint32]bool) ([]any, bool) {
 	byID := map[uint32]config.Workload{}
 	for _, w := range eff.Workloads {
@@ -269,7 +269,12 @@ func (d *Daemon) stopHolds(st config.Stop, eff *config.Policy, governed map[uint
 			continue
 		}
 		byUser := len(w.RunAsUsers) > 0 && d.hasUser(w.RunAsUsers)
-		if !governed[wid] && !byUser {
+		held := ""
+		if w.AgentID != nil {
+			held = d.contain.held(wid)
+		}
+		// killed, its cgroup may be gone before this is said: it was here
+		if !governed[wid] && !byUser && held == "" {
 			continue // not on this host
 		}
 		network := "open"
@@ -278,7 +283,6 @@ func (d *Daemon) stopHolds(st config.Stop, eff *config.Policy, governed map[uint
 		}
 		processes := heldNotTouched
 		if w.AgentID != nil {
-			held := d.contain.held(wid)
 			switch {
 			case held != "":
 				processes = held

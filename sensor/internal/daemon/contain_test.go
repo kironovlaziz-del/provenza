@@ -220,6 +220,60 @@ func TestAGoneCgroupIsForgotten(t *testing.T) {
 	}
 }
 
+func TestWhatWasKilledIsRememberedWhenItsCgroupIsGone(t *testing.T) {
+	const rel = "system.slice/agent.service"
+	f := newFakeCgroups(t)
+	f.mk(rel, "101")
+	dir := t.TempDir()
+	c := newContainment(f.root, dir, nil)
+	kill, gov := map[uint32]string{7: config.ProcessesKill}, map[uint32][]string{7: {rel}}
+	gone := func() {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(f.root, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.apply(kill, gov, plainHost)
+	actions(c)
+	gone()
+	// the pass still has it in its list, then no longer, then the sensor starts again
+	c.apply(kill, gov, plainHost)
+	c.apply(kill, map[uint32][]string{}, plainHost)
+	if got := actions(c); len(got) != 0 || len(c.notes()) != 0 {
+		t.Fatalf("a cgroup that is gone is no failure: %v, %v", got, c.notes())
+	}
+	c = newContainment(f.root, dir, nil)
+	c.apply(kill, map[uint32][]string{}, plainHost)
+	if c.held(7) != heldKilled || len(c.stopped()) != 0 {
+		t.Fatalf("held %q, stopped now %v", c.held(7), c.stopped())
+	}
+	// started again by its service manager: stopped like any other
+	f.mk(rel, "102")
+	c.apply(kill, gov, plainHost)
+	if got := actions(c); !same(got, []string{"frozen " + rel, "killed " + rel}) {
+		t.Fatalf("events %v", got)
+	}
+	gone()
+	c.apply(kill, map[uint32][]string{}, plainHost)
+	// the stop is over: forgotten, and what has the name by then is not touched
+	f.mk(rel, "103")
+	if err := os.WriteFile(filepath.Join(f.root, rel, "cgroup.freeze"), []byte("1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.apply(map[uint32]string{}, gov, plainHost)
+	if c.held(7) != "" || len(c.cg) != 0 || f.read(rel, "cgroup.freeze") != "1" {
+		t.Fatalf("held %q, kept %v", c.held(7), c.cg)
+	}
+}
+
+func TestACgroupThatEndedByItselfIsNoFailure(t *testing.T) {
+	c := newContainment(t.TempDir(), "", nil)
+	c.apply(map[uint32]string{7: config.ProcessesKill}, map[uint32][]string{7: {"system.slice/agent.service"}}, plainHost)
+	if got := actions(c); len(got) != 0 || c.held(7) != "" {
+		t.Fatalf("events %v, held %q", got, c.held(7))
+	}
+}
+
 func TestNeverTheHostNorProvenzaNorTheSensor(t *testing.T) {
 	cases := map[string]string{
 		"system.slice":                                 "a slice",
