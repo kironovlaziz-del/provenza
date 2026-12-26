@@ -209,3 +209,30 @@ async def test_what_is_on_is_listed_for_admins_only(client, admin_token, approve
     r = await client.get("/api/v1/system/modules", headers=auth_headers(admin_token))
     assert r.status_code == 200 and r.json() == {"interface": modules.INTERFACE, "modules": []}
     assert (await client.get("/api/v1/system/modules", headers=auth_headers(approver_token))).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_the_public_demo_is_shown_without_modules(client, db_session, org_and_users, admin_token, monkeypatch):
+    from fastapi import Depends
+
+    from app.api.deps import get_current_user
+    from app.main import app
+    from app.models.user import UserRole
+    from tests.test_oversight_roles import _token_for
+
+    demo = auth_headers(await _token_for(client, db_session, org_and_users, UserRole.auditor))
+    monkeypatch.setattr(modules, "active", lambda: (modules.Module(name="example", version="1", interface=modules.INTERFACE),))
+    monkeypatch.setattr(settings, "DEMO_ACCOUNTS", "auditor@test.example.com")
+    before = list(app.router.routes)
+    app.add_api_route("/api/v1/modules/example/thing", lambda user=Depends(get_current_user): {"ok": True})
+    try:
+        assert (await client.get("/api/v1/system/modules", headers=demo)).json()["modules"] == []
+        assert (await client.get("/api/v1/modules/example/thing", headers=demo)).status_code == 404
+        # everyone else is told, and answered; an auditor who is not the demo too
+        monkeypatch.setattr(settings, "DEMO_ACCOUNTS", "someone@else.example")
+        for h in (demo, auth_headers(admin_token)):
+            assert (await client.get("/api/v1/system/modules", headers=h)).json()["modules"] == [
+                {"name": "example", "version": "1"}]
+            assert (await client.get("/api/v1/modules/example/thing", headers=h)).status_code == 200
+    finally:
+        app.router.routes[:] = before
