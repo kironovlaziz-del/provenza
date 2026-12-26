@@ -149,6 +149,42 @@ class TestReleases:
         assert r.status_code == 422 and r.json()["detail"] == "passkey.statement_mismatch"
         assert (await client.get(f"{R}/state", headers=auth_headers(admin_token))).json()["in_force"] is None
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("url,section", [("/api/v1/egress-sensor/sensors", "egress_sensors"),
+                                             ("/api/v1/egress/proxies", "egress_proxies")])
+    async def test_one_revoked_before_it_was_signed_is_no_change_to_sign(self, client, admin_token, url, section):
+        h = auth_headers(admin_token)
+
+        async def add(name):
+            r = await client.post(url, json={"name": name}, headers=h)
+            assert r.status_code in (200, 201), r.text
+            return r.json()["id"]
+
+        async def revoke(i):
+            r = (await client.delete(f"{url}/{i}", headers=h) if section == "egress_sensors"
+                 else await client.post(f"{url}/{i}/revoke", headers=h))
+            assert r.is_success, r.text
+
+        async def unsigned():
+            st = (await client.get(f"{R}/state", headers=h)).json()
+            assert st["unsigned_count"] == len(st["unsigned_changes"])
+            return {c["key"] for c in st["unsigned_changes"] if c["section"] == f"manifest.{section}"}
+
+        never, signed = await add("never signed"), await add("signed")
+        await revoke(never)
+        st = await _release(client, admin_token)
+        doc = (await client.get(f"{R}/{st['in_force']['id']}", headers=h)).json()
+        assert set(doc["manifest"][section]) == {str(signed)}
+        assert await unsigned() == set()
+
+        later = await add("later")
+        assert await unsigned() == {str(later)}
+        await revoke(later)
+        assert await unsigned() == set()
+        # one the release names: that it is revoked is signed too
+        await revoke(signed)
+        assert await unsigned() == {str(signed)}
+
 
 class TestEnforcement:
     @pytest.mark.asyncio

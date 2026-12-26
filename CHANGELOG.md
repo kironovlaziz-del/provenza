@@ -54,6 +54,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An egress sensor or proxy that was registered and revoked again before a policy release named it is no longer shown as a policy change that needs signing: its key opens nothing, so there is nothing to sign. One that a signed release names still is, as revoked.
 - The public demo (`provenza demo enable`) shows Provenza as a visitor who installs it gets it: on a server that runs modules, the demo login no longer sees them, and their routes do not answer it. The console also asks again which modules are on after another sign-in in the same tab.
 - A stop receipt no longer says that an agent did not run on a host where the egress sensor had just killed it: a service manager removes the killed service's cgroup within milliseconds, and the sensor took that for "nothing here". It now remembers what it killed until the stop is lifted, across a restart too. A cgroup that is gone before it can be stopped is no longer reported as processes that could not be stopped.
 - A kill-switch stop is no longer shown as a policy change that needs signing: it works without a signature, and lifting it gives the signed status back. Preparing a release while a stop is in force asks first, and a draft that states a stopped agent as suspended says so: signed, it would keep the agent refused after the lift.

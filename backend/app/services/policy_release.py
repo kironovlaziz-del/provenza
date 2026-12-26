@@ -166,8 +166,27 @@ async def working_copy(db: AsyncSession, org_id: int) -> tuple:
     if cfg["enforcement"] == "enforce":
         # absent means observe: a release made before enforce mode is unchanged
         bundle["enforcement"] = {"mode": "enforce"}
-    return bundle, await pb.manifest_content(db, org_id, cfg["quorum"], cfg["proxy_binaries"],
-                                             cfg["proxy_configs"]), cfg
+    manifest = await pb.manifest_content(db, org_id, cfg["quorum"], cfg["proxy_binaries"], cfg["proxy_configs"])
+    await _drop_revoked_unsigned(db, org_id, manifest)
+    return bundle, manifest, cfg
+
+
+async def _drop_revoked_unsigned(db: AsyncSession, org_id: int, manifest: Dict[str, Any]) -> None:
+    """A sensor or proxy registered and revoked again before anybody signed a
+    release with it: its key opens nothing and no release names it, so there
+    is nothing to sign. One that a release does name stays, as revoked."""
+    from app.models.egress_proxy import EgressProxy
+    from app.models.egress_sensor import EgressSensor
+
+    revoked = [(section, str(i)) for section, model in (("egress_sensors", EgressSensor), ("egress_proxies", EgressProxy))
+               for i in (await db.execute(select(model.id).where(
+                   model.org_id == org_id, model.revoked_at.is_not(None)))).scalars()]
+    if not revoked:
+        return
+    gov = await governing(db, org_id)
+    for section, i in revoked:
+        if gov is None or i not in (gov.manifest.get(section) or {}):
+            manifest[section].pop(i, None)
 
 
 async def prepare(db: AsyncSession, user: User) -> PolicyRelease:
