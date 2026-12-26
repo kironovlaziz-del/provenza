@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import { useRouter } from "next/navigation";
 import { clearToken, demoLogin, getMe, getToken, login as loginRequest, loginMfa, logoutRequest, setToken, ssoExchange } from "./api";
+import { forgetModules } from "./modules_api";
 import { useSessionRenewal } from "./session_renewal";
 import { certifySession, getSession, revocation, type SessionState } from "./signing";
 import type { User } from "./types";
@@ -104,6 +105,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const enter = useCallback(
     async (accessToken: string) => {
       setToken(accessToken);
+      forgetModules();
       const s = await getSession();
       setSession(s);
       if (s.status === "blocked") return; // the sign-in page shows the wait

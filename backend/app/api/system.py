@@ -7,7 +7,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_role
+from app.api.deps import demo_account, require_role
 from app.core import modules
 from app.core.database import get_db
 from app.models.user import User, UserRole
@@ -28,9 +28,11 @@ async def health(db: AsyncSession = Depends(get_db),
 
 @router.get("/modules")
 async def active_modules(current_user: User = Depends(require_role(*_roles("admin", "auditor")))):
-    """The modules this server runs (PROVENZA_MODULES, docs/modules.md)."""
+    """The modules this server runs (PROVENZA_MODULES, docs/modules.md); none
+    for the public demo, whose console then shows no part of them."""
+    on = () if demo_account(current_user) else modules.active()
     return {"interface": modules.INTERFACE,
-            "modules": [{"name": m.name, "version": m.version} for m in modules.active()]}
+            "modules": [{"name": m.name, "version": m.version} for m in on]}
 
 
 @router.get("/setup")

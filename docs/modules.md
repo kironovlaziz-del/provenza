@@ -29,6 +29,9 @@ interface **stops the server from starting**, with the reason in the log, so
 that a control somebody asked for is never silently absent.
 
 `GET /api/v1/system/modules` (admin, auditor) lists what is on.
+A [public demo](self-hosting.md#a-public-demo-on-this-installation) on the same
+server is shown without modules: its login is told of none, and their routes do
+not answer it.
 
 ## Packages
 

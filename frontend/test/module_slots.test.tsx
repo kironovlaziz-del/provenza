@@ -55,4 +55,17 @@ describe("module slots", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("example");
     expect(screen.getByRole("heading", { name: "Page" })).toBeTruthy();
   });
+
+  it("ask again after another sign-in in the same tab", async () => {
+    const parts: ModulePart[] = [{ module: "example", slot: "agent", component: Part }];
+    get.mockResolvedValueOnce({ data: { modules: [] } }); // the public demo is told of none
+    const first = await slot(parts);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("part of agent 7")).toBeNull();
+    first.unmount();
+    const { ModuleSlot } = await import("@/modules/slots");
+    (await import("@/lib/modules_api")).forgetModules();
+    render(<ModuleSlot name="agent" agentId={7} />);
+    expect(await screen.findByText("part of agent 7")).toBeTruthy();
+  });
 });
