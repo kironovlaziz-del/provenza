@@ -114,7 +114,10 @@ export function stopAgent(id: number, reason: string, mayGoUnsigned: boolean) {
 export interface LiftWayT {
   /** what the part asks for is filled in */
   ready: boolean;
-  lift: (id: number, reason?: string) => Promise<KillEventT>;
+  /** what the button says instead of "Lift this stop" */
+  label?: string;
+  /** the lifted stop, or a notice when it is not lifted yet */
+  lift: (id: number, reason?: string) => Promise<KillEventT | { notice: string }>;
 }
 
 /** What this session's key signs, signed; the caller sends it back. */

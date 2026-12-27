@@ -129,10 +129,13 @@ export default function KillSwitchPage() {
     setNotice(null);
     try {
       const out = await (liftWay?.lift ?? liftStop)(ev.id, liftReason.trim());
-      const r = out.lift_result;
-      setNotice(t("ks.lifted_notice", {
-        restored: r?.restored.length ?? 0, kept: r?.kept.length ?? 0, skipped: r?.skipped.length ?? 0,
-      }));
+      if ("notice" in out) setNotice(out.notice);
+      else {
+        const r = out.lift_result;
+        setNotice(t("ks.lifted_notice", {
+          restored: r?.restored.length ?? 0, kept: r?.kept.length ?? 0, skipped: r?.skipped.length ?? 0,
+        }));
+      }
       setLiftFor(null);
       setLiftReason("");
       load();
@@ -207,7 +210,7 @@ export default function KillSwitchPage() {
                     </div>
                     <ModuleSlot key={ev.id} name="stop-lift" stop={ev} setWay={setLiftWay} />
                     <div className="ag-actions">
-                      <button className="btn btn-sm btn-primary" disabled={busy || liftWay?.ready === false} onClick={() => lift(ev)}>{t("ks.lift_confirm")}</button>
+                      <button className="btn btn-sm btn-primary" disabled={busy || liftWay?.ready === false} onClick={() => lift(ev)}>{liftWay?.label ?? t("ks.lift_confirm")}</button>
                       <button className="btn btn-sm" onClick={() => setLiftFor(null)}>{t("ks.cancel")}</button>
                     </div>
                   </div>

@@ -167,6 +167,38 @@ def test_what_says_that_a_module_is_needed(example):
     assert r.returncode == 1 and "in_use" in r.stderr
 
 
+@pytest.mark.asyncio
+async def test_a_module_may_refuse_a_lift(client, admin_token, monkeypatch):
+    from app.core.errors import api_error
+    from tests import signer
+    from tests.test_kill_switch import _agent, _code, _status, _stop
+
+    asked, refuse = [], True
+
+    async def guard(db, user, event, terms):
+        asked.append((user.email, event.id, terms))
+        if refuse:
+            raise api_error(409, "example.not_yet")
+
+    monkeypatch.setattr(modules, "lift_guards", lambda: [guard])
+    a = await _agent(client, admin_token)
+    stop = (await _stop(client, admin_token, "agent", a["id"])).json()["id"]
+    r = await signer.lift_stop(client, admin_token, stop, "checked")
+    assert r.status_code == 409 and _code(r) == "example.not_yet" and len(asked) == 1
+    refuse = False
+    s = await signer.signer(client, admin_token)
+    url, h = f"/api/v1/kill-switch/events/{stop}/lift", signer.auth(admin_token)
+    st = (await client.post(url + "/statement", json={"reason": "checked"}, headers=h)).json()["statement"]
+    refuse = True       # asked again with the signature: a statement from before does not get past it
+    body = {"reason": "checked", "statement": st, "signature": s.sign(st)}
+    assert (await client.post(url, json=body, headers=h)).status_code == 409
+    assert await _status(client, admin_token, a["id"]) == "suspended"
+    refuse = False
+    r = await client.post(url, json=body, headers=h)
+    assert r.status_code == 200 and not r.json()["active"], r.text
+    assert asked[-1][1:] == (stop, None)
+
+
 @pytest.mark.parametrize("listed", ["Example", "a-b", "../x", "example,example"])
 def test_bad_lists_are_refused(monkeypatch, listed):
     monkeypatch.setattr(settings, "PROVENZA_MODULES", listed)

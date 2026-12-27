@@ -24,6 +24,7 @@ A module can add, and cannot replace:
   - a holder of audit keys outside the server (app/services/audit_signer.py);
   - an organization's own places for the egress sensor to protect
     (egress_sensor.places_for);
+  - a condition of its own on lifting a stop (kill_switch.lift_signed);
   - tables of its own, with migrations of its own (their revision is kept in
     alembic_version_<name>, apart from Provenza's).
 
@@ -77,6 +78,9 @@ class Module:
     #   async (db, org_id, workloads) -> {workload id: [{"path": "/srv/finance", "mode": "protect"}]}
     # mode: observe | protect | trap
     sensor_places: Optional[str] = None
+    # "package.module:function" asked before a person lifts a stop; it raises an API error to refuse:
+    #   async (db, user, event, terms) -> None
+    lift_guard: Optional[str] = None
     # "package.module:function" that says why the module cannot be switched off now:
     #   async (db) -> ["one reason", ...], empty when it can
     in_use: Optional[str] = None
@@ -143,6 +147,11 @@ def audit_signer(name: str) -> Any:
 def sensor_places() -> list:
     """What names the organizations' own protected places, one per module that does."""
     return [_named(m.sensor_places) for m in active() if m.sensor_places is not None]
+
+
+def lift_guards() -> list:
+    """What may refuse that a person lifts a stop, one per module that does."""
+    return [_named(m.lift_guard) for m in active() if m.lift_guard is not None]
 
 
 def in_use() -> Dict[str, Any]:

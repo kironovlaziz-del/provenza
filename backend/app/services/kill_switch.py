@@ -452,6 +452,14 @@ def build_lift(user, session_id: str, event: KillSwitchEvent, reason: Optional[s
             "reason": _reason(reason), **({"terms": terms} if terms else {})}
 
 
+async def _may_lift(db: AsyncSession, user, event: KillSwitchEvent, terms: Optional[Dict[str, Any]]) -> None:
+    """A module may ask for more before a person lifts a stop (docs/modules.md); it raises to refuse."""
+    from app.core import modules
+
+    for guard in modules.lift_guards():
+        await guard(db, user, event, terms)
+
+
 async def lift_statement(db: AsyncSession, user, event_id: int, reason: Optional[str],
                          terms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """What the person's session key signs to lift the stop."""
@@ -461,6 +469,7 @@ async def lift_statement(db: AsyncSession, user, event_id: int, reason: Optional
     event = await get_event(db, user.org_id, event_id)
     if event.lifted_at is not None:
         raise api_error(status.HTTP_409_CONFLICT, "kill_switch.already_lifted")
+    await _may_lift(db, user, event, terms)
     return dict(build_lift(user, s.id, event, reason, terms), issued_at=int(time.time()))
 
 
@@ -474,6 +483,7 @@ async def lift_signed(db: AsyncSession, user, event_id: int, reason: Optional[st
     event = await get_event(db, user.org_id, event_id, for_update=True)
     if event.lifted_at is not None:
         raise api_error(status.HTTP_409_CONFLICT, "kill_switch.already_lifted")
+    await _may_lift(db, user, event, terms)
     proof = await signing_sessions.verify_signed(db, s, build_lift(user, s.id, event, reason, terms), statement,
                                                  signature)
     event = await lift(db, user.org_id, user.id, event_id, reason)
