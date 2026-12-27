@@ -7368,6 +7368,40 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     return `${kind} ${show(pt.point_id)}` + (get(pt, "name") ? ` (${pt.name})` : "");
   }
 
+  // src/report.mjs
+  var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && !isInt(v);
+  function checkReport(doc, trust = null) {
+    if (get(doc, "format") !== "provenza.compliance.report/1") throw new Fail("not a Provenza compliance report file (format)");
+    const text = get(doc, "canonical");
+    if (typeof text !== "string") throw new Fail("report: canonical text missing");
+    let content;
+    try {
+      content = parse(text);
+    } catch {
+      throw new Fail("report: canonical text is not JSON");
+    }
+    if (!isObject(content)) throw new Fail("report: canonical text is not a report");
+    if (canonical(get(doc, "content")) !== canonical(content)) {
+      throw new Fail("report: its content differs from the canonical text - the report was altered");
+    }
+    const sha = hex(sha2562(utf8(text)));
+    if (sha !== get(doc, "sha256")) throw new Fail("report: does not hash to its sha256 - the report was altered");
+    const proof = get(doc, "audit_proof");
+    if (!isObject(proof)) throw new Fail("report: no audit proof");
+    const [record, cp, fp] = checkProof(proof, trust);
+    if (get(record, "entity_type") !== "compliance_report" || get(record, "action") !== "generated") {
+      throw new Fail("audit proof: not the record of a compliance report");
+    }
+    if (get(get(record, "metadata"), "sha256") !== sha) {
+      throw new Fail("audit proof: its record holds another sha256 - it is not the record of this report");
+    }
+    if (!isInt(get(doc, "report_id")) || !eq(doc.report_id, get(record, "entity_id"))) {
+      throw new Fail("report: report_id is not the one in the audit log");
+    }
+    if (!eq(get(content, "org_id"), cp.org_id)) throw new Fail("report: of another organization than the audit log");
+    return [content, record, cp, fp];
+  }
+
   // src/more.mjs
   var utf82 = (s) => new TextEncoder().encode(s);
   function jcsNumber(x) {
@@ -7954,7 +7988,8 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     stop_check: "Stop check (is it still stopped?)",
     incident: "Incident bundle",
     revocations: "Agent Manifest revocation list",
-    trace: "TRACE trust record"
+    trace: "TRACE trust record",
+    report: "Compliance report"
   };
   function detect(doc) {
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
@@ -7971,6 +8006,7 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     if (fmt === "provenza.stop.check/1") return "stop_check";
     if (fmt === "provenza.manifest-revocations/1") return "revocations";
     if (fmt === "provenza.trace-export/1") return "trace";
+    if (fmt === "provenza.compliance.report/1") return "report";
     if (get(doc, "release") && get(doc, "bundle") && get(doc, "manifest")) return "release";
     if (typeof get(doc, "statement") === "string" && get(doc, "root_hash") && get(doc, "tree_size") !== null) return "checkpoint";
     return null;
@@ -7992,6 +8028,24 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
           ...chainLines(fp, doc, o.trust, cp.org_id)
         ],
         notes: o.trust.size ? [] : [NOTE_NO_PIN]
+      };
+    },
+    report(doc, o) {
+      const [content, record, cp, fp] = checkReport(doc, o.trust);
+      const org = get(content, "organization"), by = get(content, "prepared_by"), summary = get(content, "summary");
+      const lines2 = [`SHA-256 ${doc.sha256} - the one printed on the report`];
+      if (truthy(get(by, "name"))) lines2.push(`prepared by ${show(by.name)}`);
+      for (const s of Object.values(summary || {})) {
+        const score = pget(s, "score");
+        lines2.push(`${show(at(s, "name"))}: ${score === null ? "no applicable requirement" : `${show(score)}%`}`);
+      }
+      lines2.push(`audit record seq ${show(record.seq)} (${show(record.created_at)}), checkpoint of ${show(cp.tree_size)} records signed by ${fp}`, ...chainLines(fp, doc.audit_proof, o.trust, cp.org_id));
+      const notes = ["this proves what Provenza evaluated then, not that the organization complies"];
+      if (!o.trust.size) notes.push(NOTE_NO_PIN);
+      return {
+        headline: `compliance report #${show(record.entity_id)} of ${show(truthy(get(org, "name")) ? org.name : "organization")} (organization ${show(cp.org_id)}), generated ${show(at(content, "generated_at"))}, unchanged since`,
+        lines: lines2,
+        notes
       };
     },
     checkpoint(doc, o) {
@@ -8496,7 +8550,8 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     stop_check: "To'xtatishni tekshirish (hali ham to'xtatilganmi?)",
     incident: "Hodisa to'plami (incident bundle)",
     revocations: "Agent Manifest bekor qilishlar ro'yxati",
-    trace: "TRACE ishonch yozuvi"
+    trace: "TRACE ishonch yozuvi",
+    report: "Muvofiqlik hisoboti"
   };
   var FIELD_LABEL = {
     fingerprints: (t) => t.audit,

@@ -132,6 +132,12 @@ not share code with one, so what it says does not depend on trusting either.
         key, the nonce you asked with and what it holds now - so with
         --nonce it cannot be older than your question; keys as for stop.
         A point that did not answer is "not proven either way"
+  report REPORT.json [--fingerprint SHA256:...]...
+        a compliance report (Compliance -> the report -> Download report
+        file, or GET /compliance/reports/{id}/file): its text hashes to the
+        SHA-256 printed on it, and the audit log holds the record made with
+        it, with that SHA-256 - so it is what the server evaluated then,
+        unchanged since. Not that the organization complies
 
 --fingerprint names an audit key you trust (repeat it for several): take it
 from a checkpoint you saved earlier or from where the organization
@@ -2166,6 +2172,61 @@ def _print_chain(target, doc, trust, org_id):
             print("          " + line)
 
 
+def check_report(doc, trust=None):
+    """(content, audit record, checkpoint, signer) of a compliance report file."""
+    if doc.get("format") != "provenza.compliance.report/1":
+        raise Fail("not a Provenza compliance report file (format)")
+    text = doc.get("canonical")
+    if not isinstance(text, str):
+        raise Fail("report: canonical text missing")
+    try:
+        content = json.loads(text, object_pairs_hook=_no_duplicates)
+    except ValueError:
+        raise Fail("report: canonical text is not JSON")
+    if not isinstance(content, dict):
+        raise Fail("report: canonical text is not a report")
+    if canonical(doc.get("content")) != canonical(content):
+        raise Fail("report: its content differs from the canonical text - the report was altered")
+    sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if sha != doc.get("sha256"):
+        raise Fail("report: does not hash to its sha256 - the report was altered")
+    proof = doc.get("audit_proof")
+    if not isinstance(proof, dict):
+        raise Fail("report: no audit proof")
+    record, cp, fp = check_proof(proof, trust)
+    if record.get("entity_type") != "compliance_report" or record.get("action") != "generated":
+        raise Fail("audit proof: not the record of a compliance report")
+    meta = record.get("metadata")
+    if not isinstance(meta, dict) or meta.get("sha256") != sha:
+        raise Fail("audit proof: its record holds another sha256 - it is not the record of this report")
+    if type(doc.get("report_id")) is not int or doc["report_id"] != record.get("entity_id"):
+        raise Fail("report: report_id is not the one in the audit log")
+    if content.get("org_id") != cp["org_id"]:
+        raise Fail("report: of another organization than the audit log")
+    return content, record, cp, fp
+
+
+def cmd_report(args) -> int:
+    doc = _load(args.file)
+    trust = Trust(args.fingerprint)
+    content, record, cp, fp = check_report(doc, trust)
+    org, by = content.get("organization") or {}, content.get("prepared_by") or {}
+    print(f"VERIFIED  compliance report #{record['entity_id']} of {org.get('name') or 'organization'} "
+          f"(organization {cp['org_id']}), generated {content['generated_at']}, unchanged since")
+    print(f"          SHA-256 {doc['sha256']} - the one printed on the report")
+    if by.get("name"):
+        print(f"          prepared by {by['name']}")
+    for s in (content.get("summary") or {}).values():
+        score = "no applicable requirement" if s.get("score") is None else f"{s['score']}%"
+        print(f"          {s['name']}: {score}")
+    print(f"          audit record seq {record['seq']} ({record['created_at']}), checkpoint of {cp['tree_size']} "
+          f"records signed by {fp}")
+    _print_chain(fp, doc["audit_proof"], trust, cp["org_id"])
+    print("note: this proves what Provenza evaluated then, not that the organization complies")
+    _note(trust)
+    return 0
+
+
 def cmd_verify(args) -> int:
     doc = _load(args.file)
     trust = Trust(args.fingerprint)
@@ -2969,6 +3030,9 @@ def main(argv=None) -> int:
     v = sub.add_parser("verify")
     v.add_argument("file")
     v.add_argument("--fingerprint", action="append", default=[])
+    rp = sub.add_parser("report")
+    rp.add_argument("file")
+    rp.add_argument("--fingerprint", action="append", default=[])
     c = sub.add_parser("checkpoint")
     c.add_argument("file")
     c.add_argument("--fingerprint", action="append", default=[])
@@ -3077,7 +3141,7 @@ def main(argv=None) -> int:
         return {"verify": cmd_verify, "checkpoint": cmd_checkpoint, "consistency": cmd_consistency,
                 "receipt": cmd_receipt, "trace": cmd_trace, "release": cmd_release,
                 "authority": cmd_authority, "completeness": cmd_completeness,
-                "incident": cmd_incident, "revocations": cmd_revocations,
+                "incident": cmd_incident, "report": cmd_report, "revocations": cmd_revocations,
                 "watch": cmd_watch, "stop": cmd_stop,
                 "stop-check": cmd_stop_check}[args.cmd](args)
     except TrustFail as e:

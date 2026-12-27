@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth";
 import {
+  STATUSES,
   STATUS_PILL,
   attest,
   complianceError,
@@ -14,6 +15,7 @@ import {
   getFrameworks,
   listReports,
   setFrameworks,
+  startsLater,
   type CStatus,
   type ComplianceResult,
   type Evidence,
@@ -22,8 +24,6 @@ import {
   type ReportListItem,
   type RequirementResult,
 } from "@/lib/compliance_api";
-
-const STATUSES: CStatus[] = ["fail", "manual", "partial", "pass", "na"];
 
 function EvidenceChips({ items }: { items: Evidence[] }) {
   if (!items.length) return null;
@@ -190,7 +190,7 @@ function FrameworkPicker({ editable, onSaved }: { editable: boolean; onSaved: (e
 }
 
 export default function CompliancePage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const role = user?.role as string | undefined;
   const canAttest = role === "admin" || role === "compliance";
@@ -219,7 +219,7 @@ export default function CompliancePage() {
     return data.requirements.filter(
       (r) =>
         (fw === "all" || r.framework === fw) &&
-        (filter === "all" || (filter === "open" ? ["fail", "manual", "partial"].includes(r.status) : r.status === filter)),
+        (filter === "all" || (filter === "open" ? ["fail", "manual", "unverified", "partial"].includes(r.status) : r.status === filter)),
     );
   }, [data, fw, filter]);
 
@@ -320,9 +320,14 @@ export default function CompliancePage() {
                         <span className="mono hint-text" style={{ fontSize: 12 }}>{data.summary[r.framework]?.name} {r.ref}</span>{" "}
                         <strong>{t(`compliance.req.${r.id}`, r.title)}</strong>
                       </div>
-                      <div className="hint-text" style={{ fontSize: 12 }}>{r.detail}</div>
+                      <div className="hint-text" style={{ fontSize: 12 }}>
+                        {r.detail}
+                        {startsLater(r, data.generated_at) && (
+                          <> · {t("compliance.applies_from", { date: new Date(r.applies_from!).toLocaleDateString(i18n.language, { dateStyle: "long", timeZone: "UTC" }) })}</>
+                        )}
+                      </div>
                     </div>
-                    {r.fix && ["fail", "partial"].includes(r.status) && (
+                    {r.fix && ["fail", "unverified", "partial"].includes(r.status) && (
                       <Link href={r.fix} className="btn btn-sm" onClick={(e) => e.stopPropagation()}>{t("compliance.fix", "Fix")} →</Link>
                     )}
                   </div>
@@ -336,7 +341,7 @@ export default function CompliancePage() {
                           {r.attestation.note ? ` · ${r.attestation.note}` : ""}
                         </div>
                       )}
-                      {r.scope === "org" && r.attest && canAttest && (
+                      {r.scope === "org" && r.attest && canAttest && (r.applicable ?? "yes") === "yes" && (
                         form === r.id ? (
                           <AttestForm requirement={r} systemId={null} onDone={done} />
                         ) : (
@@ -385,7 +390,7 @@ export default function CompliancePage() {
           </div>
           <div className="panel-body" style={{ maxHeight: 320, overflowY: "auto" }}>
             <p className="hint-text" style={{ marginTop: 0, fontSize: 12 }}>
-              {t("compliance.reports_hint", "A report is a frozen snapshot with a SHA-256 fingerprint; the report page checks that it was not altered and prints to PDF.")}
+              {t("compliance.reports_hint")}
             </p>
             {reports.length === 0 ? (
               <p className="hint-text" style={{ margin: 0 }}>{t("compliance.no_reports", "No report yet.")}</p>

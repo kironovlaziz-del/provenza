@@ -115,6 +115,7 @@ const KINDS_UZ = {
   incident: "Hodisa to'plami (incident bundle)",
   revocations: "Agent Manifest bekor qilishlar ro'yxati",
   trace: "TRACE ishonch yozuvi",
+  report: "Muvofiqlik hisoboti",
 };
 
 // the field each option of verify() comes from, by its label on the page

@@ -26,6 +26,7 @@ import {
   handoverLinks, normFingerprint, passkeyFingerprint, requireTrust, signerOf, trustReport,
 } from "./core.mjs";
 import { JsonError, at, canonical, get, numValue, parse, pget, show, truthy } from "./json.mjs";
+import { checkReport } from "./report.mjs";
 import { checkIncident, checkPublications, checkRevocations, checkTrace, rekorLogs, requireRekor } from "./more.mjs";
 
 export const KINDS = {
@@ -41,6 +42,7 @@ export const KINDS = {
   incident: "Incident bundle",
   revocations: "Agent Manifest revocation list",
   trace: "TRACE trust record",
+  report: "Compliance report",
 };
 
 export function detect(doc) {
@@ -58,6 +60,7 @@ export function detect(doc) {
   if (fmt === "provenza.stop.check/1") return "stop_check";
   if (fmt === "provenza.manifest-revocations/1") return "revocations";
   if (fmt === "provenza.trace-export/1") return "trace";
+  if (fmt === "provenza.compliance.report/1") return "report";
   if (get(doc, "release") && get(doc, "bundle") && get(doc, "manifest")) return "release";
   if (typeof get(doc, "statement") === "string" && get(doc, "root_hash") && get(doc, "tree_size") !== null) return "checkpoint";
   return null;
@@ -81,6 +84,26 @@ const RUN = {
       lines: [`checkpoint: ${show(cp.tree_size)} records, root ${cp.root_hash}, issued ${show(cp.issued_at)}`,
         `signed by ${fp} (${show(cp.algorithm)})`, ...chainLines(fp, doc, o.trust, cp.org_id)],
       notes: o.trust.size ? [] : [NOTE_NO_PIN],
+    };
+  },
+
+  report(doc, o) {
+    const [content, record, cp, fp] = checkReport(doc, o.trust);
+    const org = get(content, "organization"), by = get(content, "prepared_by"), summary = get(content, "summary");
+    const lines = [`SHA-256 ${doc.sha256} - the one printed on the report`];
+    if (truthy(get(by, "name"))) lines.push(`prepared by ${show(by.name)}`);
+    for (const s of Object.values(summary || {})) {
+      const score = pget(s, "score");
+      lines.push(`${show(at(s, "name"))}: ${score === null ? "no applicable requirement" : `${show(score)}%`}`);
+    }
+    lines.push(`audit record seq ${show(record.seq)} (${show(record.created_at)}), checkpoint of ${show(cp.tree_size)} `
+      + `records signed by ${fp}`, ...chainLines(fp, doc.audit_proof, o.trust, cp.org_id));
+    const notes = ["this proves what Provenza evaluated then, not that the organization complies"];
+    if (!o.trust.size) notes.push(NOTE_NO_PIN);
+    return {
+      headline: `compliance report #${show(record.entity_id)} of ${show(truthy(get(org, "name")) ? org.name : "organization")} `
+        + `(organization ${show(cp.org_id)}), generated ${show(at(content, "generated_at"))}, unchanged since`,
+      lines, notes,
     };
   },
 

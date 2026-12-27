@@ -14,11 +14,17 @@ systems is listed, and a person confirms the rest of the organization.
              with a check as well, the check is shown as supporting evidence
   scope      "org"     evaluated once for the organization
              "system"  evaluated for every AI system it applies to
-  applies    for scope=system: "all", "high_risk", "pii", "agents"
+  applies    which AI systems it is about: "all", "high_risk", "pii",
+             "agents". For scope=org other than "all": one answer for the
+             organization, over the systems it applies to
   roles      EU AI Act only: the operator roles (Art. 3) the obligation is
              addressed to - provider, deployer, importer, distributor. An AI
              system takes part only where it is one of them; a system whose
              roles are not stated takes part everywhere. None: everyone.
+  applies_from  EU AI Act only: when the obligation starts to apply (Art. 113
+             as amended by Regulation (EU) 2026/1744). A requirement that does
+             not apply yet is evaluated all the same, and says so
+  annex_i_from  the same for high-risk systems of Annex I (parts of products)
   fix        the page where a gap is closed
 
 The references are short pointers for orientation, not legal advice; the
@@ -27,10 +33,10 @@ organization stays responsible for its own interpretation.
 
 from typing import Dict, List
 
-CATALOG_VERSION = "2026.12"
+CATALOG_VERSION = "2026.12.1"
 
 FRAMEWORKS: Dict[str, Dict[str, str]] = {
-    "eu_ai_act": {"name": "EU AI Act", "ref": "Regulation (EU) 2024/1689"},
+    "eu_ai_act": {"name": "EU AI Act", "ref": "Regulation (EU) 2024/1689, as amended by (EU) 2026/1744"},
     "gdpr": {"name": "GDPR", "ref": "Regulation (EU) 2016/679"},
     "iso42001": {"name": "ISO/IEC 42001", "ref": "ISO/IEC 42001:2023, Annex A"},
     "nist_ai_rmf": {"name": "NIST AI RMF", "ref": "NIST AI 100-1"},
@@ -47,50 +53,79 @@ DEPLOYER = ("deployer",)
 BOTH = ("provider", "deployer")
 
 
-def R(id, framework, ref, title, *, check=None, attest=False, scope="org", applies="all", fix=None, roles=None):
+# Art. 113: Chapters I and II; Chapter III sections 1-3 for the systems of
+# Annex III and of Annex I; everything without a date of its own. Art. 72 and
+# 73 carry no date here: their chapter applies already, but to systems whose
+# classification as high-risk does not yet.
+CH_I_II = "2025-02-02"
+HIGH_RISK, HIGH_RISK_ANNEX_I = "2027-12-02", "2028-08-02"
+GENERAL = "2026-08-02"
+
+
+def R(id, framework, ref, title, *, check=None, attest=False, scope="org", applies="all", fix=None, roles=None,
+      since=None):
     return {"id": id, "framework": framework, "ref": ref, "title": title, "check": check, "attest": attest,
-            "scope": scope, "applies": applies, "fix": fix, "roles": list(roles) if roles else None}
+            "scope": scope, "applies": applies, "fix": fix, "roles": list(roles) if roles else None,
+            "applies_from": since, "annex_i_from": HIGH_RISK_ANNEX_I if since == HIGH_RISK else None}
 
 
 REQUIREMENTS: List[dict] = [
     # ------------------------------------------------------------------ EU AI Act
-    R("euaia.art4", "eu_ai_act", "Art. 4", "AI literacy of staff dealing with AI systems", attest=True),
+    R("euaia.art4", "eu_ai_act", "Art. 4", "AI literacy of staff dealing with AI systems", attest=True,
+      since=CH_I_II),
     R("euaia.art5", "eu_ai_act", "Art. 5", "No prohibited AI practice in use",
-      check="no_unacceptable_in_production", fix="/inventory"),
+      check="no_unacceptable_in_production", fix="/inventory",
+      since=CH_I_II),
     R("euaia.art6", "eu_ai_act", "Art. 6, Annex III", "Every AI system classified, risk tier confirmed by a person",
-      check="inventory_classified", fix="/inventory"),
+      check="inventory_classified", fix="/inventory",
+      since=HIGH_RISK),
     R("euaia.art3", "eu_ai_act", "Art. 3, 16, 23-26", "Our role (provider, deployer, importer, distributor) stated for every AI system",
       check="ai_act_roles_stated", fix="/inventory"),
     R("euaia.art9", "eu_ai_act", "Art. 9", "Risk management for the high-risk system",
-      check="sys_risk_confirmed", scope="system", applies="high_risk", fix="/inventory", roles=PROVIDER),
+      check="sys_risk_confirmed", scope="system", applies="high_risk", fix="/inventory", roles=PROVIDER,
+      since=HIGH_RISK),
     R("euaia.art10", "eu_ai_act", "Art. 10", "Data and data governance documented",
-      check="sys_data_and_bias", scope="system", applies="high_risk", fix="/inventory", roles=PROVIDER),
+      check="sys_data_and_bias", scope="system", applies="high_risk", fix="/inventory", roles=PROVIDER,
+      since=HIGH_RISK),
     R("euaia.art11", "eu_ai_act", "Art. 11, Annex IV", "Technical documentation",
-      attest=True, scope="system", applies="high_risk", roles=PROVIDER),
+      attest=True, scope="system", applies="high_risk", roles=PROVIDER,
+      since=HIGH_RISK),
     R("euaia.art12", "eu_ai_act", "Art. 12", "Automatic recording of events (logs)",
-      check="sys_logged", scope="system", applies="high_risk", fix="/audit", roles=BOTH),
+      check="sys_logged", scope="system", applies="high_risk", fix="/audit", roles=BOTH,
+      since=HIGH_RISK),
     R("euaia.art13", "eu_ai_act", "Art. 13", "Instructions for use / transparency to deployers",
-      attest=True, scope="system", applies="high_risk", roles=PROVIDER),
+      attest=True, scope="system", applies="high_risk", roles=PROVIDER,
+      since=HIGH_RISK),
     R("euaia.art14", "eu_ai_act", "Art. 14", "Human oversight",
       check="sys_human_oversight", attest=True, scope="system", applies="high_risk", fix="/agent-approvals",
-      roles=BOTH),
+      roles=BOTH,
+      since=HIGH_RISK),
     R("euaia.art15", "eu_ai_act", "Art. 15", "Accuracy, robustness and cybersecurity",
-      check="sys_assurance", scope="system", applies="high_risk", fix="/inventory", roles=PROVIDER),
-    R("euaia.art17", "eu_ai_act", "Art. 17", "Quality management system", attest=True, roles=PROVIDER),
+      check="sys_assurance", scope="system", applies="high_risk", fix="/inventory", roles=PROVIDER,
+      since=HIGH_RISK),
+    R("euaia.art17", "eu_ai_act", "Art. 17", "Quality management system", attest=True, roles=PROVIDER,
+      applies="high_risk", since=HIGH_RISK),
     R("euaia.art23", "eu_ai_act", "Art. 23", "Importer: conformity assessment, technical documentation and CE marking checked",
-      attest=True, scope="system", applies="high_risk", roles=("importer",)),
+      attest=True, scope="system", applies="high_risk", roles=("importer",),
+      since=HIGH_RISK),
     R("euaia.art24", "eu_ai_act", "Art. 24", "Distributor: CE marking, declaration and instructions checked",
-      attest=True, scope="system", applies="high_risk", roles=("distributor",)),
+      attest=True, scope="system", applies="high_risk", roles=("distributor",),
+      since=HIGH_RISK),
     R("euaia.art26", "eu_ai_act", "Art. 26", "Deployer obligations: named owner, monitoring, logs kept",
-      check="owners_and_monitoring", fix="/inventory", roles=DEPLOYER),
+      check="owners_and_monitoring", fix="/inventory", roles=DEPLOYER,
+      applies="high_risk", since=HIGH_RISK),
     R("euaia.art27", "eu_ai_act", "Art. 27", "Fundamental rights impact assessment (public bodies, credit scoring, insurance)",
-      check="sys_impact_assessed", scope="system", applies="high_risk", fix="/inventory", roles=DEPLOYER),
+      check="sys_impact_assessed", scope="system", applies="high_risk", fix="/inventory", roles=DEPLOYER,
+      since=HIGH_RISK),
     R("euaia.art50", "eu_ai_act", "Art. 50", "Transparency: people know they interact with AI / AI-generated content",
-      attest=True, roles=BOTH),
+      attest=True, roles=BOTH,
+      since=GENERAL),
     R("euaia.art72", "eu_ai_act", "Art. 72", "Post-market monitoring",
-      check="monitoring_active", fix="/agent-behavior", roles=PROVIDER),
+      check="monitoring_active", fix="/agent-behavior", roles=PROVIDER,
+      applies="high_risk"),
     R("euaia.art73", "eu_ai_act", "Art. 73", "Serious incidents tracked and reported",
-      check="incidents_handled", attest=True, fix="/agent-incidents", roles=BOTH),
+      check="incidents_handled", attest=True, fix="/agent-incidents", roles=BOTH,
+      applies="high_risk"),
 
     # ------------------------------------------------------------------ GDPR
     R("gdpr.art5_1c", "gdpr", "Art. 5(1)(c)", "Data minimisation: only the personal data needed reaches a model",
@@ -141,13 +176,13 @@ REQUIREMENTS: List[dict] = [
     R("nist.manage4", "nist_ai_rmf", "MANAGE 4", "Systems can be deactivated", check="deactivation", fix="/inventory"),
 
     # ------------------------------------------------------------------ OWASP Agentic Top 10
-    R("asi01", "owasp_agentic", "ASI01", "Agent goal hijack (prompt injection)", attest=True),
+    R("asi01", "owasp_agentic", "ASI01", "Agent goal hijack (prompt injection)", check="agents_present", attest=True),
     R("asi02", "owasp_agentic", "ASI02", "Tool misuse (argument constraints)", check="argument_rules", fix="/agent-policies"),
     R("asi03", "owasp_agentic", "ASI03", "Identity and privilege abuse", check="agent_identity", fix="/agent-identity"),
     R("asi04", "owasp_agentic", "ASI04", "Agentic supply chain", check="tool_registry", fix="/tool-registry"),
-    R("asi05", "owasp_agentic", "ASI05", "Unexpected code execution", attest=True),
-    R("asi06", "owasp_agentic", "ASI06", "Memory and context poisoning", attest=True),
-    R("asi07", "owasp_agentic", "ASI07", "Insecure inter-agent communication", attest=True),
+    R("asi05", "owasp_agentic", "ASI05", "Unexpected code execution", check="agents_present", attest=True),
+    R("asi06", "owasp_agentic", "ASI06", "Memory and context poisoning", check="agents_present", attest=True),
+    R("asi07", "owasp_agentic", "ASI07", "Insecure inter-agent communication", check="agents_present", attest=True),
     R("asi08", "owasp_agentic", "ASI08", "Cascading failures", check="breaker", fix="/agent-breaker"),
     R("asi09", "owasp_agentic", "ASI09", "Human-agent trust exploitation", check="approvals", fix="/agent-approvals"),
     R("asi10", "owasp_agentic", "ASI10", "Rogue agents", check="mode:behavior", fix="/agent-behavior"),
