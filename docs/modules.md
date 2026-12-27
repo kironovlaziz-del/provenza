@@ -91,7 +91,7 @@ give out the public key's fingerprint separately from the packages.
 | Protected paths | an organization's own places the [egress sensor](egress-lockdown.md#the-organizations-own-places) keeps agents out of |
 | Tables | with Alembic migrations of its own; the revision is kept in `alembic_version_<name>` |
 | Another way to lift a stop | with terms of its own, signed with the lift |
-| Console sections | on the Runtime and Kill Switch pages, in the form that lifts a stop, on an agent's page and under the audit key ([below](#console-sections)) |
+| Console sections | on the Runtime, Kill Switch and Compliance pages, in the form that lifts a stop, on an agent's page and under the audit key ([below](#console-sections)) |
 
 It cannot add pages to the console, or change what is there.
 
