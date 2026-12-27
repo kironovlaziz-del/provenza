@@ -47,7 +47,8 @@ async def register_agent(
     join with an enrollment token: POST /agent-enrollment/tokens."""
     from app.services.agent_identity import org_settings
 
-    if not (await org_settings(db, current_user.org_id)).get("allow_direct_registration"):
+    identity = await org_settings(db, current_user.org_id)
+    if not identity.get("allow_direct_registration") or identity.get("require_signed_enrollment"):
         from app.core.errors import api_error
         raise api_error(403, "agent.enrollment_required")
     registry = AgentRegistry(db)
@@ -194,7 +195,8 @@ async def set_signing_key(
     """
     from app.services.agent_identity import org_settings
 
-    if not (await org_settings(db, current_user.org_id)).get("allow_direct_registration"):
+    identity = await org_settings(db, current_user.org_id)
+    if not identity.get("allow_direct_registration") or identity.get("require_signed_enrollment"):
         from app.core.errors import api_error
         raise api_error(403, "agent.proof_required")
     agent, previous = await AgentRegistry(db).set_signing_key(agent_id, current_user.org_id,

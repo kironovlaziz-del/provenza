@@ -56,6 +56,7 @@ SAMPLE_FILES = {
     "receipt/proxy-witness": "receipt-proxy-witness.json",
     "authority/proxy-witness": "proof-of-authority-proxy-witness.json",
     "completeness/agent-period": "completeness.json",
+    "authority/added-signed": "proof-of-authority-agent-added.json",
     "authority/two-releases": "proof-of-authority-two-releases.json",
     "receipt/allowed": "receipt-allowed.json",
     "receipt/denied": "receipt-denied.json",
@@ -682,3 +683,79 @@ async def test_generate(seeded_keys, client, admin_token, approver_token, db_ses
     for name, file in SAMPLE_FILES.items():
         (SAMPLES / file).write_text(json.dumps(by_name[name]["document"], indent=1, ensure_ascii=False) + "\n",
                                     encoding="utf-8")
+
+
+@pytest.mark.skipif(not WRITE, reason="set PROVENZA_WRITE_AUTHORITY_VECTORS=1 to make the samples again")
+@pytest.mark.asyncio
+async def test_generate_added(seeded_keys, client, admin_token, db_session, org_and_users):
+    """Who let the agent in, signed (docs/proof-of-authority.md#who-added-the-agent).
+    Made on their own and added to the file, so the samples before them stay as
+    published. The keys are the same published seeds."""
+    from tests.enrollment_helpers import rotate
+    from tests.test_agent_signatures import _joined, _sign_owner
+    from app.services import audit_signer
+
+    # the audit key of the samples before, and otherwise keys of their own
+    before = [k for k in _load()["test_keys"]["keys"] if k.get("sample") != "added"]
+    label = {k["role"]: int(k["label"].split("/")[1]) for k in before}
+    seeded_keys.n.update({"ed25519": label["audit key (Ed25519 half)"] - 1,
+                          "ml-dsa-65": label["audit key (ML-DSA-65 half)"] - 1})
+    db_session.add(audit_signer.create(org_and_users["org"].id))
+    await db_session.commit()
+    seeded_keys.made.clear()
+    seeded_keys.n.update({kind: max(int(k["label"].split("/")[1]) for k in before if k["label"].startswith(kind + "/"))
+                          - seeded_keys.n[kind] for kind in ("ed25519", "ml-dsa-65", "p-256")})
+
+    agent, _ = await _joined(client, admin_token)
+    other, _ = await _joined(client, admin_token)
+    r, new = await rotate(client, agent)
+    assert r.status_code == 200, r.text
+    roles = {agent["public_key"]: "agent (added, signed), its first key", other["public_key"]: "agent (another one)",
+             new["public_key"]: "agent (added, signed), its key since the rotation"}
+    agent.update(new)
+    assert (await _sign_owner(client, admin_token, agent["id"])).status_code == 200
+    await _release(client, admin_token)
+    full = await _authority(client, admin_token, await _act(client, admin_token, agent))
+    theirs = (await _authority(client, admin_token, await _act(client, admin_token, other)))["sponsor"]
+    _, _, audit_fp = tool.check_receipt(full["receipt"], tool.Trust())
+    _, signed = tool.check_release(full["releases"][-1])
+    trust = {"fingerprint": [audit_fp]}
+    cases = [_case("authority/added-signed", "authority",
+                   {**trust, "passkey": sorted(signed.values()), "require_full": True}, full,
+                   why="who let the agent in: an administrator signed the enrollment with their passkey, the "
+                       "agent's own key signed the same enrollment, the key was rotated once since (signed by the "
+                       "old key and the new one), and its owner signed for the agent and the key it has now")]
+
+    def bad(name, change, why):
+        doc = copy.deepcopy(full)
+        change(doc["sponsor"])
+        c = _case(name, "authority", dict(trust), doc, "not_verified", why=why)
+        c["reason"] = _reason(c)
+        cases.append(c)
+
+    bad("authority/added-rights-changed", lambda s: s["enrollment"]["statement"].update(allowed_tools=["db.drop"]),
+        "the rights in the enrollment differ from what the person signed")
+    bad("authority/added-another-agents-enrollment", lambda s: s.update(theirs),
+        "the genuine enrollment of another agent: it leads to that agent's key, not to the one that signed the action")
+    bad("authority/added-another-enrollment-signed", lambda s: s.update(enrollment=theirs["enrollment"]),
+        "the person signed another enrollment than the one the agent's key signed")
+    bad("authority/added-rotation-left-out", lambda s: s["keys"].pop(),
+        "a key rotation left out: the enrolled key is not the one that signed the action")
+    bad("authority/owner-signed-for-another-agent", lambda s: s["owner"]["statement"].update(agent_id=other["id"]),
+        "the owner's statement names another agent")
+
+    for uid, person in full["releases"][-1]["manifest"]["signers"].items():
+        for k in person["passkeys"].values():
+            roles[k["public_key"]] = f"passkey of {person['role']} {uid} (agent added)"
+    roles[full["sponsor"]["enrollment"]["session_public_key"]] = "session key of the administrator (agent added)"
+    from app.models.agent_action import PermitSigningKey
+    for k in (await db_session.execute(select(PermitSigningKey))).scalars():
+        roles[k.public_key] = "permit signing key (agent added)"
+
+    vectors = _load()
+    vectors["test_keys"]["keys"] = before + [{**k, "sample": "added"} for k in seeded_keys.published(roles)]
+    assert vectors["keys"]["audit"] == audit_fp, "the same audit key as the other samples"
+    vectors["cases"] = [c for c in vectors["cases"] if c["name"] not in {x["name"] for x in cases}] + cases
+    VECTORS.write_text(json.dumps(vectors, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    (SAMPLES / SAMPLE_FILES["authority/added-signed"]).write_text(
+        json.dumps(full, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")

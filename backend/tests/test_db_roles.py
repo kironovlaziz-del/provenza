@@ -199,7 +199,7 @@ async def test_the_owner_cannot_switch_the_audit_tables_guard_off(roles_db, stmt
     s = await _super(roles_db)
     try:
         assert await s.fetchval("SELECT provenza_guard.problem()") is None
-        assert await s.fetchval("SELECT count(*) FROM provenza_guard.protected") == 7
+        assert await s.fetchval("SELECT count(*) FROM provenza_guard.protected") == 8
     finally:
         await s.close()
 
@@ -254,7 +254,7 @@ async def test_applying_again_changes_nothing(roles_db):
     after = await snapshot()
     assert before == after
     assert after[2] == settings.POSTGRES_USER          # the superuser keeps the append-only function
-    assert len(after[1]) == 7
+    assert len(after[1]) == 8
 
 
 async def test_a_module_s_revision_table_is_the_owner_s(roles_db):

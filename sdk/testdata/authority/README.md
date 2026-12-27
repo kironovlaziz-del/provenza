@@ -61,6 +61,7 @@ shown, is checked by a Proof of Authority (`proof-of-authority-*.json`,
 | `receipt-proxy-witness.json` | a call the egress proxy sent with the credential it holds, with the proxy's own signed receipt |
 | `proof-of-authority-proxy-witness.json` | the same call's Proof of Authority |
 | `completeness.json` | every action of one agent over a period |
+| `proof-of-authority-agent-added.json` | who let the agent in: the enrollment an administrator signed with their passkey, the agent's key that signed the same one, a key rotation since, and its owner's signature |
 | `proof-of-authority-two-releases.json` | a history of two signed policy releases |
 
 Failing cases, each a copy with one thing changed and the verdict a verifier

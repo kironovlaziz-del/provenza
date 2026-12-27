@@ -11,6 +11,7 @@ import { splitNames } from "@/lib/tool_names";
 import { linkFoundAgent } from "@/lib/endpoints_api";
 import { issueEnrollment, type EnrollmentT } from "@/lib/enrollment_api";
 import { attestCommand, podSpecSnippet } from "@/lib/attestation_api";
+import { EnrollmentSignature } from "@/components/EnrollmentSignature";
 import { EnrollPanel } from "@/components/EnrollPanel";
 import { getIdentityOverview } from "@/lib/agent_identity_api";
 import type { AgentCreated } from "@/lib/agent_types";
@@ -179,6 +180,7 @@ export default function NewAgentPage() {
                 <code className="mono" style={{ wordBreak: "break-all" }}>{issued.token}</code>
                 <p className="hint-text">{t("enroll.token_once")}</p>
               </div>
+              <EnrollmentSignature issued={issued} />
               <EnrollPanel token={issued.token} hybrid={issued.require_hybrid} enrollmentId={issued.id} />
               {issued.attestation?.required && (
                 <div className="field">

@@ -12,7 +12,9 @@ import type { Agent, AgentActionT, KeyRevocationT, SigningKeyT } from "@/lib/age
 import { useAuth } from "@/lib/auth";
 import { getIdentityOverview } from "@/lib/agent_identity_api";
 import { issueEnrollment, type EnrollmentT } from "@/lib/enrollment_api";
+import { EnrollmentSignature } from "@/components/EnrollmentSignature";
 import { EnrollPanel } from "@/components/EnrollPanel";
+import { AgentAccountability } from "@/components/AgentAccountability";
 import { AgentAssignment } from "@/components/AgentAssignment";
 import { AgentAttestation } from "@/components/AgentAttestation";
 import { AgentTask } from "@/components/AgentTask";
@@ -278,6 +280,9 @@ export default function AgentDetailPage() {
           {/* ---- the task a person gave ---- */}
           <AgentTask agentId={agentId} active={agent.status === "active"} />
 
+          {/* ---- who added it, and who answers for it ---- */}
+          <AgentAccountability agentId={agentId} keyFingerprint={agent.key_fingerprint} retired={agent.status === "retired"} />
+
           {/* ---- identity ---- */}
           <section className="panel">
             <div className="panel-header"><h2>{t("agents.identity")}</h2></div>
@@ -424,6 +429,7 @@ export default function AgentDetailPage() {
               ) : (
                 <>
                   <p className="hint-text">{t("enroll.token_once")}</p>
+                  <EnrollmentSignature issued={rekey} />
                   <EnrollPanel token={rekey.token ?? ""} hybrid={rekey.require_hybrid} rekey enrollmentId={rekey.id} />
                 </>
               )}

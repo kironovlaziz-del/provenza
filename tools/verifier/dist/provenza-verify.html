@@ -6675,6 +6675,125 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     });
     return [prev, signedBy];
   }
+  var ENROLL_FIELDS = ["type", "v", "challenge", "org_id", "enrollment_id", "public_key", "pq_public_key", "name"];
+  var ROTATE_FIELDS = [
+    "type",
+    "v",
+    "challenge",
+    "agent_id",
+    "old_key_fingerprint",
+    "new_key_fingerprint",
+    "new_public_key",
+    "new_pq_public_key"
+  ];
+  var ENROLLMENT_FIELDS = [
+    "type",
+    "v",
+    "org_id",
+    "user_id",
+    "session_id",
+    "enrollment_id",
+    "purpose",
+    "agent_id",
+    "name",
+    "agent_type",
+    "team_id",
+    "role_id",
+    "capabilities",
+    "allowed_tools",
+    "allowed_models",
+    "max_delegation_depth",
+    "require_hybrid",
+    "expires_at",
+    "issued_at"
+  ];
+  var OWNER_FIELDS = ["type", "v", "org_id", "user_id", "session_id", "agent_id", "name", "key_fingerprint", "issued_at"];
+  var signedAs = (st, fields, kind) => !!sameKeys(st, fields) && st.type === kind && eq(st.v, 1);
+  function checkSponsor(s, action, orgId, keyFp) {
+    const aid = get(action, "agent_id"), at2 = get(action, "recorded_at");
+    if (!get(s, "enrollment") && !get(s, "owner")) {
+      throw new Fail("added: the file says somebody signed for the agent, but carries no signature");
+    }
+    if (keyFp === null) throw new Fail("added: no key of the agent signed this action, so nobody can be shown to have let it in");
+    const signed = {};
+    let first = null, known = /* @__PURE__ */ new Set([keyFp]);
+    if (get(s, "enrollment")) {
+      const keys = get(s, "keys") || [];
+      first = (keys.length ? get(keys[0], "statement") : null) || {};
+      if (!signedAs(first, ENROLL_FIELDS, "provenza.agent.enroll")) throw new Fail("added: the agent's key did not sign an enrollment");
+      verifyPair(
+        "added: the agent's enrollment",
+        first.public_key,
+        first.pq_public_key,
+        get(keys[0], "signature"),
+        get(keys[0], "pq_signature"),
+        canonicalBytes(first)
+      );
+      let pub = [first.public_key, first.pq_public_key];
+      known = /* @__PURE__ */ new Set([fingerprint(...pub)]);
+      for (const k of keys.slice(1)) {
+        const st = get(k, "statement") || {};
+        if (!signedAs(st, ROTATE_FIELDS, "provenza.agent.key_rotation") || !eq(st.agent_id, aid)) {
+          throw new Fail("added: not a rotation of this agent's key");
+        }
+        const next = [st.new_public_key, st.new_pq_public_key];
+        if (st.old_key_fingerprint !== fingerprint(...pub) || st.new_key_fingerprint !== fingerprint(...next)) {
+          throw new Fail("added: a key rotation does not follow the key before it");
+        }
+        verifyPair(
+          "added: a key rotation, by the key before",
+          ...pub,
+          get(k, "old_signature"),
+          get(k, "old_pq_signature"),
+          canonicalBytes(st)
+        );
+        verifyPair(
+          "added: a key rotation, by the new key",
+          ...next,
+          get(k, "signature"),
+          get(k, "pq_signature"),
+          canonicalBytes(st)
+        );
+        pub = next;
+        known.add(fingerprint(...pub));
+      }
+      if (fingerprint(...pub) !== keyFp) {
+        throw new Fail(`added: the enrollment leads to key ${fingerprint(...pub)}, not to ${keyFp} that signed the action`);
+      }
+      const e = get(s.enrollment, "statement") || {};
+      if (!signedAs(e, ENROLLMENT_FIELDS, "provenza.agent.enrollment")) throw new Fail("added: not a signed enrollment statement");
+      if (!eq(e.org_id, orgId) || !eq(first.org_id, orgId)) throw new Fail("added: signed in another organization");
+      if (!eq(e.enrollment_id, first.enrollment_id)) {
+        throw new Fail(`added: the person signed enrollment #${show(e.enrollment_id)}, the agent's key enrollment #${show(first.enrollment_id)}`);
+      }
+      if (e.purpose === "rekey" && !eq(e.agent_id, aid)) {
+        throw new Fail(`added: the person signed a new key for agent ${show(e.agent_id)}, not for agent ${show(aid)}`);
+      }
+      if (e.name !== null && e.purpose === "new" && e.name !== first.name) {
+        throw new Fail("added: the person signed for an agent of another name");
+      }
+      if (e.require_hybrid && !first.pq_public_key) {
+        throw new Fail("added: the person asked for a hybrid key, and the agent joined without one");
+      }
+      signed.enrollment = sessionSigned(s.enrollment, "added");
+    }
+    if (get(s, "owner")) {
+      const o = get(s.owner, "statement") || {};
+      if (!signedAs(o, OWNER_FIELDS, "provenza.agent.owner")) throw new Fail("owner: not a signed statement of the agent's owner");
+      if (!eq(o.org_id, orgId)) throw new Fail("owner: signed in another organization");
+      if (!eq(o.agent_id, aid)) throw new Fail(`owner: signed for agent ${show(o.agent_id)}, not for agent ${show(aid)}`);
+      if (!known.has(o.key_fingerprint)) {
+        throw new Fail(`owner: signed for key ${show(o.key_fingerprint)}, which is not a key of this agent here`);
+      }
+      signed.owner = sessionSigned(s.owner, "owner");
+    }
+    for (const [kind, label] of [["enrollment", "added"], ["owner", "owner"]]) {
+      if (kind in signed && isInt(at2) && numValue(s[kind].statement.issued_at) > numValue(at2) + CLOCK_SKEW) {
+        throw new Fail(`${label}: signed after the action was recorded`);
+      }
+    }
+    return [signed, first];
+  }
   function signerOfPasskey(manifest, fp) {
     for (const [uid, person] of Object.entries(get(manifest, "signers") || {})) {
       for (const key of Object.values(get(person, "passkeys") || {})) {
@@ -6876,8 +6995,9 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     }
     let manifest = null, bundle = null;
     const ref = get(action, "release");
+    let docs = [];
     if (ref) {
-      const docs = get(doc, "releases") || [];
+      docs = get(doc, "releases") || [];
       if (!docs.length) throw new Fail(`the action names signed release #${show(ref.number)}, but the file carries no releases`);
       const [last, signedBy] = checkReleaseChain(docs, passkeyFps);
       const rel = last.release;
@@ -6966,6 +7086,32 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
     } else {
       lines2.push(`delegation: none - agent ${show(action.agent_id)} acted on its own rights`);
     }
+    if (Object.prototype.hasOwnProperty.call(doc, "sponsor") && doc.sponsor === null) {
+      lines2.push(`added:      nobody signed for agent ${show(action.agent_id)} - who added it rests on the server's word`);
+    } else if (get(doc, "sponsor")) {
+      const sp = doc.sponsor;
+      const [signed, first] = checkSponsor(sp, action, orgId, keyFp);
+      const who = {};
+      for (const [kind, sfp] of Object.entries(signed)) {
+        who[kind] = `user ${show(sp[kind].statement.user_id)} with passkey ${sfp}`;
+        if (manifest === null) continue;
+        let found = null;
+        for (let i = docs.length - 1; i >= 0 && found === null; i--) found = signerOfPasskey(docs[i].manifest, sfp);
+        if (found === null) {
+          gaps.push(`${kind === "enrollment" ? "added" : "owner"}: passkey ${sfp} is in no signed manifest - the standing of the person who signed for the agent rests on the server's word`);
+        } else {
+          who[kind] = `${show(found[1])} ${found[0]} with passkey ${sfp} (listed in a signed manifest)`;
+        }
+      }
+      if (signed.enrollment) {
+        const e = sp.enrollment.statement, turns = sp.keys.length - 1;
+        const what = e.purpose === "new" ? `added as '${first.name}'` : "given a new key";
+        lines2.push(`added:      agent ${show(action.agent_id)} was ${what} by ${who.enrollment} on ${when(e.issued_at)}; the agent's own key signed the same enrollment #${show(e.enrollment_id)}${turns ? `, and was rotated ${turns} time(s) since` : ""}`);
+      }
+      if (signed.owner) {
+        lines2.push(`owner:      ${who.owner} answers for agent ${show(action.agent_id)}, signed ${when(sp.owner.statement.issued_at)}`);
+      }
+    }
     if (keyFp) lines2.push(`agent:      agent ${show(action.agent_id)} ${how} with key ${keyFp}`);
     else if (get(action, "executed_by")) {
       gaps.push(`agent: the agent did not sign this call - only its API key identified it to the ${action.executed_by}`);
@@ -7029,6 +7175,10 @@ footer { margin-top: 32px; font-size: 13px; color: var(--muted); }
           assertionRp(doc.mandate.certificate.assertion, rpId, "task");
           const end = get(doc.mandate, "ended");
           if (end && get(end, "certificate")) assertionRp(end.certificate.assertion, rpId, "task end");
+        }
+        for (const [kind, label] of [["enrollment", "added"], ["owner", "owner"]]) {
+          const s = get(get(doc, "sponsor") || {}, kind);
+          if (s) assertionRp(s.certificate.assertion, rpId, label);
         }
         lines2.push(`passkeys:   every passkey signature here was made for ${rpId}, the relying party the signed manifest names`);
       }

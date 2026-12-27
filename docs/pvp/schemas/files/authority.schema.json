@@ -71,6 +71,17 @@
       },
       "type": "array"
     },
+    "sponsor": {
+      "anyOf": [
+        {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sponsor"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "null when nobody signed for the agent; absent when no key of the agent signed this action"
+    },
     "type": {
       "const": "authority"
     },

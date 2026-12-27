@@ -35,6 +35,7 @@ class Agent(Base):
     agent_type = Column(String(50))  # crewai, langgraph, autogen, custom
     version = Column(String(50))
     owner_user_id = Column(Integer, ForeignKey("users.id"))
+    owner_changed_at = Column(DateTime(timezone=True))  # NULL: it is still whoever added it
     owner_team = Column(String(100))  # the team's name, kept for display; team_id is what counts
     team_id = Column(Integer, ForeignKey("teams.id"), index=True)
     # rights from a role template (kept in step with it); NULL = set per agent

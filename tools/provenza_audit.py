@@ -72,8 +72,10 @@ not share code with one, so what it says does not depend on trusting either.
         started signed by the root agent (chain.bind); the agent's own signature on the
         call; the approver's passkey listed in the signed manifest; and the
         task a person gave, when the call names one - signed with their
-        passkey-certified session key, for this agent, tool and time. A link
-        that is absent (no signed release, a keyless agent) is reported as
+        passkey-certified session key, for this agent, tool and time. It
+        also shows who let the agent in and who answers for it, when they
+        signed: the enrollment a person signed with their passkey is the one
+        the agent's own key signed. A link that is absent (no signed release, a keyless agent) is reported as
         not proven; --require-full makes that a failure
   completeness REPORT.json [--fingerprint SHA256:...]... [--list N] [--require-full]
         GET /pvp/completeness?agent_id=&since=&until=: consecutive chained
@@ -994,6 +996,95 @@ def check_release_chain(docs, passkey_fps=None):
     return prev, signed_by
 
 
+ENROLL_TYPE = "provenza.agent.enroll"
+ROTATE_TYPE = "provenza.agent.key_rotation"
+ENROLLMENT_TYPE = "provenza.agent.enrollment"
+OWNER_TYPE = "provenza.agent.owner"
+ENROLL_FIELDS = ("type", "v", "challenge", "org_id", "enrollment_id", "public_key", "pq_public_key", "name")
+ROTATE_FIELDS = ("type", "v", "challenge", "agent_id", "old_key_fingerprint", "new_key_fingerprint",
+                 "new_public_key", "new_pq_public_key")
+ENROLLMENT_FIELDS = ("type", "v", "org_id", "user_id", "session_id", "enrollment_id", "purpose", "agent_id", "name",
+                     "agent_type", "team_id", "role_id", "capabilities", "allowed_tools", "allowed_models",
+                     "max_delegation_depth", "require_hybrid", "expires_at", "issued_at")
+OWNER_FIELDS = ("type", "v", "org_id", "user_id", "session_id", "agent_id", "name", "key_fingerprint", "issued_at")
+
+
+def _signed_by(st, fields, kind) -> bool:
+    return isinstance(st, dict) and set(st) == set(fields) and st.get("type") == kind and st.get("v") == 1
+
+
+def check_sponsor(s, action, org_id, key_fp):
+    """Who let the agent in, and who answered for it (Proof of Authority):
+
+    - a person signed an enrollment with their passkey-certified session key;
+      the agent's key signed that same enrollment; and every key after it was
+      taken over by the one before, up to the key that signed this action;
+    - its owner signed for the agent and one of these keys.
+
+    Returns ({"enrollment": passkey fingerprint, "owner": ...}, the first key's
+    statement), each only when it is there."""
+    aid, at = action.get("agent_id"), action.get("recorded_at")
+    if not s.get("enrollment") and not s.get("owner"):
+        raise Fail("added: the file says somebody signed for the agent, but carries no signature")
+    if key_fp is None:
+        raise Fail("added: no key of the agent signed this action, so nobody can be shown to have let it in")
+    signed, first, known = {}, None, {key_fp}
+    if s.get("enrollment"):
+        keys = s.get("keys") or []
+        first = (keys[0].get("statement") if keys else None) or {}
+        if not _signed_by(first, ENROLL_FIELDS, ENROLL_TYPE):
+            raise Fail("added: the agent's key did not sign an enrollment")
+        _verify_pair("added: the agent's enrollment", first["public_key"], first["pq_public_key"],
+                     keys[0].get("signature"), keys[0].get("pq_signature"), canonical(first))
+        pub = (first["public_key"], first["pq_public_key"])
+        known = {fingerprint(*pub)}
+        for k in keys[1:]:
+            st = k.get("statement") or {}
+            if not _signed_by(st, ROTATE_FIELDS, ROTATE_TYPE) or st["agent_id"] != aid:
+                raise Fail("added: not a rotation of this agent's key")
+            new = (st["new_public_key"], st["new_pq_public_key"])
+            if st["old_key_fingerprint"] != fingerprint(*pub) or st["new_key_fingerprint"] != fingerprint(*new):
+                raise Fail("added: a key rotation does not follow the key before it")
+            _verify_pair("added: a key rotation, by the key before", *pub, k.get("old_signature"),
+                         k.get("old_pq_signature"), canonical(st))
+            _verify_pair("added: a key rotation, by the new key", *new, k.get("signature"), k.get("pq_signature"),
+                         canonical(st))
+            pub = new
+            known.add(fingerprint(*pub))
+        if fingerprint(*pub) != key_fp:
+            raise Fail(f"added: the enrollment leads to key {fingerprint(*pub)}, not to {key_fp} that signed the action")
+        e = s["enrollment"].get("statement") or {}
+        if not _signed_by(e, ENROLLMENT_FIELDS, ENROLLMENT_TYPE):
+            raise Fail("added: not a signed enrollment statement")
+        if e["org_id"] != org_id or first["org_id"] != org_id:
+            raise Fail("added: signed in another organization")
+        if e["enrollment_id"] != first["enrollment_id"]:
+            raise Fail(f"added: the person signed enrollment #{e['enrollment_id']}, the agent's key "
+                       f"enrollment #{first['enrollment_id']}")
+        if e["purpose"] == "rekey" and e["agent_id"] != aid:
+            raise Fail(f"added: the person signed a new key for agent {e['agent_id']}, not for agent {aid}")
+        if e["name"] is not None and e["purpose"] == "new" and e["name"] != first["name"]:
+            raise Fail("added: the person signed for an agent of another name")
+        if e["require_hybrid"] and not first["pq_public_key"]:
+            raise Fail("added: the person asked for a hybrid key, and the agent joined without one")
+        signed["enrollment"] = _session_signed(s["enrollment"], "added")
+    if s.get("owner"):
+        o = s["owner"].get("statement") or {}
+        if not _signed_by(o, OWNER_FIELDS, OWNER_TYPE):
+            raise Fail("owner: not a signed statement of the agent's owner")
+        if o["org_id"] != org_id:
+            raise Fail("owner: signed in another organization")
+        if o["agent_id"] != aid:
+            raise Fail(f"owner: signed for agent {o['agent_id']}, not for agent {aid}")
+        if o["key_fingerprint"] not in known:
+            raise Fail(f"owner: signed for key {o['key_fingerprint']}, which is not a key of this agent here")
+        signed["owner"] = _session_signed(s["owner"], "owner")
+    for kind, label in (("enrollment", "added"), ("owner", "owner")):
+        if kind in signed and isinstance(at, int) and s[kind]["statement"]["issued_at"] > at + CLOCK_SKEW:
+            raise Fail(f"{label}: signed after the action was recorded")
+    return signed, first
+
+
 def _signer_of_passkey(manifest, fp):
     """(user id, role) of the person whose passkey has this fingerprint in a
     signed manifest, or None."""
@@ -1198,6 +1289,7 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
     # 1-2. the signed policy and the agent's rights in it
     manifest = bundle = None
     ref = action.get("release")
+    docs = []
     if ref:
         docs = doc.get("releases") or []
         if not docs:
@@ -1301,6 +1393,33 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
         verified_root = None
         lines.append(f"delegation: none - agent {action['agent_id']} acted on its own rights")
 
+    # 3a. who let the agent in, and who answers for it, when they signed
+    if "sponsor" in doc and doc["sponsor"] is None:
+        lines.append(f"added:      nobody signed for agent {action['agent_id']} - who added it rests on the server's word")
+    elif doc.get("sponsor"):
+        sp = doc["sponsor"]
+        signed, first = check_sponsor(sp, action, org_id, key_fp)
+        who = {}
+        for kind, sfp in signed.items():
+            who[kind] = f"user {sp[kind]['statement']['user_id']} with passkey {sfp}"
+            if manifest is None:
+                continue
+            # in any release of the history: whoever added the agent may have left since
+            found = next(filter(None, (_signer_of_passkey(d["manifest"], sfp) for d in reversed(docs))), None)
+            if found is None:
+                gaps.append(f"{'added' if kind == 'enrollment' else 'owner'}: passkey {sfp} is in no signed manifest - "
+                            f"the standing of the person who signed for the agent rests on the server's word")
+            else:
+                who[kind] = f"{found[1]} {found[0]} with passkey {sfp} (listed in a signed manifest)"
+        if "enrollment" in signed:
+            e, turns = sp["enrollment"]["statement"], len(sp["keys"]) - 1
+            what = f"added as '{first['name']}'" if e["purpose"] == "new" else "given a new key"
+            lines.append(f"added:      agent {action['agent_id']} was {what} by {who['enrollment']} on "
+                         f"{_when(e['issued_at'])}; the agent's own key signed the same enrollment "
+                         f"#{e['enrollment_id']}" + (f", and was rotated {turns} time(s) since" if turns else ""))
+        if "owner" in signed:
+            lines.append(f"owner:      {who['owner']} answers for agent {action['agent_id']}, signed "
+                         f"{_when(sp['owner']['statement']['issued_at'])}")
     # 4. the agent's own signature
     if key_fp:
         lines.append(f"agent:      agent {action['agent_id']} {how} with key {key_fp}")
@@ -1376,6 +1495,9 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
                 end = doc["mandate"].get("ended")
                 if end and end.get("certificate"):
                     _assertion_rp(end["certificate"]["assertion"], rp_id, "task end")
+            for kind, label in (("enrollment", "added"), ("owner", "owner")):
+                if (doc.get("sponsor") or {}).get(kind):
+                    _assertion_rp(doc["sponsor"][kind]["certificate"]["assertion"], rp_id, label)
             lines.append(f"passkeys:   every passkey signature here was made for {rp_id}, the relying party the "
                          f"signed manifest names")
     # 6. the record

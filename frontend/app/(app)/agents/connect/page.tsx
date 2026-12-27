@@ -11,6 +11,7 @@
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EnrollmentSignature } from "@/components/EnrollmentSignature";
 import { EnrollPanel } from "@/components/EnrollPanel";
 import { LoadError } from "@/components/LoadError";
 import { PageHeader } from "@/components/PageHeader";
@@ -183,6 +184,7 @@ export default function ConnectAgentPage() {
                   : t("wizard.rights_none")}{" "}
                 {t("wizard.expires", { time: new Date(issued.expires_at).toLocaleString() })}
               </p>
+              <EnrollmentSignature issued={issued} />
               <EnrollPanel token={issued.token} hybrid={issued.require_hybrid} enrollmentId={issued.id} />
               {issued.attestation?.required && (
                 <div className="field" style={{ margin: 0 }}>

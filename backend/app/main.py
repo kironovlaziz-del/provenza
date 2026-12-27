@@ -32,6 +32,7 @@ from app.api import domain_catalog
 from app.api import discovery
 from app.api import devices
 from app.api import agents
+from app.api import agent_signatures as agent_signatures_api
 from app.api import task_mandates as task_mandates_api
 from app.api import notification_channels
 from app.api import dashboard
@@ -189,6 +190,9 @@ app.include_router(devices.devices_router, prefix=f"{settings.API_V1_STR}/device
 app.include_router(devices.found_router, prefix=f"{settings.API_V1_STR}/agents-found", tags=["discovery"])
 app.include_router(agents.router, prefix=f"{settings.API_V1_STR}/agents", tags=["agent-governance"])
 app.include_router(agent_manifests_api.router, prefix=f"{settings.API_V1_STR}/agent-manifests", tags=["agent-governance"])
+app.include_router(agent_signatures_api.agents, prefix=f"{settings.API_V1_STR}/agents", tags=["agent-governance"])
+app.include_router(agent_signatures_api.enrollments, prefix=f"{settings.API_V1_STR}/agent-enrollment",
+                   tags=["agent-governance"])
 app.include_router(task_mandates_api.router, prefix=f"{settings.API_V1_STR}/agents", tags=["agent-governance"])
 app.include_router(notification_channels.router, prefix=f"{settings.API_V1_STR}/notification-channels", tags=["notifications"])
 app.include_router(dashboard.router, prefix=f"{settings.API_V1_STR}/dashboard", tags=["dashboard"])

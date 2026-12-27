@@ -1,5 +1,245 @@
 {
   "$defs": {
+    "agent_enrollment_statement": {
+      "additionalProperties": false,
+      "description": "what the administrator who issued an enrollment token signs with their session key (docs/proof-of-authority.md)",
+      "properties": {
+        "agent_id": {
+          "description": "the agent that gets a new key (purpose rekey)",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "agent_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allowed_models": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "allowed_tools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enrollment_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "expires_at": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "issued_at": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_delegation_depth": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "null: the agent names itself",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "purpose": {
+          "enum": [
+            "new",
+            "rekey"
+          ]
+        },
+        "require_hybrid": {
+          "type": "boolean"
+        },
+        "role_id": {
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "team_id": {
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "type": {
+          "const": "provenza.agent.enrollment"
+        },
+        "user_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "agent_id",
+        "agent_type",
+        "allowed_models",
+        "allowed_tools",
+        "capabilities",
+        "enrollment_id",
+        "expires_at",
+        "issued_at",
+        "max_delegation_depth",
+        "name",
+        "org_id",
+        "purpose",
+        "require_hybrid",
+        "role_id",
+        "session_id",
+        "team_id",
+        "type",
+        "user_id",
+        "v"
+      ],
+      "type": "object"
+    },
+    "agent_key_proof": {
+      "additionalProperties": false,
+      "description": "how one of the agent's keys came about: the enrollment its first key signed, or a rotation the key before it and the new key both signed",
+      "properties": {
+        "kind": {
+          "enum": [
+            "enrollment",
+            "rekey",
+            "rotation"
+          ]
+        },
+        "old_pq_signature": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "old_signature": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "pq_signature": {
+          "anyOf": [
+            {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signature": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+        },
+        "statement": {
+          "properties": {
+            "challenge": {
+              "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/sha256hex"
+            },
+            "type": {
+              "enum": [
+                "provenza.agent.enroll",
+                "provenza.agent.key_rotation"
+              ]
+            },
+            "v": {
+              "const": 1
+            }
+          },
+          "required": [
+            "challenge",
+            "type",
+            "v"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind",
+        "pq_signature",
+        "signature",
+        "statement"
+      ],
+      "type": "object"
+    },
+    "agent_owner_statement": {
+      "additionalProperties": false,
+      "description": "what the agent's owner signs with their session key, for the agent and its key",
+      "properties": {
+        "agent_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "issued_at": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "key_fingerprint": {
+          "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/fingerprint"
+        },
+        "name": {
+          "type": "string"
+        },
+        "org_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "provenza.agent.owner"
+        },
+        "user_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "v": {
+          "const": 1
+        }
+      },
+      "required": [
+        "agent_id",
+        "issued_at",
+        "key_fingerprint",
+        "name",
+        "org_id",
+        "session_id",
+        "type",
+        "user_id",
+        "v"
+      ],
+      "type": "object"
+    },
     "agent_signature": {
       "additionalProperties": false,
       "properties": {
@@ -1226,6 +1466,97 @@
       "required": [
         "passkeys",
         "role"
+      ],
+      "type": "object"
+    },
+    "sponsor": {
+      "additionalProperties": false,
+      "description": "who let the agent in and who answers for it, signed (docs/proof-of-authority.md)",
+      "properties": {
+        "enrollment": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "the enrollment, signed by the administrator who issued its token",
+              "properties": {
+                "certificate": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/session_certificate"
+                },
+                "passkey": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/passkey"
+                },
+                "session_public_key": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+                },
+                "signature": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+                },
+                "statement": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/agent_enrollment_statement"
+                }
+              },
+              "required": [
+                "certificate",
+                "passkey",
+                "session_public_key",
+                "signature",
+                "statement"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keys": {
+          "description": "the agent's keys from that enrollment to the one that signed this action, oldest first; empty without a signed enrollment",
+          "items": {
+            "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/agent_key_proof"
+          },
+          "type": "array"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "the owner's signature for the agent",
+              "properties": {
+                "certificate": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/session_certificate"
+                },
+                "passkey": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/passkey"
+                },
+                "session_public_key": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+                },
+                "signature": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/b64"
+                },
+                "statement": {
+                  "$ref": "urn:provenza:pvp:1:files/common.schema.json#/$defs/agent_owner_statement"
+                }
+              },
+              "required": [
+                "certificate",
+                "passkey",
+                "session_public_key",
+                "signature",
+                "statement"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "enrollment",
+        "keys",
+        "owner"
       ],
       "type": "object"
     }

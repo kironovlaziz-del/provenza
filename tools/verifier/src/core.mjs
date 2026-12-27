@@ -499,7 +499,7 @@ export const CLOCK_SKEW = 60;
 const MANDATE_FIELDS = ["type", "v", "org_id", "user_id", "session_id", "agent_id", "task", "tools", "valid_hours", "nonce",
   "issued_at"];
 
-const sameKeys = (o, keys) => o && typeof o === "object" && !Array.isArray(o)
+export const sameKeys = (o, keys) => o && typeof o === "object" && !Array.isArray(o)
   && Object.keys(o).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
 
 export function checkMandate(m, action, orgId = null, rootAgentId = null) {
