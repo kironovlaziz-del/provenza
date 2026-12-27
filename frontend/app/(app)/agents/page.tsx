@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { LoadError } from "@/components/LoadError";
 import { apiErrorMessage } from "@/lib/inventory_api";
 import { listAgents, updateAgent } from "@/lib/agent_api";
+import { isTeamAdmin, manages } from "@/lib/team_admin";
 import { stopAgent } from "@/lib/kill_switch_api";
 import { useAuth } from "@/lib/auth";
 import { useConsoleMode } from "@/lib/console_mode";
@@ -40,7 +41,10 @@ export default function AgentsPage() {
   const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const mayStop = isAdmin || user?.role === "approver";
+  const teamAdmin = !isAdmin && isTeamAdmin(user);
+  // who administers teams starts with the agents of those
+  const [mineOnly, setMineOnly] = useState(true);
+  const shown = teamAdmin && mineOnly ? agents.filter((a) => manages(user, a.team_id)) : agents;
   const [mode] = useConsoleMode();
   const simple = mode === "simple";
 
@@ -90,9 +94,9 @@ export default function AgentsPage() {
     <>
       <PageHeader
         title={t("agents.title")}
-        actions={isAdmin ? (
+        actions={isAdmin || teamAdmin ? (
           <>
-            {!simple && <Link href="/agents/new" className="btn btn-sm">{t("agents.register")}</Link>}
+            {isAdmin && !simple && <Link href="/agents/new" className="btn btn-sm">{t("agents.register")}</Link>}
             <Link href="/agents/connect" className="btn btn-primary btn-sm">{t("wizard.title")}</Link>
           </>
         ) : undefined}
@@ -107,6 +111,12 @@ export default function AgentsPage() {
           </div>
         )}
 
+        {teamAdmin && (
+          <label className="u-mb-16" style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 400 }}>
+            <input type="checkbox" style={{ width: "auto" }} checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} />
+            {t("team_admin.mine_only")}
+          </label>
+        )}
         {error && <p className="error-text u-mb-16">{error}</p>}
         <div className="panel">
           <div className="panel-header"><h2>{t("agents.table_title")}</h2></div>
@@ -123,13 +133,13 @@ export default function AgentsPage() {
             </thead>
             <tbody>
               {loading && <tr className="empty-row"><td colSpan={6}>{t("common.loading")}</td></tr>}
-              {!loading && agents.length === 0 && (
+              {!loading && shown.length === 0 && (
                 <tr className="empty-row"><td colSpan={6}>
                   {t("agents.empty")}
-                  {isAdmin && <> <Link href="/agents/connect">{t("wizard.first")} →</Link></>}
+                  {(isAdmin || teamAdmin) && <> <Link href="/agents/connect">{t("wizard.first")} →</Link></>}
                 </td></tr>
               )}
-              {agents.map((a) => (
+              {shown.map((a) => (
                 <tr key={a.id}>
                   <td>
                     <Link href={`/agents/${a.id}`} style={{ fontWeight: 600 }}>{a.name}</Link>
@@ -149,12 +159,12 @@ export default function AgentsPage() {
                   </td>
                   <td className="u-nowrap" style={{ textAlign: "right" }}>
                     {/* active: stop it now; suspended: switch it back on; retired: final, nothing to do */}
-                    {mayStop && a.status === "active" && (
+                    {(manages(user, a.team_id) || user?.role === "approver") && a.status === "active" && (
                       <button className="btn btn-sm btn-danger" disabled={busyId === a.id} onClick={() => handleKill(a)}>
                         {t("agents.kill")}
                       </button>
                     )}
-                    {isAdmin && a.status === "suspended" && (
+                    {manages(user, a.team_id) && a.status === "suspended" && (
                       <button className="btn btn-sm" disabled={busyId === a.id} onClick={() => handleReactivate(a)}>
                         {t("agents.reactivate")}
                       </button>

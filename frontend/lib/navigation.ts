@@ -20,6 +20,7 @@
 // still opens by its address (canOpen does not depend on the mode).
 
 import type { ConsoleMode } from "./console_mode";
+import { TEAM_ADMIN } from "./team_admin";
 
 export type Role = "admin" | "approver" | "user" | "auditor" | "compliance" | string | undefined;
 
@@ -30,6 +31,8 @@ export interface NavPage {
   labelKey: string;
   adminOnly?: boolean;
   reviewOnly?: boolean;
+  /** open to who administers a team too (lib/team_admin.ts) */
+  teamAdmin?: boolean;
   operatorOnly?: boolean;
   /** Behind the section's "More" link instead of a tab of its own. */
   more?: boolean;
@@ -97,7 +100,7 @@ export const SECTIONS: NavSection[] = [
     key: "evidence", labelKey: "nav.evidence", icon: "audit", pages: [
       P("/audit", "audit", { reviewOnly: true }),
       P("/compliance", "compliance", { reviewOnly: true }),
-      P("/kill-switch", "kill_switch", { reviewOnly: true }),
+      P("/kill-switch", "kill_switch", { reviewOnly: true, teamAdmin: true }),
     ],
   },
   {
@@ -164,6 +167,7 @@ export const NAV: NavGroup[] = [{ key: "main", labelKey: "nav.main", sections: S
 
 export function canSee(page: NavPage, role: Role, operator = false): boolean {
   if (page.operatorOnly) return role === "admin" && operator;
+  if (page.teamAdmin && role === TEAM_ADMIN) return true;
   // the oversight roles (auditor, compliance) read what admins read
   if (page.adminOnly) return role === "admin" || OVERSIGHT.includes(role as string);
   if (page.reviewOnly) return role === "admin" || role === "approver" || OVERSIGHT.includes(role as string);
@@ -206,7 +210,7 @@ export function sectionOf(
  *  the Inbox for whoever decides (admins, approvers, auditors, compliance), the
  *  AI list for everybody else. */
 export function homeFor(role: Role, mode: ConsoleMode = "full"): string {
-  if (mode === "simple") return "/agents";
+  if (mode === "simple" || role === TEAM_ADMIN) return "/agents";
   return role === "user" || !role ? "/inventory" : "/inbox";
 }
 

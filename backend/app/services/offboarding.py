@@ -166,7 +166,7 @@ async def sweep_ownerless(db: AsyncSession) -> List[int]:
 
 async def change_owner(db: AsyncSession, actor: User, agent_id: int, owner_user_id: int) -> Agent:
     """An admin names the person accountable for the agent: an active
-    administrator of its organization. The agent is not switched back on: a
+    administrator of its organization, or of its team. The agent is not switched back on: a
     new key and reactivation stay separate decisions. Commits."""
     agent = (await db.execute(select(Agent).where(Agent.id == agent_id, Agent.org_id == actor.org_id)
                               .with_for_update())).scalar_one_or_none()
@@ -177,7 +177,9 @@ async def change_owner(db: AsyncSession, actor: User, agent_id: int, owner_user_
     owner = await db.get(User, owner_user_id)
     if owner is None or owner.org_id != actor.org_id:
         raise api_error(status.HTTP_404_NOT_FOUND, "user.not_found")
-    if owner.status != "active" or owner.role != "admin":
+    from app.services import team_admins
+
+    if owner.status != "active" or (owner.role != "admin" and agent.team_id not in await team_admins.teams_of(db, owner)):
         raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "agent.owner_not_active_admin")
     before = agent.owner_user_id
     if before == owner.id:

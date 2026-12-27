@@ -92,7 +92,8 @@ give out the public key's fingerprint separately from the packages.
 | Tables | with Alembic migrations of its own; the revision is kept in `alembic_version_<name>` |
 | Another way to lift a stop | with terms of its own, signed with the lift |
 | A condition on lifting a stop | it is asked before a person lifts one, and may refuse |
-| Console sections | on the Runtime, Kill Switch and Compliance pages, in the form that lifts a stop, on an agent's page and under the audit key ([below](#console-sections)) |
+| Administrators of a team | people who act as an administrator within the teams it names, for the requests it lets through |
+| Console sections | on the Runtime, Kill Switch, Teams & Roles and Compliance pages, in the form that lifts a stop, on an agent's page and under the audit key ([below](#console-sections)) |
 
 It cannot add pages to the console, or change what is there.
 
@@ -178,6 +179,17 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
   refuse: the signature is checked all the same. It is not asked when a stop
   ends because its agent was retired, nor for a stop that a module lifts by
   itself, as below.
+- **To name administrators of a team**, give an object with
+  `team_admins="package.module:object"`. It has `async teams(db, user) -> [team ids]`,
+  sub-teams included, asked at every request of a person whose role is `user` or
+  `approver`, and `async may(request, db, user, teams) -> bool`, asked where a
+  request needs an administrator and the person is none. Provenza lets nothing
+  through by itself: answer `True` only for requests you know, after checking
+  that what they are about (the agent, the stop, the team in the body) belongs
+  to `teams`, or raise an API error that says why not. These people sign like
+  approvers, so being named ends the sign-in they have; `GET /api/v1/users/me`
+  lists their teams (`admin_teams`) and the console offers them what is theirs.
+  Agents never pass, and lists they read keep to their teams.
 - **To stop and lift with nobody there**, for example to test the kill switch,
   have an administrator sign beforehand what the module may stop and lift, and
   until when (`signing_sessions.verify_signed`). `lift` then lifts without a

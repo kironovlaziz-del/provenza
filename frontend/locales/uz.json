@@ -149,7 +149,8 @@
       "gateways": "Shlyuzlar",
       "audit": "Audit va dalillar",
       "settings": "Sozlamalar"
-    }
+    },
+    "role_team_admin": "jamoa administratori"
   },
   "dashboard": {
     "title": "Boshqaruv paneli",
@@ -3259,7 +3260,8 @@
     "signed": "Imzolangan",
     "unsigned": "Imzolanmagan",
     "signed_hint": "To'xtatgan odam nimani va nega to'xtatganini passkey bilan imzolagan",
-    "unsigned_hint": "Passkey imzosisiz to'xtatilgan"
+    "unsigned_hint": "Passkey imzosisiz to'xtatilgan",
+    "sign_team_admin": "Siz o'z jamoalaringiz agentlarini va jamoalarning o'zini to'xtatib, qayta yoqa olasiz; administrator to'xtatganini administrator bekor qiladi. Ikkalasi ham passkey bilan imzolanadi, shuning uchun bu kirish u bilan tasdiqlangan bo'lishi kerak."
   },
   "risk": {
     "low": "Past",
@@ -4677,5 +4679,8 @@
   },
   "modules": {
     "part_failed": "{{module}} bo'limini ko'rsatib bo'lmadi. Sahifani yangilang; takrorlansa, administratorga ayting."
+  },
+  "team_admin": {
+    "mine_only": "Faqat jamoalarimning agentlari"
   }
 }

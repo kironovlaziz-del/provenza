@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { loginUrl, useAuth } from "@/lib/auth";
 import { useConsoleMode } from "@/lib/console_mode";
 import { canOpen, homeFor } from "@/lib/navigation";
+import { navRole } from "@/lib/team_admin";
 import { DialogHost } from "@/components/Dialog";
 import { ReleaseBanner } from "@/components/ReleaseBanner";
 import { SessionBanner } from "@/components/SessionBanner";
@@ -53,7 +54,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <SessionBanner />
         <ReleaseBanner />
         <SystemHealthBanner />
-        {canOpen(pathname, user.role, !!user.is_operator) ? children : (
+        {canOpen(pathname, navRole(user), !!user.is_operator) ? children : (
           // a page this role does not see (an old link, a typed address): say so
           // instead of rendering it and letting every request be refused
           <div className="content">
@@ -61,7 +62,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <div className="panel-body">
                 <h2 style={{ marginTop: 0, fontSize: 16 }}>{t("nav.no_access_title")}</h2>
                 <p className="hint-text">{t("nav.no_access")}</p>
-                <Link href={homeFor(user.role, mode)} className="btn btn-primary">{t("nav.no_access_home")}</Link>
+                <Link href={homeFor(navRole(user), mode)} className="btn btn-primary">{t("nav.no_access_home")}</Link>
               </div>
             </div>
           </div>

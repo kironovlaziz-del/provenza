@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import type { KeyStatusT } from "@/lib/audit_api";
 import type { KillEventT, LiftWayT } from "@/lib/kill_switch_api";
 import { activeModules } from "@/lib/modules_api";
+import type { TeamT } from "@/lib/teams_api";
 import { installedParts } from "./installed";
 
 /** What each slot tells its parts (who is signed in: useAuth). */
@@ -25,6 +26,8 @@ export interface SlotProps {
   "audit-key": { keys: KeyStatusT; onChange: () => void };
   /** The Kill Switch page, after the stops in force; `events` is a new list whenever the page read them again. */
   "kill-switch": { events: KillEventT[]; onChange: () => void };
+  /** The Teams & Roles page, between the teams and the role templates. */
+  teams: { teams: TeamT[]; onChange: () => void };
   /** The form that lifts a stop, above its button: a part may lift it in a way of its own (null: Provenza's). */
   "stop-lift": { stop: KillEventT; setWay: (way: LiftWayT | null) => void };
 }

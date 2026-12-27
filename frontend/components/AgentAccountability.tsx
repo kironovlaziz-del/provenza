@@ -9,9 +9,10 @@ import { useTranslation } from "react-i18next";
 import { getAccountability, signOwner, type AccountabilityT, type AgentSignatureT } from "@/lib/agent_signatures_api";
 import { useAuth } from "@/lib/auth";
 import { translateApiError } from "@/lib/errors";
+import { manages } from "@/lib/team_admin";
 
-export function AgentAccountability({ agentId, keyFingerprint, retired }:
-  { agentId: number; keyFingerprint?: string | null; retired: boolean }) {
+export function AgentAccountability({ agentId, teamId, keyFingerprint, retired }:
+  { agentId: number; teamId?: number | null; keyFingerprint?: string | null; retired: boolean }) {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const [data, setData] = useState<AccountabilityT | null>(null);
@@ -50,8 +51,8 @@ export function AgentAccountability({ agentId, keyFingerprint, retired }:
     </>
   ) : <span className="pill pill-neutral">{t("sponsor.not_signed")}</span>;
 
-  const canSign = !!data && !retired && !!keyFingerprint && !data.owner.signature && user?.role === "admin"
-    && user.id === data.owner.user_id;
+  const canSign = !!data && !retired && !!keyFingerprint && !data.owner.signature && manages(user, teamId)
+    && user?.id === data.owner.user_id;
 
   return (
     <section className="panel" aria-labelledby="sponsor-title">

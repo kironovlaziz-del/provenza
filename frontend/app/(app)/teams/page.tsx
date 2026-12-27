@@ -17,6 +17,7 @@ import {
   type RoleT, type TeamT,
 } from "@/lib/teams_api";
 import { confirmDialog } from "@/components/Dialog";
+import { ModuleSlot } from "@/modules/slots";
 
 type TeamForm = { id: number | null; name: string; description: string; parent_id: string };
 type RoleForm = {
@@ -240,6 +241,8 @@ export default function TeamsPage() {
             )}
           </div>
         </div>
+
+        <ModuleSlot name="teams" teams={teams} onChange={load} />
 
         {/* ---------------- roles ---------------- */}
         <div className="panel">

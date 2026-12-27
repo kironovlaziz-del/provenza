@@ -149,7 +149,8 @@
       "gateways": "Gateways",
       "audit": "Audit & evidence",
       "settings": "Settings"
-    }
+    },
+    "role_team_admin": "team administrator"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -3259,7 +3260,8 @@
     "signed": "Signed",
     "unsigned": "Not signed",
     "signed_hint": "The person who stopped signed what they stopped and why, with their passkey",
-    "unsigned_hint": "Stopped without a passkey signature"
+    "unsigned_hint": "Stopped without a passkey signature",
+    "sign_team_admin": "You can stop and give back the agents of your teams, and the teams themselves; what an administrator stopped, an administrator lifts. Both are signed with your passkey, so this sign-in must be confirmed with it."
   },
   "risk": {
     "low": "Low",
@@ -4677,5 +4679,8 @@
   },
   "modules": {
     "part_failed": "The {{module}} section could not be shown. Reload the page; if it stays, tell your administrator."
+  },
+  "team_admin": {
+    "mine_only": "Only the agents of my teams"
   }
 }
