@@ -1,5 +1,6 @@
 // Agent enrollment: one-time tokens an admin issues; the agent proves it holds
 // its key (tools/provenza_sign.py enroll). See backend services/enrollment.py.
+import { signEnrollment, type AgentSignatureT } from "./agent_signatures_api";
 import { api } from "./api";
 
 export interface EnrollmentT {
@@ -23,6 +24,12 @@ export interface EnrollmentT {
   max_delegation_depth: number;
   require_hybrid: boolean;
   discovered_agent_id: number | null;
+  /** the administrator who issued it signed it with their passkey */
+  signature?: AgentSignatureT | null;
+  /** the organization wants it signed: it does not work before */
+  signature_required?: boolean;
+  /** why it was not signed as it was issued (an API error) */
+  signature_problem?: unknown;
   /** only in the response that issued it */
   token?: string;
   /** only in the response that issued it: the agent will have to attest */
@@ -48,8 +55,16 @@ export interface EnrollmentInput {
   discovered_agent_id?: number;
 }
 
-export async function issueEnrollment(input: EnrollmentInput) {
-  return (await api.post<EnrollmentT>("/agent-enrollment/tokens", input)).data;
+/** Issue a token, and sign it as its administrator. Without a passkey the
+ *  token is there all the same, not signed (components/EnrollmentSignature). */
+export async function issueEnrollment(input: EnrollmentInput): Promise<EnrollmentT> {
+  const issued = (await api.post<EnrollmentT>("/agent-enrollment/tokens", input)).data;
+  try {
+    return { ...issued, signature: await signEnrollment(issued.id) };
+  } catch (err) {
+    const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+    return { ...issued, signature_problem: detail ?? "agent_signature.failed" };
+  }
 }
 
 export async function listEnrollments() {

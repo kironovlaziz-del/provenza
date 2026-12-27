@@ -6,6 +6,9 @@
 Proof of Authority - one file that shows, for one agent action, the chain of
 authority behind it, every link signed (docs/proof-of-authority.md):
 
+    a person's passkey ──────certify──► the enrollment they let the agent in
+                                         with, which its key then signed; and
+                                         the owner's word for the agent
     a person's passkey ──────certify──► the task they gave the agent, when
                                          the call names one
     administrators' passkeys ──sign──► the policy release in force
@@ -28,6 +31,7 @@ hops, and the task a person gave (its text is what they signed).
 """
 
 import time
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import status
@@ -107,6 +111,13 @@ async def build(db: AsyncSession, org_id: int, action_id: int) -> Dict[str, Any]
            "issued_at": int(time.time()), "receipt": receipt, "releases": releases, "delegation": chain}
     if action.get("mandate"):
         out["mandate"] = await mandate(db, org_id, action["mandate"]["id"])
+    signer = action.get("signed_by") or (action.get("requested") or {}).get("signed_by")
+    if signer:
+        from app.services import agent_signatures
+
+        recorded = datetime.fromtimestamp(action["recorded_at"], timezone.utc) if action.get("recorded_at") else None
+        # null: nobody signed for this agent
+        out["sponsor"] = await agent_signatures.proof(db, org_id, action["agent_id"], signer["public_key"], recorded)
     return out
 
 

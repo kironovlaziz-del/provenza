@@ -14,6 +14,8 @@ export interface IdentitySettings {
   egress_check_max_age_hours?: number;
   /** Every call must name a task a person gave the agent, signed (docs/proof-of-authority.md). */
   require_task_mandate?: boolean;
+  /** An enrollment token works only once the administrator who issued it signed it. */
+  require_signed_enrollment?: boolean;
   /** Every agent attests under this policy unless its role has one; 0 clears it when saving. */
   default_attestation_policy_id?: number | null;
   source?: "default" | "org";
@@ -26,6 +28,8 @@ export interface AgentKeyRow {
   owner_user_id: number | null;
   owner: string | null;
   owner_active: boolean;
+  /** the owner signed for the agent with their passkey */
+  owner_signed_at?: string | null;
   has_public_key: boolean;
   key_last_used_at: string | null;
   key_rotated_at: string | null;
@@ -52,6 +56,7 @@ export async function saveIdentitySettings(s: IdentitySettings) {
     require_confined_egress: s.require_confined_egress,
     egress_check_max_age_hours: s.egress_check_max_age_hours,
     require_task_mandate: s.require_task_mandate,
+    require_signed_enrollment: s.require_signed_enrollment,
     default_attestation_policy_id: s.default_attestation_policy_id,
   });
   return data;

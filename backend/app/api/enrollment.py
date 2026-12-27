@@ -23,7 +23,7 @@ from app.core import rate_limit
 from app.core.database import get_db
 from app.models.user import User, UserRole
 from app.schemas.enrollment import ChallengeIn, EnrollIn, EnrollmentCreate
-from app.services import enrollment
+from app.services import agent_signatures, enrollment
 from app.services.audit_service import AuditService
 
 router = APIRouter()
@@ -39,12 +39,16 @@ async def issue_token(data: EnrollmentCreate, db: AsyncSession = Depends(get_db)
     e, raw = await enrollment.issue(db, current_user.org_id, current_user.id, data.model_dump())
     meta = {k: v for k, v in enrollment.out(e).items() if k not in ("created_at",)}
     await AuditService(db).log(current_user.org_id, current_user.id, "agent_enrollment", e.id, "token_issued", meta)
-    return {**enrollment.out(e), "token": raw, "attestation": await enrollment.attestation_hint(db, e)}
+    return {**enrollment.out(e), "token": raw, "signature": None,
+            "signature_required": await agent_signatures.required(db, current_user.org_id),
+            "attestation": await enrollment.attestation_hint(db, e)}
 
 
 @router.get("/tokens")
 async def list_tokens(db: AsyncSession = Depends(get_db), current_user: User = Depends(_viewer)):
-    return [enrollment.out(e) for e in await enrollment.list_for(db, current_user.org_id)]
+    signed = await agent_signatures.signed_enrollments(db, current_user.org_id)
+    return [{**enrollment.out(e), "signature": agent_signatures.out(signed.get(e.id))}
+            for e in await enrollment.list_for(db, current_user.org_id)]
 
 
 @router.post("/tokens/{enrollment_id}/revoke")

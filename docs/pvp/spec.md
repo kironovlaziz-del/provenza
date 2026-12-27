@@ -500,6 +500,36 @@ certificate and the passkey, and - once it ended - `ended`: the end
 statement, or the statement of the task that replaced it, with the same
 proof. The task stopped being in force at that statement's `issued_at`.
 
+It also carries `sponsor`: who let the acting agent in, and who answers for
+it, or `null` when nobody signed; the member is absent when no key of the
+agent signed the action. `enrollment` is the enrollment the administrator
+signed (the same members as `mandate`'s proof), `keys` how the agent's key
+came about since - the `provenza.agent.enroll` statement its first key
+signed, then each `provenza.agent.key_rotation` the key before
+(`old_signature`) and the new key (`signature`) signed - and `owner` what its
+owner at the time signed, or `null`:
+
+```json
+{"type": "provenza.agent.enrollment", "v": 1, "org_id": 1, "user_id": 1, "session_id": "…",
+ "enrollment_id": 12, "purpose": "new", "agent_id": null, "name": "invoices",
+ "agent_type": "custom", "team_id": null, "role_id": null, "capabilities": [],
+ "allowed_tools": ["db.read"], "allowed_models": [], "max_delegation_depth": 3,
+ "require_hybrid": true, "expires_at": 1760086400, "issued_at": 1760000000}
+
+{"type": "provenza.agent.owner", "v": 1, "org_id": 1, "user_id": 1, "session_id": "…",
+ "agent_id": 2, "name": "invoices", "key_fingerprint": "SHA256:…", "issued_at": 1760000000}
+```
+
+A verifier accepts it when both statements verify as a task does; the
+enrollment's `enrollment_id` (and `name`, unless `null`; and for `purpose`
+`rekey` the `agent_id`) is what the agent's key signed; `keys` lead without a
+break to the key that signed the action; `owner` names this agent and one of
+those keys; and neither was signed after the action. `POST
+/api/v1/agent-enrollment/tokens/{id}/statement` and `…/sign`, and `POST
+/api/v1/agents/{id}/owner/statement` and `…/sign`, make them. With the
+organization's `require_signed_enrollment` on, an enrollment nobody signed is
+refused (`enrollment.not_signed`).
+
 **`receipt`** (`GET /api/v1/pvp/receipts/{action_id}`) is valid offline when
 all of the following hold:
 

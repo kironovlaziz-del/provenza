@@ -176,12 +176,22 @@ async def challenge(db: AsyncSession, raw: str) -> Dict[str, Any]:
     e = await _usable(db, raw, lock=True)
     e.challenge = secrets.token_hex(32)
     e.challenge_expires_at = _now() + CHALLENGE_TTL
+    if await _unsigned(db, e):     # before the agent makes a key for nothing
+        await db.commit()
+        raise api_error(status.HTTP_403_FORBIDDEN, "enrollment.not_signed")
     hybrid = await _pq_required(db, e.org_id, e)
     attestation = await attestation_hint(db, e)
     await db.commit()
     return {"enrollment_id": e.id, "org_id": e.org_id, "purpose": e.purpose, "challenge": e.challenge,
             "expires_at": e.challenge_expires_at.isoformat(), "name": e.name, "require_hybrid": hybrid,
             "agent_id": e.agent_id, "attestation": attestation}
+
+
+async def _unsigned(db: AsyncSession, e: AgentEnrollment) -> bool:
+    """The organization wants the administrator's signature, and there is none."""
+    from app.services import agent_signatures
+
+    return await agent_signatures.required(db, e.org_id) and await agent_signatures.of_enrollment(db, e.id) is None
 
 
 async def attestation_hint(db: AsyncSession, e: AgentEnrollment) -> Optional[Dict[str, Any]]:
@@ -248,6 +258,9 @@ async def enroll(db: AsyncSession, raw: str, *, public_key: str, pq_public_key: 
     if not _same(expected, challenge_value) or expires is None or expires <= _now():
         await db.commit()
         raise api_error(status.HTTP_401_UNAUTHORIZED, "enrollment.bad_challenge")
+    if await _unsigned(db, e):
+        await db.commit()
+        raise api_error(status.HTTP_403_FORBIDDEN, "enrollment.not_signed")
     target = None
     if e.purpose == "rekey":
         target = (await db.execute(
@@ -336,10 +349,15 @@ async def enroll(db: AsyncSession, raw: str, *, public_key: str, pq_public_key: 
     await db.flush()
     if e.discovered_agent_id and e.purpose == "new":
         await _link_found(db, e)
+    from app.services import agent_signatures
+
+    signed = await agent_signatures.of_enrollment(db, e.id)
     fp = sig.key_fingerprint(public_key, pq_public_key)
     await AuditService(db).log(e.org_id, e.created_by, "agent", agent.id,
                                "agent_enrolled" if e.purpose == "new" else "agent_rekeyed",
-                               {"enrollment_id": e.id, "key_fingerprint": fp, "proof": "signed_challenge"})
+                               {"enrollment_id": e.id, "key_fingerprint": fp, "proof": "signed_challenge",
+                                # who let it in, by their own signature (services/agent_signatures.py)
+                                "enrollment_statement_sha256": signed.statement_sha256 if signed else None})
     if e.purpose == "new":
         from app.services.agent_network import ensure_agent_workload
 

@@ -18,6 +18,7 @@ import {
   type IdentitySettings,
 } from "@/lib/agent_identity_api";
 import Link from "next/link";
+import { signOwner } from "@/lib/agent_signatures_api";
 import { listEnrollments, revokeEnrollment, type EnrollmentT } from "@/lib/enrollment_api";
 import { confirmDialog } from "@/components/Dialog";
 import { listUsers } from "@/lib/api";
@@ -58,7 +59,9 @@ function EnrollmentTokens({ isAdmin }: { isAdmin: boolean }) {
                   {r.purpose === "rekey" ? t("enroll.for_rekey", { id: r.agent_id }) : (r.name || t("enroll.for_new"))}
                   {r.purpose === "new" && r.agent_id && <div className="hint-text"><Link href={`/agents/${r.agent_id}`}>#{r.agent_id}</Link></div>}
                 </td>
-                <td data-label={t("enroll.col_state")}><span className={`pill ${STATE[r.state] ?? "pill-neutral"}`}>{t(`enroll.state_${r.state}`)}</span></td>
+                <td data-label={t("enroll.col_state")}><span className={`pill ${STATE[r.state] ?? "pill-neutral"}`}>{t(`enroll.state_${r.state}`)}</span>
+                  {r.signature && <> <span className="pill pill-low">✓ {t("sponsor.signed")}</span></>}
+                </td>
                 <td data-label={t("enroll.col_expires")} className="mono" style={{ fontSize: 12 }}>{new Date(r.expires_at).toLocaleString(i18n.language)}</td>
                 {isAdmin && (
                   <td>
@@ -281,6 +284,13 @@ export default function AgentIdentityPage() {
                     </td>
                     <td style={{ fontSize: 12 }}>
                       {a.owner_active ? a.owner : <span style={{ color: "#ef4444" }}>{t("identity.no_active_owner", "no active owner - stopped until an admin names one")}</span>}
+                      {a.owner_active && (
+                        <div style={{ marginTop: 4 }}>
+                          <span className={`pill ${a.owner_signed_at ? "pill-low" : "pill-neutral"}`}>
+                            {a.owner_signed_at ? `✓ ${t("sponsor.signed")}` : t("sponsor.not_signed")}
+                          </span>
+                        </div>
+                      )}
                       {isAdmin && a.status !== "retired" && admins.length > 0 && (
                         <div style={{ marginTop: 4 }}>
                           <select aria-label={t("identity.change_owner", "Change owner")} disabled={busy}
@@ -289,7 +299,11 @@ export default function AgentIdentityPage() {
                               const id = Number(e.target.value);
                               if (!id || id === a.owner_user_id) return;
                               if (await confirmDialog(t("identity.confirm_owner", "Make this administrator accountable for the agent? It is not switched back on: issue a new key and reactivate it yourself.")))
-                                run(() => changeOwner(a.agent_id, id), t("identity.owner_changed", "Owner changed"));
+                                run(async () => {
+                                  await changeOwner(a.agent_id, id);
+                                  // taking it on oneself is signed at once; another owner signs on the agent's page
+                                  if (id === user?.id) await signOwner(a.agent_id).catch(() => undefined);
+                                }, t("identity.owner_changed", "Owner changed"));
                             }}
                             style={{ fontSize: 12, padding: "2px 4px", width: "auto" }}>
                             <option value="" disabled>{t("identity.change_owner", "Change owner")}</option>
@@ -404,6 +418,16 @@ export default function AgentIdentityPage() {
                 <strong>{t("identity.require_task")}</strong>
                 <span className="hint-text" style={{ display: "block", fontSize: 12 }}>
                   {t("identity.require_task_hint")}
+                </span>
+              </span>
+            </label>
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 14 }}>
+              <input type="checkbox" checked={!!form.require_signed_enrollment} disabled={!isAdmin}
+                onChange={(e) => setForm({ ...form, require_signed_enrollment: e.target.checked })} style={{ width: "auto", marginTop: 3 }} />
+              <span>
+                <strong>{t("identity.require_signed")}</strong>
+                <span className="hint-text" style={{ display: "block", fontSize: 12 }}>
+                  {t("identity.require_signed_hint")}
                 </span>
               </span>
             </label>

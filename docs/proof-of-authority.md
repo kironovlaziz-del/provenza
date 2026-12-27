@@ -7,6 +7,8 @@ every link signed, and a standalone tool checks the file offline without
 trusting the Provenza server.
 
 ```
+a person's passkey ──────certify──► the enrollment they let the agent in with
+                                     (the agent's own key signs the same one)
 a person's passkey ──────certify──► the task they gave the agent
 administrators' passkeys ──sign──► the policy release in force
                                      (its bundle: the agent's rights and
@@ -20,6 +22,47 @@ the audit key ───────────sign─────► the checkp
 
 A **completeness report** goes with it: every action of one agent over a
 period, shown to be all of them.
+
+## Who added the agent
+
+Every agent has a person behind it: the administrator who added it, and the
+one who is accountable for it now. Both can say so in their own signature,
+so that it does not rest on the server's word.
+
+- **Adding an agent.** When an administrator issues an enrollment token
+  (**AI agents → Connect an agent**, or the full form), their browser signs
+  what the token is for - the agent's name, its rights, until when - with
+  the session key their passkey certified, as it signs an approval. The
+  agent then joins by signing the same enrollment with its own key
+  ([enrollment](agent-signing.md)). So the chain is: a person's passkey, the
+  enrollment, the agent's key. A new key for an agent that lost its own is
+  let in the same way.
+- **Answering for an agent that is there.** On the agent's page, under **Who
+  answers for it**, its accountable owner can press **Sign for this agent**:
+  an agent added before this existed, or one handed over to them. They sign
+  for the agent and the key it has at that moment. It does not claim that
+  they added it: who added an agent is never signed after the fact. When the
+  owner changes, the signature of the one before no longer counts for the
+  agent.
+
+Signing is optional. An administrator without a passkey, or a script that
+issues tokens through the API, adds agents as before; the agent's page, the
+audit log and the proof then say that nobody signed. With **Agent identity →
+Require signed enrollments** on, a token works only once the administrator who
+issued it signed it, and no agent or key is registered without a token
+(agents that are already there keep working). The setting is part of the
+[signed policy](policies.md): once a release has it on, only a release turns it
+off.
+
+The audit log records who issued the token, who signed it (`signed`, with the
+statement's SHA-256 and the passkey's fingerprint), the agent that joined with
+it (`agent_enrolled`, with the same SHA-256), each change of owner and each
+owner's signature (`owner_signed`).
+
+What it shows is that the passkey of that person signed exactly this. That
+they read it with care, it cannot show. The rights in it are those of the
+token when it was signed; what the agent may do at the time of an action is
+what the signed policy release says.
 
 ## A task from a person
 
@@ -118,6 +161,7 @@ VERIFIED  proof of authority for action 41 (db.read, allowed) of agent 2
           rights:     the signed policy gives agent 2 the tool db.read; its key SHA256:MnJ8… is the one in the signed manifest
           tool:       definition 3f9c1a07d2b84e65 (computed by the Provenza mcp_gateway) is the one the signed Tool Registry pins for db.read
           delegation: agent 1 -> agent 2 (hop 7, signed by SHA256:NDWC…)
+          added:      agent 2 was added as 'invoices' by admin 1 with passkey SHA256:jLXU… (listed in a signed manifest) on 2026-11-02 08:14:40 UTC; the agent's own key signed the same enrollment #12
           agent:      agent 2 signed the request for this call with key SHA256:MnJ8…
           approval:   approved by approver 3 with passkey SHA256:Q2xk… (listed in the signed manifest)
           record:     sealed in seal 12; checkpoint of 2048 records of organization 1 signed by SHA256:3kJC…
@@ -132,6 +176,8 @@ What each line checks:
 | **rights** | For an allowed action, the signed bundle has the agent active and the tool in its allowed tools. The agent's key is the one the signed manifest lists. |
 | **tool** | When the evidence names the tool's definition (`tool_definition`): its digest - computed by the gateway or proxy that fetched the definition, or reported by the agent - against the digest the signed release's Tool Registry pins for the tool (exact name first, else the longest matching pattern). An allowed call whose digest differs, or that has none, while the signed registry enforces a pin, is a failure. A refused call shows the two digests. Without a signed release the pin compared is the one the server recorded. |
 | **delegation** | Each hop that brought the agent into its chain is signed by the delegating agent's key, and that key is in the signed manifest. A hop signed for another chain is a failure. A hop that names its tools passes this one on, and for an allowed action the grant had not expired (`expires_in` from its signed `issued_at`). A task given to the root of the chain counts only for the root reached through those hops. |
+| **added** | When a person signed for the enrollment: their session key signed it and their passkey certified that key; the agent's key signed an enrollment with the same number, name and organization; and each rotation since is signed by the key before and by the new one, up to the key that signed this action. The person's passkey is looked for in every signed manifest of the history, as they may have left since. When nobody signed, the line says so. |
+| **owner** | When the agent's owner at the time had signed for it: the same signature check, for this agent and one of those keys, before the action. |
 | **agent** | The agent's own signature: on its action record (SDKs), or on the request for this call when a Provenza gateway executed it (agent mode signs each MCP call). |
 | **witness** | When an egress proxy sent the call: its signed receipt names exactly this action (part of the receipt check), and its key is the one the signed manifest lists for a proxy. |
 | **approval** | When a person approved the call: the receipt's signed approval (session key certified by passkey), and that passkey is listed in the signed manifest. When the call came with the state it depends on (`state` in the evidence), the person approved it in exactly that state: the approval's signed `state_sha256` is the evidence's - and, when the agent reported the state, the hash it signed in its request. |
@@ -153,6 +199,8 @@ and the first line reads `VERIFIED, WITH GAPS`:
 - `task` - the passkey of the person who gave the task is not in the signed
   manifest (added after the release): who they are rests on the server's
   word. The next signed release lists it.
+- `added`, `owner` - the passkey of the person who signed for the agent is in
+  no signed manifest of the history: who they are rests on the server's word.
 - `witness` - the proxy's key is not in the signed manifest (registered
   after the release): which proxy signed rests on the server's word.
 - `passkeys` - a signed manifest in the file names no relying party (a
@@ -227,6 +275,7 @@ the command to check it: [its README](../sdk/testdata/authority/README.md)):
 | `receipt-proxy-witness.json` | a call the egress proxy sent with the credential it holds, with the proxy's own signed receipt (`witness`) |
 | `proof-of-authority-proxy-witness.json` | the same call's Proof of Authority: the proxy's key is the one the signed manifest lists |
 | `completeness.json` | every action of one agent over a period |
+| `proof-of-authority-agent-added.json` | who let the agent in: an administrator signed its enrollment, the agent's key signed the same one and was rotated once since, and its owner signed for it |
 | `proof-of-authority-two-releases.json` | a history of two releases: #2 adds a second administrator's passkey and is signed with the one release #1 lists |
 
 The trust anchors to give the tool are in `sdk/testdata/authority-vectors.json`
@@ -306,6 +355,10 @@ proxy). They are test keys: never use them for anything real.
   by an older SDK, or before chains were bound) still verifies, with that link
   named as resting on the server's word. Hops after the first name their
   chain in what is signed, and a hop of another chain is refused.
+- **An enrollment token is a bearer token.** The person signs what it is
+  for, not which key will use it: whoever holds the token first joins with it.
+  The agent's fingerprint, checked where it runs, says it is the one you
+  meant; its owner can then sign for that very key.
 - **Server-generated keys are not evidence** of the agent
   ([security model](security-model.md)). Re-enroll such agents with their
   own keys.

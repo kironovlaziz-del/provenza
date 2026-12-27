@@ -47,7 +47,8 @@ from app.models.user import User
 # can sign may act. An admin can relax either per organization (the UI warns).
 DEFAULTS = {"require_agent_key": True, "rotation_grace_minutes": 60, "require_pq_signatures": False,
             "allow_direct_registration": False, "require_confined_egress": False, "egress_check_max_age_hours": 24,
-            "default_attestation_policy_id": None, "require_task_mandate": False}
+            "default_attestation_policy_id": None, "require_task_mandate": False,
+            "require_signed_enrollment": False}
 LAST_USED_RESOLUTION = timedelta(minutes=1)
 IMPERSONATION_INCIDENT = "agent_impersonation_attempt"
 
@@ -149,7 +150,8 @@ def _aware(dt: Optional[datetime]) -> Optional[datetime]:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-STRICT_TRUE = ("require_agent_key", "require_pq_signatures", "require_confined_egress", "require_task_mandate")
+STRICT_TRUE = ("require_agent_key", "require_pq_signatures", "require_confined_egress", "require_task_mandate",
+               "require_signed_enrollment")
 STRICT_MIN = ("rotation_grace_minutes", "egress_check_max_age_hours")
 
 
@@ -187,7 +189,8 @@ async def working_settings(db: AsyncSession, org_id: int) -> dict:
             "require_confined_egress": bool(row.require_confined_egress),
             "egress_check_max_age_hours": row.egress_check_max_age_hours or 24,
             "default_attestation_policy_id": row.default_attestation_policy_id,
-            "require_task_mandate": bool(row.require_task_mandate), "source": "org"}
+            "require_task_mandate": bool(row.require_task_mandate),
+            "require_signed_enrollment": bool(row.require_signed_enrollment), "source": "org"}
 
 
 async def keyless_refused(db: AsyncSession, agent: Agent) -> bool:
@@ -390,6 +393,9 @@ class AgentIdentityService:
         owners = {u.id: u for u in (await self.db.execute(
             select(User).where(User.org_id == org_id)
         )).scalars().all()}
+        from app.services import agent_signatures
+
+        signed = await agent_signatures.overview(self.db, org_id, list(agents))
         rows = []
         for a in agents:
             owner = owners.get(a.owner_user_id) if a.owner_user_id else None
@@ -399,6 +405,7 @@ class AgentIdentityService:
                 "owner_user_id": a.owner_user_id,
                 "owner": (owner.email if owner is not None and hasattr(owner, "email") else None),
                 "owner_active": owner is not None and owner.status == "active",
+                "owner_signed_at": (signed[a.id]["owner"]["signature"] or {}).get("signed_at"),
                 "has_public_key": bool(a.public_key),
                 "key_last_used_at": a.api_key_last_used_at, "key_rotated_at": a.api_key_rotated_at,
                 "key_revoked_at": a.api_key_revoked_at,

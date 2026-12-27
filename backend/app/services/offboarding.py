@@ -183,7 +183,7 @@ async def change_owner(db: AsyncSession, actor: User, agent_id: int, owner_user_
     if before == owner.id:
         await db.commit()
         return agent
-    agent.owner_user_id = owner.id
+    agent.owner_user_id, agent.owner_changed_at = owner.id, datetime.now(timezone.utc)
     await db.flush()
     await AuditService(db).log(actor.org_id, actor.id, "agent", agent.id, "owner_changed",
                                {"from": before, "to": owner.id})   # commits
