@@ -14,7 +14,7 @@ vi.mock("@/lib/agent_api", () => ({
     pq_public_key: null, capabilities: [], allowed_tools: [], allowed_models: [], max_delegation_depth: 1,
     role_id: null, team_id: null, created_at: "2026-12-01T00:00:00Z" }),
   listAgentActions: async () => [], listSigningKeys: async () => [], listKeyRevocations: async () => [],
-  listGatewayTools: async () => [], updateAgent: vi.fn(), killAgent: vi.fn(), downloadAgentManifest: vi.fn(),
+  listGatewayTools: async () => [], updateAgent: vi.fn(), downloadAgentManifest: vi.fn(),
   revokeSigningKey: vi.fn(), setSigningKey: vi.fn(),
 }));
 vi.mock("@/lib/agent_identity_api", () => ({ getIdentityOverview: async () => ({ agents: [], settings: {} }) }));

@@ -40,12 +40,16 @@ enforcement points themselves.
 
 ## Engaging
 
-`POST /api/v1/kill-switch/events` (admin):
+`POST /api/v1/kill-switch/events`:
 
 ```json
 {"scope": "team", "target_id": 7, "reason": "unexpected payouts", "terminate_chains": true}
 ```
 
+- **Administrators** stop at every level. **Approvers** stop an agent or a team,
+  so whoever is on duty need not look for an administrator first; an
+  organization-wide stop is refused to them (`403 kill_switch.admin_only`), and
+  lifting stays with administrators.
 - `reason` is required (3-2000 characters).
 - `agent` / `team` need `target_id`; the organization-wide levels take none and
   must repeat the scope in `confirm` (`"confirm": "org_traffic"`) - the page
@@ -53,9 +57,10 @@ enforcement points themselves.
 - The same stop twice (same level and target) is refused
   (`409 kill_switch.already_active`); a stop at another level is allowed, so
   you can escalate from a team to all traffic.
-- `POST /api/v1/agents/{id}/kill` (the agent pages' **Kill**) is the same as
-  an agent-level stop and returns its `event_id`; killing again returns the
-  stop already in force.
+- The agent pages' **Kill** makes an agent-level stop the same way.
+  `POST /api/v1/agents/{id}/kill` (admin) is a shortcut to one without a
+  signature: it returns its `event_id`, and killing again returns the stop
+  already in force.
 - `org_traffic` also fails AI requests that were queued before the stop; they
   are not resumed when it is lifted.
 - Notifications are sent with at most a few seconds' wait, so a slow channel
@@ -67,6 +72,35 @@ The event records what it changed:
 {"agents": [{"id": 12, "name": "billing-bot", "status": "active"}], "chains": [301], "team_ids": [7, 9]}
 ```
 
+### Signing a stop
+
+A stop is signed like a [lift](#lifting), with the session key that the
+person's passkey certified when they confirmed their sign-in, so in the moment
+it is one click:
+
+```text
+POST /api/v1/kill-switch/events/statement   {"scope", "target_id", "reason", "terminate_chains"}  -> {"statement": {...}}
+POST /api/v1/kill-switch/events             the same, with "statement" and "signature"
+```
+
+```json
+{"type": "provenza.stop.engage", "v": 1, "org_id": 7, "user_id": 3, "session_id": "...",
+ "scope": "team", "agent_id": null, "team_id": 7, "reason": "unexpected payouts",
+ "terminate_chains": true, "issued_at": 1796500000}
+```
+
+- An **approver's** stop must be signed (`403 session.not_certified` until the
+  sign-in is confirmed with a passkey).
+- An **administrator's** stop is signed when it can be. Without `statement` and
+  `signature` it goes ahead all the same: a stop must never wait for a lost
+  key. The console waits at most three seconds for the signature, then stops
+  without it. A signature that is sent must be right, or the stop is refused.
+- One signature makes one stop (`409 kill_switch.signature_used`).
+
+The proof is kept on the event (`engage_proof`, in the form of `lift_proof`
+below). The audit record says `signed: true` with the statement's SHA-256, or
+`signed: false`; the page shows *Signed* or *Not signed* on each stop.
+
 A stop needs no signed [policy release](pvp/edge.md#31-signed-policy-releases):
 the agents' changed status is not counted among the changes that wait for a
 signature. Do not sign a release while a stop is in force if you can wait. It
@@ -77,8 +111,7 @@ lift until another release is signed; the *Signed policy* panel warns of that.
 
 Lifting is signed, like a [release from quarantine](containment.md): the
 administrator's session key, which their passkey certified when they signed
-in, signs a statement that names this stop and the reason. Stopping is not
-signed: a stop must never wait for anything.
+in, signs a statement that names this stop and the reason.
 
 ```text
 POST /api/v1/kill-switch/events/{id}/lift/statement   {"reason": "..."}           -> {"statement": {...}}

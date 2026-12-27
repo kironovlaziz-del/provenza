@@ -128,7 +128,8 @@ not come up ([self-hosting](self-hosting.md)).
   metadata only, inside the agent's own trace when it sends one
   ([docs](opentelemetry.md)).
 - **Kill switch** in levels: agent → team → all agents → all AI traffic, with
-  exact undo ([docs](kill-switch.md)).
+  exact undo; an approver can stop an agent or a team, signed with a passkey
+  ([docs](kill-switch.md)).
 - **SDKs** for [Python](../sdk/python/README.md), [JavaScript](../sdk/js/README.md) and
   [Go](../sdk/go/README.md).
 

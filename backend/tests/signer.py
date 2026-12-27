@@ -123,3 +123,16 @@ async def lift_stop(client, token: str, event_id: int, reason=None):
     st = r.json()["statement"]
     return await client.post(base, json={"reason": reason, "statement": st, "signature": s.sign(st)},
                              headers=auth(token))
+
+
+async def stop(client, token: str, **body):
+    """Stop as an approver's web interface does: the statement naming what is
+    stopped and why, signed with the session key. The response of the
+    statement call when it refuses, else of the stop."""
+    s = await signer(client, token)
+    base = "/api/v1/kill-switch/events"
+    r = await client.post(base + "/statement", json=body, headers=auth(token))
+    if r.status_code != 200:
+        return r
+    st = r.json()["statement"]
+    return await client.post(base, json={**body, "statement": st, "signature": s.sign(st)}, headers=auth(token))

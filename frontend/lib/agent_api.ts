@@ -77,14 +77,6 @@ export async function updateAgent(
   return data;
 }
 
-export async function killAgent(id: number, reason: string, cascade = true) {
-  const { data } = await api.post<{ agents_stopped: number[]; chains_terminated: number }>(
-    `/agents/${id}/kill`,
-    { reason, cascade }
-  );
-  return data;
-}
-
 // ---- Delegation chains ----
 export async function listChains() {
   const { data } = await api.get<Page<DelegationChainT>>("/agents/delegation-chains/");

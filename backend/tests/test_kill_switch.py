@@ -87,7 +87,7 @@ async def test_agent_stop_and_undo(client, admin_token, approver_token, db_sessi
     db_session.add(chain)
     await db_session.flush()
 
-    # admin only; a reason is required
+    # an approver only signed (test_an_approver_stops_signed); a reason is required
     assert (await _stop(client, approver_token, "agent", a["id"])).status_code == 403
     r = await _stop(client, admin_token, "agent", a["id"], reason="  ")
     assert r.status_code == 422

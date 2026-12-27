@@ -541,7 +541,8 @@ async def kill_agent(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.admin)),
 ):
-    """Stop one agent: a kill-switch event at agent level (see /kill-switch)."""
+    """Stop one agent: a kill-switch event at agent level (see /kill-switch),
+    without a signature. POST /kill-switch/events also takes a signed one."""
     from app.services import kill_switch
 
     reg = AgentRegistry(db)
@@ -552,7 +553,7 @@ async def kill_agent(
     await AuditService(db).log(
         current_user.org_id, current_user.id, "agent", agent_id, "killed",
         {"reason": data.reason, "cascade": data.cascade, "chains_terminated": terminated,
-         "kill_switch_event_id": event.id},
+         "kill_switch_event_id": event.id, "signed": event.engage_proof is not None},
     )
     await kill_switch.notify(db, event, lifted=False)
     return AgentKillResponse(agents_stopped=stopped, chains_terminated=terminated, event_id=event.id)

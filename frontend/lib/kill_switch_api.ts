@@ -28,6 +28,8 @@ export interface KillEventT {
   created_at: string;
   created_by: number | null;
   created_by_email: string | null;
+  /** the signed stop, like lift_proof; none for a stop made without a signature */
+  engage_proof?: Record<string, unknown> | null;
   lifted_at: string | null;
   lifted_by: number | null;
   lifted_by_email: string | null;
@@ -61,15 +63,51 @@ export async function killEvents(limit = 100) {
   return data;
 }
 
-export async function stopScope(input: {
+export interface StopInput {
   scope: KillScope;
   target_id?: number | null;
   reason: string;
   confirm?: string;
   terminate_chains?: boolean;
-}) {
-  const { data } = await api.post<KillEventT>("/kill-switch/events", input);
-  return data;
+}
+
+/** How long an administrator's stop waits for its signature. */
+export const SIGN_WAIT_MS = 3000;
+
+async function signedStop(input: StopInput) {
+  const { data } = await api.post<{ statement: Record<string, unknown> }>("/kill-switch/events/statement", input);
+  return { statement: data.statement, signature: await signStatement(data.statement) };
+}
+
+const statusOf = (err: unknown) => (err as { response?: { status?: number } })?.response?.status;
+
+/** Stop. An approver's stop is signed with this session's key. So is an
+ *  administrator's when the key is there; when signing fails or takes long,
+ *  theirs goes ahead without it - a stop must not wait for a key. */
+export async function stopScope(input: StopInput, mayGoUnsigned: boolean) {
+  const send = async (signed: object) => (await api.post<KillEventT>("/kill-switch/events", { ...input, ...signed })).data;
+  if (!mayGoUnsigned) return send(await signedStop(input));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SIGN_WAIT_MS); });
+  const signed = await Promise.race([signedStop(input).catch(() => null), late]);
+  clearTimeout(timer);
+  if (!signed) return send({});
+  try {
+    return await send(signed);
+  } catch (err) {
+    // the server did not take the signature (nothing was stopped): without it
+    if (statusOf(err) === 403 || statusOf(err) === 422) return send({});
+    throw err;
+  }
+}
+
+/** The Kill button on the agent pages: one agent, with its delegation chains. */
+export function stopAgent(id: number, reason: string, mayGoUnsigned: boolean) {
+  const given = reason.trim();
+  return stopScope({
+    scope: "agent", target_id: id, terminate_chains: true,
+    reason: given.length >= 3 ? given : given ? `Agent stopped (${given})` : "Agent stopped (no reason given)",
+  }, mayGoUnsigned);
 }
 
 /** Another way to lift a stop, from a module's part of the form (modules/slots.tsx). */
@@ -90,7 +128,7 @@ export async function signStatement(statement: Record<string, unknown>) {
 }
 
 /** Lifting is signed with this session's key, like a release from quarantine:
- *  the statement names the stop and the reason. Stopping is not signed. */
+ *  the statement names the stop and the reason. */
 export async function liftStop(id: number, reason?: string) {
   const base = `/kill-switch/events/${id}/lift`;
   const body = { reason: reason || null };
