@@ -215,10 +215,11 @@ export function TopBar() {
               <span className="appbar-protect-text">{t(`nav.simple.protection_${protection}`)}</span>
             </Link>
           )}
-          {role === "admin" && (
-            <Link href="/kill-switch" className="appbar-stop" title={t("nav.stop_all_hint")}>
+          {(role === "admin" || role === "approver") && (
+            <Link href="/kill-switch" className="appbar-stop"
+              title={t(role === "admin" ? "nav.stop_all_hint" : "nav.stop_hint")}>
               <Icon name="stop" size={15} />
-              <span className="appbar-stop-text">{t("nav.stop_all")}</span>
+              <span className="appbar-stop-text">{t(role === "admin" ? "nav.stop_all" : "nav.stop")}</span>
             </Link>
           )}
           {simple && reviewer && (

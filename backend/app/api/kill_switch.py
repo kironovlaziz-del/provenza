@@ -7,7 +7,8 @@ Kill switch (services/kill_switch.py).
 
     GET  /kill-switch              what is stopped now, agents by status
     GET  /kill-switch/events       history, active stops first
-    POST /kill-switch/events       stop: scope agent|team|all_agents|org_traffic (admin)
+    POST /kill-switch/events/statement   what the session key signs to stop (admin, approver)
+    POST /kill-switch/events       stop: scope agent|team (admin, approver) |all_agents|org_traffic (admin)
     POST /kill-switch/events/{id}/lift/statement   what the session key signs to undo it (admin)
     POST /kill-switch/events/{id}/lift   undo that stop, signed (admin)
     GET  /kill-switch/events/{id}/receipt   what the stop reached, and who acknowledged it
@@ -19,7 +20,8 @@ Kill switch (services/kill_switch.py).
 
 Organization-wide stops must repeat the scope in `confirm`, so a stray
 call cannot stop the whole organization. Lifting is signed with the
-administrator's session key, certified by their passkey; stopping is not.
+administrator's session key, certified by their passkey. So is an approver's
+stop; an administrator may stop without a signature, and the audit log says so.
 """
 
 from typing import Optional
@@ -49,6 +51,13 @@ class StopIn(BaseModel):
     terminate_chains: bool = True
 
 
+class SignedStopIn(StopIn):
+    # the statement from POST /events/statement with the session key's signature;
+    # an administrator may leave both out
+    statement: Optional[dict] = None
+    signature: Optional[str] = Field(default=None, max_length=200)
+
+
 class LiftStatementIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reason: Optional[str] = Field(default=None, max_length=2000)
@@ -71,14 +80,26 @@ async def events(limit: int = Query(100, ge=1, le=500), db: AsyncSession = Depen
     return await kill_switch.list_events(db, current_user.org_id, limit)
 
 
-@router.post("/events", status_code=201)
-async def stop(data: StopIn, db: AsyncSession = Depends(get_db), current_user: User = Depends(_admin)):
+def _checked(data: StopIn) -> None:
     if data.scope in kill_switch.ORG_WIDE and data.confirm != data.scope:
         raise api_error(422, "kill_switch.confirm_required", scope=data.scope)
     if data.scope in ("agent", "team") and data.target_id is None:
         raise api_error(422, "kill_switch.target_required")
-    event = await kill_switch.engage(db, current_user.org_id, current_user.id, data.scope, data.target_id,
-                                     data.reason, terminate_chains=data.terminate_chains)
+
+
+@router.post("/events/statement")
+async def stop_statement(data: StopIn, current_user: User = Depends(_reviewer)):
+    """What the person's session key signs to stop."""
+    _checked(data)
+    return {"statement": kill_switch.stop_statement(current_user, data.scope, data.target_id, data.reason,
+                                                    data.terminate_chains)}
+
+
+@router.post("/events", status_code=201)
+async def stop(data: SignedStopIn, db: AsyncSession = Depends(get_db), current_user: User = Depends(_reviewer)):
+    _checked(data)
+    event = await kill_switch.stop_by(db, current_user, data.scope, data.target_id, data.reason,
+                                      data.terminate_chains, data.statement, data.signature)
     await kill_switch.record_engaged(db, current_user.id, event)
     return kill_switch.event_out(event, {current_user.id: current_user.email})
 

@@ -1392,7 +1392,9 @@
     "otel.unreachable": "The collector could not be reached: {{detail}}",
     "otel.response_too_large": "The collector's answer was too large.",
     "compliance.report_altered": "This report was altered: its content no longer matches its SHA-256",
-    "compliance.report_not_recorded": "The audit log holds no record of this report"
+    "compliance.report_not_recorded": "The audit log holds no record of this report",
+    "kill_switch.admin_only": "Only an administrator can stop the whole organization.",
+    "kill_switch.signature_used": "This signature was already used for another stop - try again."
   },
   "discovery": {
     "title": "Network Discovery",
@@ -3251,7 +3253,13 @@
       "holds": "still holds",
       "no_answer": "no answer - not proven either way",
       "verify_hint": "Check it without this server: python3 tools/provenza_audit.py stop-check stop-{{id}}-check-{{check}}.json --nonce={{nonce}}"
-    }
+    },
+    "sign_admin": "Your stop is signed with your passkey when this sign-in is confirmed. If it is not, the stop still works and is recorded as not signed.",
+    "sign_approver": "You can stop an agent or a team. Your stop is signed with your passkey, so this sign-in must be confirmed with it. Stopping the whole organization and lifting a stop are for administrators.",
+    "signed": "Signed",
+    "unsigned": "Not signed",
+    "signed_hint": "The person who stopped signed what they stopped and why, with their passkey",
+    "unsigned_hint": "Stopped without a passkey signature"
   },
   "risk": {
     "low": "Low",
@@ -4235,7 +4243,9 @@
       "protection_attention": "Needs attention",
       "protection_setup": "Setup unfinished",
       "protection_hint": "Protection coverage: {{ok}} working, {{attention}} need attention, {{missing}} not set up. Details in Settings."
-    }
+    },
+    "stop": "Stop",
+    "stop_hint": "Kill switch: stop an agent or a team"
   },
   "inbox": {
     "title": "Inbox",

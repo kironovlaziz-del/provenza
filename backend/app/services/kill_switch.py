@@ -27,8 +27,14 @@ while it is active (gateway_service, egress_sensor ask traffic_stop()).
 
 Lifting is signed: the administrator's session key, certified by their
 passkey, signs a statement naming this stop and the reason (like a release
-from quarantine), and the proof is kept with the event. Engaging is not: a
-stop must never wait for a signature.
+from quarantine), and the proof is kept with the event.
+
+An approver may stop an agent or a team, signed the same way
+(stop_signed): the statement names what is stopped and why. An
+administrator's stop is signed when their session can sign and goes ahead
+without when it cannot: the last person who can stop everything must never
+wait for a key. The audit record says which it was. Stops of the whole
+organization, and every lift, stay with administrators.
 
 Lifting gives back what the event stopped and nothing else: agents it
 suspended return to the status they had, unless
@@ -67,6 +73,7 @@ _ORDER = {"org_traffic": 0, "all_agents": 1, "team": 2, "agent": 3}
 NOTIFY_EVENT = "kill_switch"
 NOTIFY_WAIT_SECONDS = 3
 LIFT = "provenza.stop.lift"
+ENGAGE = "provenza.stop.engage"
 V = 1
 
 
@@ -302,6 +309,61 @@ async def engage(db: AsyncSession, org_id: int, user_id: Optional[int], scope: s
     return event
 
 
+def may_stop(user, scope: str) -> None:
+    """Who may stop what: administrators everything, approvers an agent or a team."""
+    from app.models.user import UserRole
+
+    if user.role != UserRole.admin.value and scope in ORG_WIDE:
+        raise api_error(status.HTTP_403_FORBIDDEN, "kill_switch.admin_only")
+
+
+def build_stop(user, session_id: str, scope: str, target_id: Optional[int], reason: str,
+               terminate_chains: bool) -> Dict[str, Any]:
+    """The stop statement, without issued_at (taken from what the browser signed)."""
+    return {"type": ENGAGE, "v": V, "org_id": user.org_id, "user_id": user.id, "session_id": session_id,
+            "scope": scope, "agent_id": target_id if scope == "agent" else None,
+            "team_id": target_id if scope == "team" else None, "reason": _reason(reason),
+            "terminate_chains": bool(terminate_chains)}
+
+
+def stop_statement(user, scope: str, target_id: Optional[int], reason: str, terminate_chains: bool) -> Dict[str, Any]:
+    """What the person's session key signs to stop the scope."""
+    from app.services import signing_sessions
+
+    may_stop(user, scope)
+    s = signing_sessions.require_certified(getattr(user, "_signing_session", None))
+    return dict(build_stop(user, s.id, scope, target_id, reason, terminate_chains), issued_at=int(time.time()))
+
+
+async def stop_by(db: AsyncSession, user, scope: str, target_id: Optional[int], reason: str, terminate_chains: bool,
+                  statement: Any = None, signature: Any = None) -> KillSwitchEvent:
+    """Stop the scope for a person: signed, or - an administrator only -
+    without a signature. The caller then records it (record_engaged)."""
+    from app.models.user import UserRole
+    from app.services import signing_sessions
+
+    may_stop(user, scope)
+    proof = None
+    if statement is not None or signature is not None or user.role != UserRole.admin.value:
+        s = signing_sessions.require_certified(getattr(user, "_signing_session", None))
+        proof = await signing_sessions.verify_signed(
+            db, s, build_stop(user, s.id, scope, target_id, reason, terminate_chains), statement, signature)
+        # one signature, one stop: two requests at once are told apart (locks in engage's order)
+        if scope == "team":
+            from app.services.teams import _lock_hierarchy
+
+            await _lock_hierarchy(db, user.org_id)
+        await lock(db, user.org_id)
+        if (await db.execute(select(KillSwitchEvent.id).where(
+                KillSwitchEvent.org_id == user.org_id,
+                KillSwitchEvent.engage_proof["signature"].astext == proof["signature"]).limit(1))).first():
+            raise api_error(status.HTTP_409_CONFLICT, "kill_switch.signature_used")
+    event = await engage(db, user.org_id, user.id, scope, target_id, reason, terminate_chains=terminate_chains)
+    event.engage_proof = proof
+    await db.flush()
+    return event
+
+
 async def last_stop_at(db: AsyncSession, org_id: int, agent_id: int) -> Optional[datetime]:
     """When a stop last covered the agent (stops made since receipts note
     whom they covered): an approval decided before it releases nothing."""
@@ -425,13 +487,16 @@ async def record_engaged(db: AsyncSession, user_id: Optional[int], event: KillSw
     """A stop just engaged: its audit record (which commits it), its receipt
     when there is no point to wait for, and - unless `quiet`, for a stop
     nobody has to act on - word to the organization."""
+    from app.core.agent_signing import content_hash
     from app.services import stop_receipt
     from app.services.audit_service import AuditService
 
     s = event.stopped or {}
+    proof = event.engage_proof
     await AuditService(db).log(event.org_id, user_id, "kill_switch", event.id, "engaged", {
         "scope": event.scope, "target_id": event.agent_id or event.team_id, "target_name": event.target_name,
         "reason": event.reason, "agents": [a["id"] for a in s.get("agents") or []], "chains": s.get("chains") or [],
+        "signed": proof is not None, **({"statement_sha256": content_hash(proof["statement"])} if proof else {}),
         **(details or {})})
     # no point to wait for (none, or none with a key): the receipt now
     await stop_receipt.finalize(db, event.id, only_if_complete=True)
@@ -489,6 +554,8 @@ def event_out(e: KillSwitchEvent, users: Optional[Dict[int, str]] = None) -> Dic
         "created_at": e.created_at, "created_by": e.created_by, "created_by_email": users.get(e.created_by),
         "lifted_at": e.lifted_at, "lifted_by": e.lifted_by, "lifted_by_email": users.get(e.lifted_by),
         "lift_reason": e.lift_reason, "lift_result": e.lift_result,
+        # the signed stop, or none for a stop made without a signature
+        "engage_proof": e.engage_proof,
         # the administrator's signed lift, checkable without this server
         "lift_proof": e.lift_proof,
     }

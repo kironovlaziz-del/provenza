@@ -29,10 +29,23 @@ function names(list: StoppedAgent[], max = 8) {
   return list.length > max ? `${shown} +${list.length - max}` : shown;
 }
 
+/** Whether the person who stopped signed it; nothing for a stop no person made. */
+function SignedMark({ event }: { event: KillEventT }) {
+  const { t } = useTranslation();
+  if (!event.created_by) return null;
+  return event.engage_proof
+    ? <span className="pill pill-low" title={t("ks.signed_hint")}>{t("ks.signed")}</span>
+    : <span className="pill pill-neutral" title={t("ks.unsigned_hint")}>{t("ks.unsigned")}</span>;
+}
+
 export default function KillSwitchPage() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  // an approver stops an agent or a team, signed; the organization-wide stops
+  // and every lift are the administrators'
+  const mayStop = isAdmin || user?.role === "approver";
+  const scopes = isAdmin ? KILL_SCOPES : KILL_SCOPES.filter((s) => !ORG_WIDE.includes(s));
   const [overview, setOverview] = useState<KillOverviewT | null>(null);
   const [events, setEvents] = useState<KillEventT[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -56,10 +69,10 @@ export default function KillSwitchPage() {
   }, [t]);
   useEffect(load, [load]);
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!mayStop) return;
     listAgents(500).then(setAgents).catch(() => setAgents([]));
     listTeams().then(setTeams).catch(() => setTeams([]));
-  }, [isAdmin]);
+  }, [mayStop]);
 
   const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(i18n.language) : "—");
   const orgWide = scope !== null && ORG_WIDE.includes(scope);
@@ -95,7 +108,7 @@ export default function KillSwitchPage() {
       const ev = await stopScope({
         scope, target_id: orgWide ? null : Number(targetId), reason: reason.trim(),
         confirm: orgWide ? scope : undefined, terminate_chains: chains,
-      });
+      }, isAdmin);
       setNotice(t("ks.stopped_notice", { agents: ev.agents.length, chains: ev.chains.length }));
       setScope(null);
       setReason("");
@@ -170,6 +183,7 @@ export default function KillSwitchPage() {
                   <span className="pill pill-critical">{t(`ks.scope.${ev.scope}`)}</span>
                   {(ev.scope === "agent" || ev.scope === "team") && <strong>{target(ev)}</strong>}
                   <span className="hint-text ag-small">#{ev.id} · {fmt(ev.created_at)} · {ev.created_by_email ?? "—"}</span>
+                  <SignedMark event={ev} />
                   {isAdmin && liftFor !== ev.id && (
                     <div className="ag-row-actions">
                       <button className="btn btn-sm" disabled={busy} onClick={() => { setLiftFor(ev.id); setLiftReason(""); setLiftWay(null); }}>{t("ks.lift")}</button>
@@ -207,12 +221,13 @@ export default function KillSwitchPage() {
         <ModuleSlot name="kill-switch" events={events} onChange={load} />
 
         {/* ---------------- stop ---------------- */}
-        {isAdmin && (
+        {mayStop && (
           <section className="panel ag-section">
             <div className="panel-header"><h2>{t("ks.stop_title")}</h2></div>
             <div className="panel-body">
+              <p className="hint-text ag-small" style={{ margin: "0 0 12px" }}>{t(isAdmin ? "ks.sign_admin" : "ks.sign_approver")}</p>
               <div className="ks-levels" role="radiogroup" aria-label={t("ks.stop_title")}>
-                {KILL_SCOPES.map((s, i) => (
+                {scopes.map((s, i) => (
                   <button key={s} type="button" role="radio" aria-checked={scope === s}
                     className={`ks-level${scope === s ? " active" : ""}`} onClick={() => pick(s)}>
                     <span className="ks-step">{t("ks.level", { n: i + 1 })}</span>
@@ -300,6 +315,7 @@ export default function KillSwitchPage() {
                       <td data-label={t("ks.when")} className="ag-period">
                         {fmt(ev.created_at)}
                         <div className="hint-text" style={{ fontSize: 11 }}>{ev.created_by_email ?? "—"}</div>
+                        <div style={{ marginTop: 4 }}><SignedMark event={ev} /></div>
                       </td>
                       <td data-label={t("ks.what_col")}>
                         <span className={`pill ${ev.active ? "pill-critical" : "pill-neutral"}`}>{t(`ks.scope.${ev.scope}`)}</span>

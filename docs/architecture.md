@@ -27,7 +27,7 @@ organization's identity provider) and act within their role:
 | Role | May do |
 |---|---|
 | `admin` | Everything in the organization: users, policies, agents, integrations, settings. Signs policy releases with a passkey; a signed policy is loosened only by a new release signed by as many admins as its quorum requires. |
-| `approver` | Approves or refuses agent actions held for a person. |
+| `approver` | Approves or refuses agent actions held for a person, gives agents tasks, and stops an agent or a team, each signed with a passkey. |
 | `user` | Uses the AI the organization governs. |
 | `auditor` | Reads what admins and approvers read; changes nothing. |
 | `compliance` | Like an auditor, and confirms compliance requirements. |

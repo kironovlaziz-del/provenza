@@ -10,7 +10,8 @@ import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadError } from "@/components/LoadError";
 import { apiErrorMessage } from "@/lib/inventory_api";
-import { listAgents, killAgent, updateAgent } from "@/lib/agent_api";
+import { listAgents, updateAgent } from "@/lib/agent_api";
+import { stopAgent } from "@/lib/kill_switch_api";
 import { useAuth } from "@/lib/auth";
 import { useConsoleMode } from "@/lib/console_mode";
 import { translateApiError } from "@/lib/errors";
@@ -39,6 +40,7 @@ export default function AgentsPage() {
   const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const mayStop = isAdmin || user?.role === "approver";
   const [mode] = useConsoleMode();
   const simple = mode === "simple";
 
@@ -59,7 +61,7 @@ export default function AgentsPage() {
     setBusyId(a.id);
     setError(null);
     try {
-      await killAgent(a.id, reason || "manual kill", true);
+      await stopAgent(a.id, reason, isAdmin);
       refresh();
     } catch (err) {
       const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -147,7 +149,7 @@ export default function AgentsPage() {
                   </td>
                   <td className="u-nowrap" style={{ textAlign: "right" }}>
                     {/* active: stop it now; suspended: switch it back on; retired: final, nothing to do */}
-                    {isAdmin && a.status === "active" && (
+                    {mayStop && a.status === "active" && (
                       <button className="btn btn-sm btn-danger" disabled={busyId === a.id} onClick={() => handleKill(a)}>
                         {t("agents.kill")}
                       </button>

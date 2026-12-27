@@ -26,6 +26,9 @@ class KillSwitchEvent(Base):
     agent it covers cannot be switched back on by hand.
     `lift_result` says what lifting did: restored, kept (still held by
     another active stop, which now restores it) and skipped (changed since).
+    `engage_proof` is the signed stop, made the same way as `lift_proof`; none
+    for a stop an administrator made without a signature, one a module made,
+    or one from before stops were signed.
     `lift_proof` is the administrator's signed lift (session key certified by
     their passkey, services/signing_sessions.verify_signed); none for a stop
     ended because its agent was retired, or lifted before lifts were signed."""
@@ -48,6 +51,7 @@ class KillSwitchEvent(Base):
     stopped = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_by = Column(Integer, ForeignKey("users.id"))
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    engage_proof = Column(JSONB(none_as_null=True))
     lifted_at = Column(DateTime(timezone=True))
     lifted_by = Column(Integer, ForeignKey("users.id"))
     lift_reason = Column(Text)

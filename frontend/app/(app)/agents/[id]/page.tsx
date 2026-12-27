@@ -5,7 +5,8 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
-import { downloadAgentManifest, getAgent, updateAgent, killAgent, listAgentActions, listGatewayTools, listKeyRevocations, listSigningKeys, revokeSigningKey, setSigningKey, type GatewayTool } from "@/lib/agent_api";
+import { stopAgent } from "@/lib/kill_switch_api";
+import { downloadAgentManifest, getAgent, updateAgent, listAgentActions, listGatewayTools, listKeyRevocations, listSigningKeys, revokeSigningKey, setSigningKey, type GatewayTool } from "@/lib/agent_api";
 import { ToolNamesHint } from "@/components/ToolNamesHint";
 import { splitNames } from "@/lib/tool_names";
 import type { Agent, AgentActionT, KeyRevocationT, SigningKeyT } from "@/lib/agent_types";
@@ -33,6 +34,7 @@ export default function AgentDetailPage() {
   const [keys, setKeys] = useState<SigningKeyT[]>([]);
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const mayStop = isAdmin || user?.role === "approver";
   const [newKey, setNewKey] = useState("");
   const [newPqKey, setNewPqKey] = useState("");
   const [keyError, setKeyError] = useState<string | null>(null);
@@ -128,7 +130,7 @@ export default function AgentDetailPage() {
     if (reason === null) return;
     setStatusError(null);
     try {
-      await killAgent(agentId, reason || "manual kill", true);
+      await stopAgent(agentId, reason, isAdmin);
       setAgent(await getAgent(agentId));
     } catch (err) {
       const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -182,7 +184,7 @@ export default function AgentDetailPage() {
         actions={
           <>
             {/* active: Kill (suspend) or Retire; suspended: Reactivate or Retire; retired: final */}
-            {isAdmin && agent.status === "active" && (
+            {mayStop && agent.status === "active" && (
               <button type="button" className="btn btn-sm btn-danger" onClick={kill}>{t("agents.kill")}</button>
             )}
             {isAdmin && agent.status === "suspended" && (
