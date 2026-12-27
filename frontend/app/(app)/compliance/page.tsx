@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth";
+import { ModuleSlot } from "@/modules/slots";
 import {
   STATUSES,
   STATUS_PILL,
@@ -412,6 +413,7 @@ export default function CompliancePage() {
             )}
           </div>
         </div>
+        <ModuleSlot name="compliance" generatedAt={data.generated_at} />
       </div>
     </>
   );

@@ -19,6 +19,8 @@ export interface SlotProps {
   runtime: object;
   /** An agent's page, after its network, files and programs. */
   agent: { agentId: number };
+  /** The Compliance page, after the reports; `generatedAt` changes whenever the page evaluated again. */
+  compliance: { generatedAt: string };
   /** The Audit Log page, under the organization's audit key. */
   "audit-key": { keys: KeyStatusT; onChange: () => void };
   /** The Kill Switch page, after the stops in force; `events` is a new list whenever the page read them again. */
