@@ -19,6 +19,7 @@ run Python: an auditor, a customer, someone handed a receipt.
 | Stop check (is it still stopped?) | [Kill switch](kill-switch.md#checking-that-a-stop-still-holds) | `provenza_audit.py stop-check` |
 | Signed policy release | `GET /api/v1/policy-releases/{id}` | `provenza_audit.py release` |
 | Agent Manifest revocation list | `GET /api/v1/agent-manifests/revocations` | `provenza_audit.py revocations` |
+| Compliance report | Compliance → the report → *Download report file* (`GET /api/v1/compliance/reports/{id}/file`) | `provenza_audit.py report` |
 | TRACE trust record | `GET /api/v1/pvp/receipts/{action_id}/trace`, `/pvp/chains/{id}/trace` | `provenza_audit.py trace` |
 | Audit log record, checkpoint, consistency proof - with their Sigstore Rekor publications | [Audit log](audit-proofs.md) | `provenza_audit.py verify`, `checkpoint`, `consistency` |
 
@@ -28,6 +29,10 @@ time-stamping authority's certificate (`provenza_audit.py checkpoint
 --tsa-ca`); the page says when a checkpoint carries some it did not check.
 Writing a revocation list out for `FileCRL` (`revocations --crl`) and the
 `watch` monitor are command-line tools too.
+
+A compliance report's file proves that the report is what the server evaluated
+on that date and was not changed since: the audit log holds the SHA-256 printed
+on it. It does not prove that the organization complies.
 
 An incident bundle is shown as the command line shows it: what was proven,
 then a timeline in which every line says who vouches for it - the signed

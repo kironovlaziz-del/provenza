@@ -54,16 +54,22 @@ class TestStatus:
         res = await _status(client, admin_token)
         assert len(res["requirements"]) == len(cat["requirements"])
         for fw, s in res["summary"].items():
-            assert set(s["counts"]) == {"pass", "partial", "fail", "manual", "na"}
+            assert set(s["counts"]) == {"pass", "partial", "fail", "manual", "unverified", "na"}
             assert s["score"] is None or 0 <= s["score"] <= 100
-        assert all(r["status"] in ("pass", "partial", "fail", "manual", "na") for r in res["requirements"])
+        assert all(r["status"] in ("pass", "partial", "fail", "manual", "unverified", "na") for r in res["requirements"])
         only = await _status(client, admin_token, "gdpr")
         assert set(only["summary"]) == {"gdpr"} and all(r["framework"] == "gdpr" for r in only["requirements"])
 
     @pytest.mark.asyncio
-    async def test_content_guards_are_attested_not_checked(self, client, admin_token):
+    async def test_content_guards_are_attested_not_checked(self, client, admin_token, db_session, org_and_users):
         """Provenza no longer scans content: ASI01/05/06/07 and LLM02 are
         confirmed by a person, not measured."""
+        from sqlalchemy import update
+
+        from app.models.agent import Agent
+        await db_session.execute(update(Agent).where(Agent.org_id == org_and_users["org"].id).values(status="retired"))
+        res = await _status(client, admin_token, "owasp_agentic")
+        assert res["summary"]["owasp_agentic"]["score"] is None                # no agent: nothing to attest
         await _agent(client, admin_token)
         res = await _status(client, admin_token, "owasp_agentic,owasp_llm")
         for rid in ("asi01", "asi05", "asi06", "asi07", "llm02"):
@@ -109,6 +115,14 @@ class TestHighRiskSystem:
         sys_view = (await client.get(f"{C}/systems/{sid}", headers=auth_headers(admin_token))).json()
         assert {r["id"] for r in sys_view["requirements"]} >= {"euaia.art9", "euaia.art11", "euaia.art14"}
 
+        # human oversight outside Provenza is described by a person: their word settles it
+        art14 = lambda res: next(s for s in _req(res, "euaia.art14")["systems"] if s["system_id"] == sid)["status"]
+        assert art14(res) == "manual"
+        r = await client.post(C + "/attestations", json={"requirement_id": "euaia.art14", "system_id": sid, "status": "met"},
+                              headers=auth_headers(admin_token))
+        assert r.status_code == 200, r.text
+        assert art14(await _status(client, admin_token, "eu_ai_act")) == "pass"
+
         # a newer attestation supersedes the old one; the history stays
         await client.post(C + "/attestations", json={"requirement_id": "euaia.art11", "system_id": sid, "status": "not_met"},
                           headers=auth_headers(admin_token))
@@ -150,6 +164,124 @@ class TestReports:
         lst = (await client.get(C + "/reports", headers=auth_headers(admin_token))).json()
         assert lst[0]["id"] == rid and "content" not in lst[0]
         assert (await client.get(f"{C}/reports/99999999", headers=auth_headers(admin_token))).status_code == 404
+
+
+    @pytest.mark.asyncio
+    async def test_says_whose_it_is_and_what_it_covers(self, client, admin_token, org_and_users):
+        h = auth_headers(admin_token)
+        sid = await _high_risk_system(client, admin_token)
+        await client.post(C + "/attestations", json={"requirement_id": "euaia.art11", "system_id": sid, "status": "met"},
+                          headers=h)
+        rid = (await client.post(C + "/reports", json={}, headers=h)).json()["id"]
+        got = (await client.get(f"{C}/reports/{rid}", headers=h)).json()
+        c = got["content"]
+        org, admin = org_and_users["org"], org_and_users["admin"]
+        assert c["organization"] == {"id": org.id, "name": org.name}
+        assert c["prepared_by"] == {"id": admin.id, "name": admin.name or admin.email, "role": "admin"}
+        s = next(x for x in c["scope"]["systems"] if x["id"] == sid)
+        assert s["risk_tier"] == "high" and s["stage"] and s["owner"] is None
+        assert c["people"][str(admin.id)] == (admin.name or admin.email)      # who attested, by name
+        assert got["audit_seq"] > 0
+
+    @pytest.mark.asyncio
+    async def test_the_file_is_for_report_readers_and_refuses_an_altered_report(self, client, admin_token, db_session):
+        from sqlalchemy.orm.attributes import flag_modified
+
+        from app.models.compliance import ComplianceReport
+
+        h = auth_headers(admin_token)
+        rid = (await client.post(C + "/reports", json={"frameworks": ["gdpr"]}, headers=h)).json()["id"]
+        r = await client.get(f"{C}/reports/{rid}/file", headers=h)
+        assert r.status_code == 200, r.text
+        assert r.json()["audit_proof"]["record"]["payload"]["metadata"]["sha256"] == r.json()["sha256"]
+        assert (await client.get(f"{C}/reports/99999999/file", headers=h)).status_code == 404
+        assert (await client.get(f"{C}/reports/{rid}/file")).status_code in (401, 403)
+        rep = await db_session.get(ComplianceReport, rid)
+        rep.content["summary"]["gdpr"]["score"] = 100
+        flag_modified(rep, "content")
+        await db_session.flush()
+        r = await client.get(f"{C}/reports/{rid}/file", headers=h)
+        assert r.status_code == 409 and r.json()["detail"] == "compliance.report_altered", r.text
+        assert (await client.get(f"{C}/reports/{rid}", headers=h)).json()["integrity_ok"] is False
+
+
+class TestNothingIsMetWithoutEvidence:
+    """What the records do not tell is not verified: neither met nor not
+    applicable."""
+
+    UNTESTED = ("iso.a5", "iso.a6_2_4", "nist.measure1", "llm09", "atlas.m0003", "atlas.m0008", "nis2.21e", "dora.24")
+
+    @staticmethod
+    async def _system(client, token, tier=None, **fields):
+        h = auth_headers(token)
+        r = await client.post("/api/v1/inventory/", json={"name": "s-" + secrets.token_hex(3), "kind": "other",
+                                                          "domain": "general"}, headers=h)
+        sid = r.json()["id"]
+        if tier:
+            r = await client.post(f"/api/v1/inventory/{sid}/confirm-risk",
+                                  json={"tier": tier, "justification": "looked at with the owner"}, headers=h)
+            assert r.status_code == 200, r.text
+        if fields:
+            r = await client.patch(f"/api/v1/inventory/{sid}", json=fields, headers=h)
+            assert r.status_code == 200, r.text
+        return sid
+
+    @staticmethod
+    async def _retire_all(db, org_id):
+        from sqlalchemy import update
+
+        from app.models.ai_system import AISystem
+        await db.execute(update(AISystem).where(AISystem.org_id == org_id).values(lifecycle_stage="retired"))
+        await db.flush()
+
+    @pytest.mark.asyncio
+    async def test_an_unconfirmed_tier_is_not_a_pass(self, client, admin_token, db_session, org_and_users):
+        await self._retire_all(db_session, org_and_users["org"].id)
+        res = await _status(client, admin_token)
+        for rid in self.UNTESTED + ("euaia.art5", "euaia.art6", "iso.a3", "iso.a6", "gdpr.art30", "gdpr.art35",
+                                    "euaia.art9", "euaia.art17"):
+            assert _req(res, rid)["status"] == "unverified", rid          # an empty inventory proves nothing
+
+        sid = await self._system(client, admin_token)
+        res = await _status(client, admin_token)
+        for rid in self.UNTESTED:
+            r = _req(res, rid)
+            assert r["status"] == "unverified" and "not confirmed for 1 of 1" in r["detail"], (rid, r)
+        for rid in ("euaia.art9", "euaia.art17", "euaia.art26", "euaia.art27", "euaia.art72", "euaia.art73"):
+            r = _req(res, rid)
+            assert (r["status"], r["applicable"], r["fix"]) == ("unverified", "unknown", "/inventory"), (rid, r)
+        s = res["summary"]["dora"]
+        assert s["applicable"] == sum(s["counts"].values()) - s["counts"]["na"]
+
+        # a person confirms it as minimal: now, and only now, they do not apply
+        r = await client.post(f"/api/v1/inventory/{sid}/confirm-risk",
+                              json={"tier": "minimal", "justification": "internal search"}, headers=auth_headers(admin_token))
+        assert r.status_code == 200, r.text
+        res = await _status(client, admin_token)
+        for rid in self.UNTESTED + ("euaia.art9", "euaia.art17", "euaia.art26", "euaia.art72", "euaia.art73"):
+            assert _req(res, rid)["status"] == "na", rid
+
+    @pytest.mark.asyncio
+    async def test_high_risk_obligations_look_at_the_high_risk_systems(self, client, admin_token, db_session, org_and_users):
+        await self._retire_all(db_session, org_and_users["org"].id)
+        await self._system(client, admin_token, "minimal")                          # nobody owns it
+        hr = await self._system(client, admin_token, "high", business_owner="HR", ai_act_roles=["deployer"])
+        res = await _status(client, admin_token, "eu_ai_act")
+        art26 = _req(res, "euaia.art26")
+        assert "Named owner: 1 of 1" in art26["detail"], art26                       # not 1 of 2
+        assert _req(res, "euaia.art73")["status"] == "manual"
+        assert _req(res, "euaia.art17")["status"] == "na"                           # a provider's: none is high-risk
+        assert hr in [s["system_id"] for s in _req(res, "euaia.art27")["systems"]]
+
+    @pytest.mark.asyncio
+    async def test_dates_of_the_ai_act(self, client, admin_token):
+        res = await _status(client, admin_token, "eu_ai_act,gdpr")
+        assert _req(res, "euaia.art4")["applies_from"] == "2025-02-02"
+        assert _req(res, "euaia.art50")["applies_from"] == "2026-08-02"
+        for rid in ("euaia.art6", "euaia.art17", "euaia.art26", "euaia.art27"):
+            r = _req(res, rid)
+            assert (r["applies_from"], r["annex_i_from"]) == ("2027-12-02", "2028-08-02"), rid
+        assert _req(res, "gdpr.art32")["applies_from"] is None
 
 
 class TestAIActRoles:

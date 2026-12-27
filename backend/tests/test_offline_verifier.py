@@ -12,6 +12,7 @@ the other does.
 
 import contextlib
 import copy
+import hashlib
 import importlib.util
 import io
 import json
@@ -36,7 +37,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None or not (VER / "node
 # the Python command for each kind, and how each option is spelled there
 COMMAND = {"receipt": "receipt", "authority": "authority", "completeness": "completeness", "release": "release",
            "audit_proof": "verify", "checkpoint": "checkpoint", "consistency": "consistency", "stop": "stop",
-           "stop_check": "stop-check", "incident": "incident", "revocations": "revocations", "trace": "trace"}
+           "stop_check": "stop-check", "incident": "incident", "revocations": "revocations", "trace": "trace", "report": "report"}
 REQUIRE = {"stop": "--require-all", "stop_check": "--require-all", "authority": "--require-full",
            "completeness": "--require-full", "incident": "--require-full", "revocations": "--require-full",
            "checkpoint": "--require-rekor", "consistency": "--require-rekor"}
@@ -317,6 +318,51 @@ async def test_stops_and_releases(client, admin_token, db_session, tmp_path):
     ]
     n, ok = _cross(tmp_path, cases, mutants=40, seed=11)
     assert ok >= 5 and n > 250
+
+
+# ---------------------------------------------------------------------------- compliance reports (made here)
+
+async def test_compliance_reports(client, admin_token, tmp_path):
+    from tests.conftest import auth_headers
+
+    h = auth_headers(admin_token)
+    # a name JSON writes differently in Python and JavaScript when escaped
+    r = await client.post("/api/v1/inventory/", json={"name": "Yordamchi – o‘zbekcha 🤖 \u2028", "kind": "other",
+                                                      "domain": "general"}, headers=h)
+    assert r.status_code == 200, r.text
+    C = "/api/v1/compliance/reports"
+    docs = []
+    for _ in range(2):
+        rid = (await client.post(C, json={"frameworks": ["eu_ai_act", "iso42001"]}, headers=h)).json()["id"]
+        r = await client.get(f"{C}/{rid}/file", headers=h)
+        assert r.status_code == 200, r.text
+        docs.append(r.json())
+    doc, other = docs
+    fp = doc["audit_proof"]["checkpoint"]["key_fingerprint"]
+    cases = [
+        ("report", "report", doc, {}),
+        ("report, audit key pinned", "report", doc, {"fingerprints": [fp]}),
+        ("report, another audit key", "report", doc, {"fingerprints": ["SHA256:" + "A" * 43]}),
+        ("another report's proof", "report", dict(doc, audit_proof=other["audit_proof"]), {}),
+        ("another report's number", "report", dict(doc, report_id=other["report_id"]), {}),
+        ("no proof", "report", dict(doc, audit_proof=None), {}),
+        ("content of another", "report", dict(doc, content=other["content"]), {}),
+        ("content left out", "report", {k: v for k, v in doc.items() if k != "content"}, {}),
+    ]
+    n, ok = _cross(tmp_path, cases, mutants=60, seed=17)
+    assert ok >= 2 and n > 400
+    path = tmp_path / "plain.json"
+    for name, _, d, o in cases:
+        path.write_text(json.dumps(d))
+        assert _py("report", path, o)[0] is (name in ("report", "report, audit key pinned")), name
+    # rewriting the text with its hash does not help: the audit log holds the old one
+    forged = json.loads(doc["canonical"])
+    forged["summary"]["eu_ai_act"]["score"] = 100
+    text = json.dumps(forged, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    bad = dict(doc, content=forged, canonical=text, sha256=hashlib.sha256(text.encode()).hexdigest())
+    path.write_text(json.dumps(bad))
+    assert _py("report", path, {})[0] is False
+    assert _js([{"file": str(path), "options": {}}])[0]["status"] == "failed"
 
 
 # ---------------------------------------------------------------------------- incidents, revocations, TRACE (made here)

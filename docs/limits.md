@@ -77,7 +77,8 @@ covers part of it where something does. How the rest is protected is in the
 11. **Compliance support, not certification.** Provenza maps its controls
     and evidence to frameworks (EU AI Act, GDPR, ISO/IEC 42001, NIST AI RMF,
     OWASP, MITRE ATLAS, NIS2, DORA) and helps collect the proof an auditor
-    asks for. It does not certify an organization, and its view is not
+    asks for. What the records do not tell is shown as *Not verified*, never
+    as met. It does not certify an organization, and its view is not
     legal advice.
 
 ## How it runs

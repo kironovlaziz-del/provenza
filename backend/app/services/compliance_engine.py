@@ -11,7 +11,11 @@ with the evidence behind it.
   partial  in place, but incomplete or only observing (monitor mode)
   fail     the evidence shows a gap
   manual   only a person can state it - no valid attestation yet
-  na       does not apply (e.g. no high-risk system)
+  unverified  what is on record does not tell, one way or the other: no AI
+           system is listed, or nobody confirmed the risk tier that decides
+           whether the requirement applies. Never counted as met
+  na       does not apply, and the records say why (e.g. every system is
+           confirmed as other than high-risk)
 
 Facts are collected once per evaluation; checks are pure functions over them.
 A requirement that needs a person (attest=True) takes the worst of its check
@@ -34,7 +38,8 @@ from app.models.compliance import ComplianceAttestation
 from app.services.compliance_catalog import CATALOG_VERSION, FRAMEWORKS, REQUIREMENTS
 from app.services.risk_classifier import TIERS
 
-RANK = {"fail": 0, "manual": 1, "partial": 2, "pass": 3}
+RANK = {"fail": 0, "manual": 1, "unverified": 2, "partial": 3, "pass": 4}
+STATUSES = ("pass", "partial", "fail", "manual", "unverified", "na")
 # Kinds whose events Provenza itself records (agent actions, gateway calls).
 SOURCE_KINDS = ("agent", "llm_provider")
 # the risk tiers above minimal, derived so a new tier cannot drop out of the checks
@@ -204,7 +209,7 @@ def _pii(s: AISystem) -> bool:
 
 def _share(n_ok: int, n: int, what: str, link: str) -> Result:
     if n == 0:
-        return "partial", f"No active AI system yet - nothing to {what}", [ev("active systems", 0, link)]
+        return "unverified", f"No active AI system in the inventory - nothing to {what}", [ev("active systems", 0, link)]
     status = "pass" if n_ok == n else "partial" if n_ok else "fail"
     return status, f"{n_ok} of {n} active systems", [ev("systems", f"{n_ok}/{n}", link)]
 
@@ -229,6 +234,12 @@ def c_no_unacceptable(f) -> Result:
     if bad:
         return "fail", f"{len(bad)} unacceptable-risk system(s) in production", \
             [ev(s.name, "unacceptable", f"/inventory/{s.id}") for s in bad[:10]]
+    if not f["active_systems"]:
+        return "unverified", "No active AI system in the inventory", [ev("active systems", 0, "/inventory")]
+    unknown = [s for s in f["active_systems"] if s.lifecycle_stage == "production" and not s.confirmed_risk_tier]
+    if unknown:
+        return "unverified", f"{len(unknown)} system(s) in production without a risk tier confirmed by a person", \
+            [ev(s.name, "unconfirmed", f"/inventory/{s.id}") for s in unknown[:10]]
     return "pass", "No unacceptable-risk system in production", [ev("checked systems", len(f["active_systems"]), "/inventory")]
 
 
@@ -249,15 +260,34 @@ def _tier(s: AISystem) -> Optional[str]:
     return s.confirmed_risk_tier or s.suggested_risk_tier
 
 
+def _above_minimal(f, label: str, ok: Callable) -> Result:
+    """`ok` holds for every active system above minimal risk. With none, that
+    is no evidence: the requirement does not apply when a person confirmed
+    every system as minimal, and is not verified when nobody did."""
+    act = f["active_systems"]
+    need = [s for s in act if _tier(s) in ABOVE_MINIMAL]
+    unknown = [s for s in act if s not in need and not s.confirmed_risk_tier]
+    if not act:
+        return "unverified", "No active AI system in the inventory", [ev("active systems", 0, "/inventory")]
+    if not need and unknown:
+        return "unverified", f"Risk tier not confirmed for {len(unknown)} of {len(act)} active systems, so it is not " \
+            "known whether this applies", [ev("risk tier not confirmed", len(unknown), "/inventory")]
+    if not need:
+        return "na", "Every active AI system is confirmed as minimal risk", [ev("systems above minimal risk", 0, "/inventory")]
+    st, detail, e = _share(sum(ok(s) for s in need), len(need), "check", "/inventory")
+    detail = f"{label}: {detail} above minimal risk"
+    if unknown:
+        st = "partial" if st == "pass" else st
+        detail += f"; risk tier not confirmed for {len(unknown)} more"
+        e = e + [ev("risk tier not confirmed", len(unknown), "/inventory")]
+    return st, detail, e
+
+
 def c_impact_assessed(f) -> Result:
     """Every active system above minimal risk has an approved, current
     impact assessment (ISO/IEC 42001 A.5)."""
-    need = [s for s in f["active_systems"] if _tier(s) in ABOVE_MINIMAL]
-    if not need:
-        return "pass", "No active AI system above minimal risk", [ev("systems above minimal risk", 0, "/inventory")]
-    ok = sum(s_impact_assessed(f, s)[0] == "pass" for s in need)
-    st, detail, e = _share(ok, len(need), "assess", "/inventory")
-    return st, f"Impact assessment approved and current: {detail} above minimal risk", e
+    return _above_minimal(f, "Impact assessment approved and current",
+                          lambda s: s_impact_assessed(f, s)[0] == "pass")
 
 
 def c_consumption_limits(f) -> Result:
@@ -366,7 +396,7 @@ def c_privacy_by_design(f) -> Result:
 def c_pii_systems(f) -> Result:
     pii = [s for s in f["active_systems"] if _pii(s)]
     if not pii:
-        return "partial", "No system is marked as processing personal data - verify the data links", \
+        return "unverified", "No system is marked as processing personal data - verify the data links", \
             [ev("systems with personal data", 0, "/inventory")]
     ok = [s for s in pii if s.review_status == "reviewed" and _owner(s)]
     st = "pass" if len(ok) == len(pii) else "partial"
@@ -401,6 +431,8 @@ def c_resources(f) -> Result:
 
 
 def c_lifecycle(f) -> Result:
+    if not f["active_systems"]:
+        return "unverified", "No active AI system in the inventory", [ev("active systems", 0, "/inventory")]
     bad = [s for s in f["active_systems"] if "in_production_without_confirmed_risk" in (s.attention or [])]
     if bad:
         return "partial", f"{len(bad)} system(s) in production without a confirmed risk tier", \
@@ -483,6 +515,11 @@ def c_breaker(f) -> Result:
     return ("pass" if f["breaker_enabled"] else "fail"), \
         f"Circuit breaker {'on' if f['breaker_enabled'] else 'off'}", \
         [ev("circuit breaker", "on" if f["breaker_enabled"] else "off", "/agent-breaker")]
+
+
+def c_agents_present(f) -> Result:
+    """For what a person attests about agents: with none there is nothing to attest."""
+    return _no_agents(f) or ("pass", f"{f['agents']} agent(s) registered", [ev("agents", f["agents"], "/agents")])
 
 
 def c_asi_approvals(f) -> Result:
@@ -591,11 +628,7 @@ def s_data_and_bias(f, s: AISystem) -> Result:
 def c_assurance_tested(f) -> Result:
     """Every active system above minimal risk has a test on record from the
     last year (ISO/IEC 42001 A.6.2.4, NIST MEASURE 1)."""
-    need = [s for s in f["active_systems"] if _tier(s) in ABOVE_MINIMAL]
-    if not need:
-        return "pass", "No active AI system above minimal risk", [ev("systems above minimal risk", 0, "/inventory")]
-    st, detail, e = _share(sum(bool(_recent(f, s)) for s in need), len(need), "test", "/inventory")
-    return st, f"Tested in the last year: {detail} above minimal risk", e
+    return _above_minimal(f, "Tested in the last year", lambda s: bool(_recent(f, s)))
 
 
 def s_data_documented(f, s: AISystem) -> Result:
@@ -624,6 +657,7 @@ CHECKS: Dict[str, Callable] = {
     "assurance_tested": c_assurance_tested,
     "consumption_limits": c_consumption_limits,
     "mfa_enforced": c_mfa,
+    "agents_present": c_agents_present,
     "injection_defenses": c_injection_defenses,
     "owners_and_monitoring": c_owners_and_monitoring,
     "monitoring_active": c_monitoring,
@@ -678,6 +712,22 @@ def _org_role_gap(req: dict, facts: dict) -> Optional[str]:
     return "No AI system where the organization is " + " or ".join(roles)
 
 
+def _undecided(req: dict, facts: dict) -> Optional[str]:
+    """No system on record is one the requirement is about: why that is not
+    the same as not applicable. None when the records settle it."""
+    act = facts["active_systems"]
+    if req["applies"] in ("all", "agents"):
+        return None
+    if not act:
+        return "No active AI system in the inventory"
+    act = [s for s in act if _has_role(req, s)]
+    if req["applies"] == "high_risk":
+        n = sum(not s.confirmed_risk_tier for s in act)
+        return f"Applies to high-risk systems; risk tier not confirmed for {n} active system(s)" if n else None
+    n = sum(not s.data_links for s in act)
+    return f"Applies to systems with personal data; data not documented for {n} active system(s)" if n else None
+
+
 def _applies(req: dict, s: AISystem) -> bool:
     if s.lifecycle_stage == "retired":
         return False
@@ -714,6 +764,8 @@ async def latest_attestations(db: AsyncSession, org_id: int) -> Dict[Tuple[str, 
 
 def _combine(req: dict, check: Optional[Result], att: Optional[dict]) -> Tuple[str, str, List[dict], Optional[dict]]:
     parts, details, evidence = [], [], []
+    if check is not None and check[0] == "manual" and req["attest"] and att is not None and not att["expired"]:
+        check = None                        # the check left it to a person, and a person answered
     if check is not None:
         parts.append(check[0])
         details.append(check[1])
@@ -743,38 +795,46 @@ async def evaluate(db: AsyncSession, org_id: int, frameworks: Optional[List[str]
     for req in REQUIREMENTS:
         if req["framework"] not in frameworks:
             continue
-        item = {k: req.get(k) for k in ("id", "framework", "ref", "title", "scope", "applies", "attest", "fix", "roles")}
+        item = {k: req.get(k) for k in ("id", "framework", "ref", "title", "scope", "applies", "attest", "fix", "roles",
+                                        "applies_from", "annex_i_from")}
+        systems = [s for s in facts["systems"] if _applies(req, s)]
+        whole = req["scope"] == "org" and req["applies"] == "all"     # about the organization itself
         gap = _org_role_gap(req, facts) if req["scope"] == "org" else None
+        unknown = None if gap or systems or whole else _undecided(req, facts)
+        # whether an attestation or a check has a say in it
+        item["applicable"] = "no" if gap else "unknown" if unknown else "yes" if systems or whole else "no"
         if gap:
             item.update(status="na", detail=gap, evidence=[], attestation=None)
+        elif unknown:
+            item.update(status="unverified", detail=unknown, evidence=[], attestation=None, fix="/inventory")
+        elif not systems and not whole:
+            who = f"; organization as {' or '.join(req['roles'])}" if req.get("roles") else ""
+            item.update(status="na", detail=f"No applicable AI system ({req['applies'].replace('_', '-')}{who})",
+                        evidence=[], attestation=None)
         elif req["scope"] == "org":
-            check = CHECKS[req["check"]](facts) if req["check"] else None
+            about = facts if whole else dict(facts, active_systems=systems)
+            check = CHECKS[req["check"]](about) if req["check"] else None
             status, detail, evidence, att = _combine(req, check, atts.get((req["id"], None)))
             item.update(status=status, detail=detail, evidence=evidence, attestation=att)
         else:
-            systems = [s for s in facts["systems"] if _applies(req, s)]
             rows = []
             for s in systems:
                 check = SYSTEM_CHECKS[req["check"]](facts, s) if req["check"] else None
                 st, detail, evidence, att = _combine(req, check, atts.get((req["id"], s.id)))
                 rows.append({"system_id": s.id, "system": s.name, "status": st, "detail": detail,
                              "evidence": evidence, "attestation": att})
-            if not rows:
-                who = f"; organization as {' or '.join(req['roles'])}" if req.get("roles") else ""
-                item.update(status="na", detail=f"No applicable AI system ({req['applies'].replace('_', '-')}{who})",
-                            evidence=[], attestation=None)
-            else:
-                st = _worst([r["status"] for r in rows])
-                n_ok = sum(r["status"] in ("pass", "na") for r in rows)
-                item.update(status=st, detail=f"{n_ok} of {len(rows)} applicable systems meet it",
-                            evidence=[], attestation=None)
-            item["systems"] = rows
+            st = _worst([r["status"] for r in rows])
+            n_ok = sum(r["status"] in ("pass", "na") for r in rows)
+            item.update(status=st, detail=f"{n_ok} of {len(rows)} applicable systems meet it",
+                        evidence=[], attestation=None, systems=rows)
+        if req["scope"] == "system":
+            item.setdefault("systems", [])
         out_reqs.append(item)
 
     summary = {}
     for fw in frameworks:
         reqs = [r for r in out_reqs if r["framework"] == fw]
-        counts = {k: sum(r["status"] == k for r in reqs) for k in ("pass", "partial", "fail", "manual", "na")}
+        counts = {k: sum(r["status"] == k for r in reqs) for k in STATUSES}
         applicable = len(reqs) - counts["na"]
         score = round((counts["pass"] + 0.5 * counts["partial"]) / applicable * 100) if applicable else None
         summary[fw] = {**FRAMEWORKS[fw], "counts": counts, "applicable": applicable, "score": score}
@@ -782,6 +842,9 @@ async def evaluate(db: AsyncSession, org_id: int, frameworks: Optional[List[str]
             "frameworks": frameworks, "summary": summary, "requirements": out_reqs}
 
 
+def canonical_text(content: dict) -> str:
+    return json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
 def canonical_hash(content: dict) -> str:
-    data = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
-    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+    return hashlib.sha256(canonical_text(content).encode("utf-8")).hexdigest()
