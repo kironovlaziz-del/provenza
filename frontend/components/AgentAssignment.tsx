@@ -7,11 +7,17 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import type { Agent } from "@/lib/agent_types";
+import { useAuth } from "@/lib/auth";
 import { translateApiError } from "@/lib/errors";
+import { manages } from "@/lib/team_admin";
 import { assignAgent, listRoles, listTeams, teamPath, type RoleT, type TeamT } from "@/lib/teams_api";
 
-export function AgentAssignment({ agent, isAdmin, onChanged }: { agent: Agent; isAdmin: boolean; onChanged: () => void }) {
+export function AgentAssignment({ agent, editable, onChanged }: { agent: Agent; editable: boolean; onChanged: () => void }) {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  // who administers only teams keeps the agent within them
+  const offered = (id: number) => isAdmin || manages(user, id);
   const [teams, setTeams] = useState<TeamT[]>([]);
   const [roles, setRoles] = useState<RoleT[]>([]);
   const [editing, setEditing] = useState(false);
@@ -57,7 +63,7 @@ export function AgentAssignment({ agent, isAdmin, onChanged }: { agent: Agent; i
             {" · "}
             {agent.role_id ? <strong>{role?.name ?? `#${agent.role_id}`}</strong> : <span className="hint-text">{t("teams.no_role")}</span>}
           </span>
-          {isAdmin && (
+          {editable && (
             <button className="btn btn-sm" onClick={() => {
               setTeamId(agent.team_id ? String(agent.team_id) : "");
               setRoleId(agent.role_id ? String(agent.role_id) : "");
@@ -73,8 +79,8 @@ export function AgentAssignment({ agent, isAdmin, onChanged }: { agent: Agent; i
           )}
           <div className="form-row">
             <select aria-label={t("teams.team")} value={teamId} onChange={(e) => { setTeamId(e.target.value); setRoleId(""); }}>
-              <option value="">{t("teams.no_team")}</option>
-              {teams.map((x) => <option key={x.id} value={x.id}>{teamPath(teams, x.id)}</option>)}
+              {isAdmin && <option value="">{t("teams.no_team")}</option>}
+              {teams.filter((x) => offered(x.id)).map((x) => <option key={x.id} value={x.id}>{teamPath(teams, x.id)}</option>)}
             </select>
             <select aria-label={t("teams.role")} value={roleId} onChange={(e) => {
               const picked = roles.find((r) => String(r.id) === e.target.value);

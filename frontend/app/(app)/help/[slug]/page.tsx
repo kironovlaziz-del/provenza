@@ -9,6 +9,7 @@ import { HelpBlocks } from "@/components/HelpText";
 import { helpArticle, helpArticles } from "@/lib/help";
 import { useAuth } from "@/lib/auth";
 import { canOpen } from "@/lib/navigation";
+import { navRole } from "@/lib/team_admin";
 
 export default function HelpArticlePage() {
   const { t, i18n } = useTranslation();
@@ -46,7 +47,7 @@ export default function HelpArticlePage() {
               </p>
             )}
             <HelpBlocks blocks={article.body} labels={{ tip: t("help.tip"), warn: t("help.warn") }} />
-            {article.page && canOpen(article.page, user?.role, !!user?.is_operator) && (
+            {article.page && canOpen(article.page, navRole(user), !!user?.is_operator) && (
               <p className="help-open">
                 <Link href={article.page} className="btn btn-primary">{t("help.open_page")}</Link>
               </p>

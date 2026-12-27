@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
+import { manages } from "@/lib/team_admin";
 import { stopAgent } from "@/lib/kill_switch_api";
 import { downloadAgentManifest, getAgent, updateAgent, listAgentActions, listGatewayTools, listKeyRevocations, listSigningKeys, revokeSigningKey, setSigningKey, type GatewayTool } from "@/lib/agent_api";
 import { ToolNamesHint } from "@/components/ToolNamesHint";
@@ -34,7 +35,9 @@ export default function AgentDetailPage() {
   const [keys, setKeys] = useState<SigningKeyT[]>([]);
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const mayStop = isAdmin || user?.role === "approver";
+  // an administrator of the organization, or of the agent's team
+  const managed = manages(user, agent?.team_id);
+  const mayStop = managed || user?.role === "approver";
   const [newKey, setNewKey] = useState("");
   const [newPqKey, setNewPqKey] = useState("");
   const [keyError, setKeyError] = useState<string | null>(null);
@@ -50,8 +53,8 @@ export default function AgentDetailPage() {
   const [toolsDraft, setToolsDraft] = useState<string | null>(null);
   const [toolsSaving, setToolsSaving] = useState(false);
   useEffect(() => {
-    if (isAdmin) listGatewayTools().then(setGatewayTools).catch(() => undefined);
-  }, [isAdmin]);
+    if (managed) listGatewayTools().then(setGatewayTools).catch(() => undefined);
+  }, [managed]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -164,7 +167,7 @@ export default function AgentDetailPage() {
       setToolsSaving(false);
     }
   }
-  const toolsEditable = isAdmin && !agent.role_id && agent.status !== "retired";
+  const toolsEditable = managed && !agent.role_id && agent.status !== "retired";
 
   const chips = (label: string, values?: string[] | null) => (
     <div className="ag-rights-row">
@@ -187,13 +190,13 @@ export default function AgentDetailPage() {
             {mayStop && agent.status === "active" && (
               <button type="button" className="btn btn-sm btn-danger" onClick={kill}>{t("agents.kill")}</button>
             )}
-            {isAdmin && agent.status === "suspended" && (
+            {managed && agent.status === "suspended" && (
               <button type="button" className="btn btn-sm" onClick={() => changeStatus("active")}>{t("agents.reactivate")}</button>
             )}
-            {isAdmin && agent.status !== "retired" && (
+            {managed && agent.status !== "retired" && (
               <button type="button" className="btn btn-sm" onClick={() => changeStatus("retired")}>{t("agents.retire")}</button>
             )}
-            {user?.role !== "user" && (
+            {(user?.role !== "user" || managed) && (
               <button type="button" className="btn btn-sm" title={t("agents.manifest_hint")} onClick={() => {
                 setStatusError(null);
                 downloadAgentManifest(agentId).catch(() => setStatusError(t("agents.manifest_failed")));
@@ -244,12 +247,12 @@ export default function AgentDetailPage() {
           <section className="panel">
             <div className="panel-header"><h2>{t("agents.access")}</h2></div>
             <div className="panel-body ag-stack">
-              <AgentAssignment agent={agent} isAdmin={isAdmin} onChanged={() => { getAgent(agentId).then(setAgent).catch(() => undefined); }} />
+              <AgentAssignment agent={agent} editable={managed} onChanged={() => { getAgent(agentId).then(setAgent).catch(() => undefined); }} />
               {chips(t("agents.capabilities"), agent.capabilities)}
               {toolsDraft === null ? (
                 <>
                   {chips(t("agents.tools"), agent.allowed_tools)}
-                  {isAdmin && <ToolNamesHint names={agent.allowed_tools ?? []} known={gatewayTools} />}
+                  {managed && <ToolNamesHint names={agent.allowed_tools ?? []} known={gatewayTools} />}
                   {toolsEditable && (
                     <button type="button" className="btn btn-sm ag-edit-tools"
                       onClick={() => setToolsDraft((agent.allowed_tools ?? []).join(", "))}>
@@ -283,7 +286,7 @@ export default function AgentDetailPage() {
           <AgentTask agentId={agentId} active={agent.status === "active"} />
 
           {/* ---- who added it, and who answers for it ---- */}
-          <AgentAccountability agentId={agentId} keyFingerprint={agent.key_fingerprint} retired={agent.status === "retired"} />
+          <AgentAccountability agentId={agentId} teamId={agent.team_id} keyFingerprint={agent.key_fingerprint} retired={agent.status === "retired"} />
 
           {/* ---- identity ---- */}
           <section className="panel">
@@ -372,7 +375,7 @@ export default function AgentDetailPage() {
                               <div className="hint-text">{t("agents.key_untrusted_from", { time: fmt(rev.untrusted_from) })}</div>
                               {rev.reason && <div className="hint-text ag-reason">«{rev.reason}»</div>}
                             </div>
-                          ) : isAdmin ? (
+                          ) : managed ? (
                             <button type="button" className="btn btn-sm" onClick={() => { setRevokeError(null); setRevoking({ keyId: k.id, reason: "", since: "" }); }}>
                               {t("agents.key_revoke")}
                             </button>
@@ -411,7 +414,7 @@ export default function AgentDetailPage() {
               </tbody>
             </table>
           </div>
-          {isAdmin && (
+          {managed && (
             <div className="panel-body ag-footer">
               <div className="hint-text ag-small">{t("enroll.rotate_hint")}</div>
               {!rekey ? (

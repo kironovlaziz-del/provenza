@@ -25,6 +25,7 @@ A module can add, and cannot replace:
   - an organization's own places for the egress sensor to protect
     (egress_sensor.places_for);
   - a condition of its own on lifting a stop (kill_switch.lift_signed);
+  - people who act as administrators within a team (app/services/team_admins.py);
   - tables of its own, with migrations of its own (their revision is kept in
     alembic_version_<name>, apart from Provenza's).
 
@@ -81,6 +82,10 @@ class Module:
     # "package.module:function" asked before a person lifts a stop; it raises an API error to refuse:
     #   async (db, user, event, terms) -> None
     lift_guard: Optional[str] = None
+    # "package.module:object" that says who administers a team and what they may do there:
+    #   async teams(db, user) -> [team id, ...]
+    #   async may(request, db, user, teams) -> bool
+    team_admins: Optional[str] = None
     # "package.module:function" that says why the module cannot be switched off now:
     #   async (db) -> ["one reason", ...], empty when it can
     in_use: Optional[str] = None
@@ -152,6 +157,11 @@ def sensor_places() -> list:
 def lift_guards() -> list:
     """What may refuse that a person lifts a stop, one per module that does."""
     return [_named(m.lift_guard) for m in active() if m.lift_guard is not None]
+
+
+def team_admins() -> list:
+    """What says who administers a team, one per module that does."""
+    return [_named(m.team_admins) for m in active() if m.team_admins is not None]
 
 
 def in_use() -> Dict[str, Any]:

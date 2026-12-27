@@ -34,6 +34,7 @@ def load() -> str:
                 modules.audit_signer(m.name)
         modules.sensor_places()
         modules.lift_guards()
+        modules.team_admins()
         modules.in_use()
     except Exception as exc:
         return f"{type(exc).__name__}: {exc}"

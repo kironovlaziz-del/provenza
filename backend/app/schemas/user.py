@@ -1,7 +1,7 @@
 import re
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 from datetime import datetime
-from typing import Annotated, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 from app.models.user import UserRole
 from app.core.security import password_problem
 
@@ -106,6 +106,8 @@ class MeOut(UserOut):
     is_operator: bool = False
     # the organization's name, for the sidebar (its id alone tells a person nothing)
     org_name: Optional[str] = None
+    # the teams this person administers (services/team_admins.py)
+    admin_teams: List[int] = []
 
 
 class UserLogin(BaseModel):

@@ -580,21 +580,40 @@ async def emails(db: AsyncSession, ids) -> Dict[int, str]:
     return dict((await db.execute(select(User.id, User.email).where(User.id.in_(ids)))).all())
 
 
-async def list_events(db: AsyncSession, org_id: int, limit: int = 100) -> List[Dict[str, Any]]:
+async def concerns(db: AsyncSession, org_id: int, teams) -> Any:
+    """The condition for the stops that concern these teams: of an agent of
+    theirs, of one of them or a team above it, and of the whole organization."""
+    from sqlalchemy import or_
+
+    above = set()
+    for t in teams:
+        above |= await _ancestors(db, org_id, t)
+    return or_(KillSwitchEvent.scope.in_(ORG_WIDE), KillSwitchEvent.team_id.in_(above),
+               KillSwitchEvent.agent_id.in_(select(Agent.id).where(Agent.org_id == org_id, Agent.team_id.in_(teams))))
+
+
+async def list_events(db: AsyncSession, org_id: int, limit: int = 100, teams=None) -> List[Dict[str, Any]]:
+    """`teams`: only what concerns them (services/team_admins.py); None for all."""
+    mine = [] if teams is None else [await concerns(db, org_id, teams)]
     rows = list((await db.execute(
-        select(KillSwitchEvent).where(KillSwitchEvent.org_id == org_id)
+        select(KillSwitchEvent).where(KillSwitchEvent.org_id == org_id, *mine)
         .order_by(KillSwitchEvent.lifted_at.is_(None).desc(), KillSwitchEvent.id.desc()).limit(limit)
     )).scalars())
     users = await emails(db, [r.created_by for r in rows] + [r.lifted_by for r in rows])
     return [event_out(r, users) for r in rows]
 
 
-async def overview(db: AsyncSession, org_id: int) -> Dict[str, Any]:
+async def overview(db: AsyncSession, org_id: int, teams=None) -> Dict[str, Any]:
     from sqlalchemy import func
 
-    events = await active_events(db, org_id)
+    events, mine = await active_events(db, org_id), []
+    if teams is not None:
+        ids = set((await db.execute(select(KillSwitchEvent.id).where(
+            KillSwitchEvent.org_id == org_id, KillSwitchEvent.lifted_at.is_(None),
+            await concerns(db, org_id, teams)))).scalars())
+        events, mine = [e for e in events if e.id in ids], [Agent.team_id.in_(teams)]
     counts = dict((await db.execute(
-        select(Agent.status, func.count()).where(Agent.org_id == org_id).group_by(Agent.status))).all())
+        select(Agent.status, func.count()).where(Agent.org_id == org_id, *mine).group_by(Agent.status))).all())
     users = await emails(db, [e.created_by for e in events])
     return {
         "traffic_stopped": any(e.scope == "org_traffic" for e in events),

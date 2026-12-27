@@ -34,7 +34,7 @@ from app.api.deps import require_role
 from app.core.database import get_db
 from app.core.errors import api_error
 from app.models.user import User, UserRole
-from app.services import kill_switch, stop_receipt
+from app.services import kill_switch, stop_receipt, team_admins
 
 router = APIRouter()
 _admin = require_role(UserRole.admin)
@@ -71,13 +71,13 @@ class LiftIn(LiftStatementIn):
 
 @router.get("")
 async def overview(db: AsyncSession = Depends(get_db), current_user: User = Depends(_reviewer)):
-    return await kill_switch.overview(db, current_user.org_id)
+    return await kill_switch.overview(db, current_user.org_id, team_admins.only(current_user))
 
 
 @router.get("/events")
 async def events(limit: int = Query(100, ge=1, le=500), db: AsyncSession = Depends(get_db),
                  current_user: User = Depends(_reviewer)):
-    return await kill_switch.list_events(db, current_user.org_id, limit)
+    return await kill_switch.list_events(db, current_user.org_id, limit, team_admins.only(current_user))
 
 
 def _checked(data: StopIn) -> None:

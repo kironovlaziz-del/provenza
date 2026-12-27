@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth";
 import { errorMessage as apiError } from "@/lib/errors";
 import { listAgents } from "@/lib/agent_api";
+import { isTeamAdmin, manages } from "@/lib/team_admin";
 import type { Agent } from "@/lib/agent_types";
 import { listTeams, type TeamT } from "@/lib/teams_api";
 import {
@@ -42,9 +43,12 @@ export default function KillSwitchPage() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  // an approver stops an agent or a team, signed; the organization-wide stops
-  // and every lift are the administrators'
-  const mayStop = isAdmin || user?.role === "approver";
+  // an approver stops an agent or a team, signed; who administers teams, those
+  // and their agents, and lifts what no administrator stopped. The
+  // organization-wide stops and every other lift are the administrators'
+  const teamAdmin = !isAdmin && isTeamAdmin(user);
+  const teamOnly = teamAdmin && user?.role !== "approver";
+  const mayStop = isAdmin || user?.role === "approver" || teamAdmin;
   const scopes = isAdmin ? KILL_SCOPES : KILL_SCOPES.filter((s) => !ORG_WIDE.includes(s));
   const [overview, setOverview] = useState<KillOverviewT | null>(null);
   const [events, setEvents] = useState<KillEventT[]>([]);
@@ -76,7 +80,9 @@ export default function KillSwitchPage() {
 
   const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString(i18n.language) : "—");
   const orgWide = scope !== null && ORG_WIDE.includes(scope);
-  const liveAgents = useMemo(() => agents.filter((a) => a.status !== "retired"), [agents]);
+  const liveAgents = useMemo(() => agents.filter((a) => a.status !== "retired" && (!teamOnly || manages(user, a.team_id))), [agents, teamOnly, user]);
+  const mayLift = (e: KillEventT) => isAdmin || (teamAdmin
+    && (e.scope === "team" ? manages(user, e.team_id) : e.scope === "agent" && manages(user, agents.find((a) => a.id === e.agent_id)?.team_id)));
   const target = (e: KillEventT) =>
     e.scope === "agent" ? (e.agent_id ? <Link href={`/agents/${e.agent_id}`}>{e.target_name}</Link> : e.target_name)
       : e.scope === "team" ? <>{e.target_name}{e.team_ids.length > 1 ? ` (+${e.team_ids.length - 1} ${t("ks.sub_teams")})` : ""}</>
@@ -139,7 +145,7 @@ export default function KillSwitchPage() {
       setLiftFor(null);
       setLiftReason("");
       load();
-      if (isAdmin) listAgents(500).then(setAgents).catch(() => undefined);
+      if (mayStop) listAgents(500).then(setAgents).catch(() => undefined);
     } catch (err) {
       setError(apiError(err, t, t("ks.failed")));
     } finally {
@@ -187,7 +193,7 @@ export default function KillSwitchPage() {
                   {(ev.scope === "agent" || ev.scope === "team") && <strong>{target(ev)}</strong>}
                   <span className="hint-text ag-small">#{ev.id} · {fmt(ev.created_at)} · {ev.created_by_email ?? "—"}</span>
                   <SignedMark event={ev} />
-                  {isAdmin && liftFor !== ev.id && (
+                  {mayLift(ev) && liftFor !== ev.id && (
                     <div className="ag-row-actions">
                       <button className="btn btn-sm" disabled={busy} onClick={() => { setLiftFor(ev.id); setLiftReason(""); setLiftWay(null); }}>{t("ks.lift")}</button>
                     </div>
@@ -228,7 +234,7 @@ export default function KillSwitchPage() {
           <section className="panel ag-section">
             <div className="panel-header"><h2>{t("ks.stop_title")}</h2></div>
             <div className="panel-body">
-              <p className="hint-text ag-small" style={{ margin: "0 0 12px" }}>{t(isAdmin ? "ks.sign_admin" : "ks.sign_approver")}</p>
+              <p className="hint-text ag-small" style={{ margin: "0 0 12px" }}>{t(isAdmin ? "ks.sign_admin" : teamOnly ? "ks.sign_team_admin" : "ks.sign_approver")}</p>
               <div className="ks-levels" role="radiogroup" aria-label={t("ks.stop_title")}>
                 {scopes.map((s, i) => (
                   <button key={s} type="button" role="radio" aria-checked={scope === s}
@@ -258,7 +264,7 @@ export default function KillSwitchPage() {
                       <label htmlFor="ks-team">{t("ks.team")}</label>
                       <select id="ks-team" value={targetId} onChange={(e) => setTargetId(e.target.value)} required>
                         <option value="">{t("ks.choose_team")}</option>
-                        {teams.map((x) => <option key={x.id} value={x.id}>{x.name} · {t("ks.team_agents", { count: x.agents })}</option>)}
+                        {teams.filter((x) => !teamOnly || manages(user, x.id)).map((x) => <option key={x.id} value={x.id}>{x.name} · {t("ks.team_agents", { count: x.agents })}</option>)}
                       </select>
                       <p className="hint-text">{t("ks.team_hint")}</p>
                     </div>

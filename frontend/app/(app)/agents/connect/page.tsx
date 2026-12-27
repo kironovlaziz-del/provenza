@@ -20,11 +20,19 @@ import { attestCommand, podSpecSnippet } from "@/lib/attestation_api";
 import { issueEnrollment, listEnrollments, revokeEnrollment, type EnrollmentT } from "@/lib/enrollment_api";
 import { translateApiError } from "@/lib/errors";
 import { apiErrorMessage } from "@/lib/inventory_api";
+import { useAuth } from "@/lib/auth";
+import { manages } from "@/lib/team_admin";
+import { listTeams, teamPath, type TeamT } from "@/lib/teams_api";
 
 const TTLS = [1, 24, 72, 168];
 
 export default function ConnectAgentPage() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  // who administers only teams connects agents to one of them
+  const teamOnly = !!user && user.role !== "admin";
+  const [teams, setTeams] = useState<TeamT[]>([]);
+  const [teamId, setTeamId] = useState("");
   const [tools, setTools] = useState<GatewayTool[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -41,6 +49,14 @@ export default function ConnectAgentPage() {
       .then((list) => setTools([...list].sort((a, b) => a.name.localeCompare(b.name))))
       .catch((e) => setLoadError(apiErrorMessage(e, t("common.load_failed"))));
   }
+  useEffect(() => {
+    if (!teamOnly) return;
+    listTeams().then((all) => {
+      setTeams(all);
+      const mine = all.filter((x) => manages(user, x.id));
+      if (mine.length === 1) setTeamId(String(mine[0].id));
+    }).catch((e) => setLoadError(apiErrorMessage(e, t("common.load_failed"))));
+  }, [teamOnly, user, t]);
   useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const usable = (tools ?? []).filter((x) => x.usable);
@@ -57,6 +73,7 @@ export default function ConnectAgentPage() {
       // the rights of the full form's defaults, with only the ticked tools
       setIssued(await issueEnrollment({
         name: name.trim() || undefined,
+        ...(teamOnly ? { team_id: Number(teamId) } : {}),
         agent_type: "custom",
         capabilities: [],
         allowed_tools: picked,
@@ -107,7 +124,7 @@ export default function ConnectAgentPage() {
               {tools === null && !loadError && <p className="hint-text">{t("common.loading")}</p>}
               {tools !== null && usable.length === 0 && (
                 <p className="hint-text" style={{ margin: 0 }}>
-                  {t("wizard.no_tools")} <Link href="/gateway?tab=mcp">{t("wizard.add_tools")} →</Link>
+                  {t("wizard.no_tools")} {!teamOnly && <Link href="/gateway?tab=mcp">{t("wizard.add_tools")} →</Link>}
                 </p>
               )}
               {usable.length > 0 && (
@@ -125,10 +142,19 @@ export default function ConnectAgentPage() {
               {waiting.length > 0 && (
                 <p className="hint-text" style={{ margin: 0 }}>
                   {t("wizard.awaiting", { count: waiting.length, names: waiting.map((x) => x.name).join(", ") })}{" "}
-                  <Link href="/gateway?tab=mcp">{t("wizard.review_tools")} →</Link>
+                  {!teamOnly && <Link href="/gateway?tab=mcp">{t("wizard.review_tools")} →</Link>}
                 </p>
               )}
 
+              {teamOnly && (
+                <div className="field" style={{ margin: 0, maxWidth: 420 }}>
+                  <label htmlFor="wizard-team">{t("teams.team")}</label>
+                  <select id="wizard-team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+                    <option value="">—</option>
+                    {teams.filter((x) => manages(user, x.id)).map((x) => <option key={x.id} value={x.id}>{teamPath(teams, x.id)}</option>)}
+                  </select>
+                </div>
+              )}
               <div className="field" style={{ margin: 0, maxWidth: 420 }}>
                 <label htmlFor="wizard-name">{t("wizard.name")}</label>
                 <input id="wizard-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)}
@@ -152,15 +178,17 @@ export default function ConnectAgentPage() {
                       {TTLS.map((h) => <option key={h} value={h}>{t("enroll.ttl_hours", { count: h })}</option>)}
                     </select>
                   </div>
-                  <p className="hint-text" style={{ margin: 0 }}>
-                    {t("wizard.full_form")} <Link href="/agents/new">{t("wizard.full_form_link")} →</Link>
-                  </p>
+                  {!teamOnly && (
+                    <p className="hint-text" style={{ margin: 0 }}>
+                      {t("wizard.full_form")} <Link href="/agents/new">{t("wizard.full_form_link")} →</Link>
+                    </p>
+                  )}
                 </div>
               </details>
 
               {error && <p className="error-text" style={{ margin: 0 }}>{error}</p>}
               <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-                <button type="button" className="btn btn-primary" disabled={busy || tools === null} onClick={next}>
+                <button type="button" className="btn btn-primary" disabled={busy || tools === null || (teamOnly && !teamId)} onClick={next}>
                   {busy ? t("wizard.working") : t("wizard.next")}
                 </button>
                 {tools !== null && picked.length === 0 && (

@@ -23,7 +23,7 @@ from app.schemas.user import (
 )
 from app.models.user import User, UserRole
 from app.models.organization import Organization
-from app.services import mfa
+from app.services import mfa, team_admins
 from app.services.admin_guard import lock_active_admins, remaining_admins
 from app.services.audit_service import AuditService
 from app.api.deps import get_current_user, is_operator, require_role
@@ -102,6 +102,7 @@ async def get_me(current_user: User = Depends(get_current_user), db: AsyncSessio
 
     me = MeOut.model_validate(current_user)
     me.is_operator = await is_operator(db, current_user)
+    me.admin_teams = sorted(await team_admins.teams_of(db, current_user))
     me.org_name = await db.scalar(select(Organization.name).where(Organization.id == current_user.org_id))
     return me
 

@@ -23,7 +23,7 @@ from app.core import rate_limit
 from app.core.database import get_db
 from app.models.user import User, UserRole
 from app.schemas.enrollment import ChallengeIn, EnrollIn, EnrollmentCreate
-from app.services import agent_signatures, enrollment
+from app.services import agent_signatures, enrollment, team_admins
 from app.services.audit_service import AuditService
 
 router = APIRouter()
@@ -48,7 +48,7 @@ async def issue_token(data: EnrollmentCreate, db: AsyncSession = Depends(get_db)
 async def list_tokens(db: AsyncSession = Depends(get_db), current_user: User = Depends(_viewer)):
     signed = await agent_signatures.signed_enrollments(db, current_user.org_id)
     return [{**enrollment.out(e), "signature": agent_signatures.out(signed.get(e.id))}
-            for e in await enrollment.list_for(db, current_user.org_id)]
+            for e in await enrollment.list_for(db, current_user.org_id, team_admins.only(current_user))]
 
 
 @router.post("/tokens/{enrollment_id}/revoke")

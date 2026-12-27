@@ -63,6 +63,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     user = await _user_from_token(token, db)
+    user._admin_teams = user._only_teams = None     # asked anew for each request (services/team_admins.py)
     # a signer's sign-in is a signing session: ended ones are refused, a blocked
     # one may only wait for its admission (app/services/signing_sessions.py)
     from app.services import signing_sessions
@@ -153,6 +154,8 @@ def require_role(*allowed: UserRole, mints: bool = False):
 
     The oversight roles (auditor, compliance) pass on GET wherever an admin
     or approver does: they read everything, change nothing through it.
+    A team administrator (services/team_admins.py) passes where an admin does
+    when the module that named them lets this very request through.
     mints=True marks a GET that creates something (a download that issues
     a key) and is closed to them.
 
@@ -162,7 +165,8 @@ def require_role(*allowed: UserRole, mints: bool = False):
     allowed_values = [r.value for r in allowed]
     readable = not mints and (UserRole.admin.value in allowed_values or UserRole.approver.value in allowed_values)
 
-    async def checker(request: Request, current_user: User = Depends(get_current_user)) -> User:
+    async def checker(request: Request, current_user: User = Depends(get_current_user),
+                      db: AsyncSession = Depends(get_db)) -> User:
         # an agent key never carries a human role
         if getattr(request.state, "agent", None) is not None:
             raise api_error(
@@ -172,6 +176,10 @@ def require_role(*allowed: UserRole, mints: bool = False):
             )
         reads = readable and current_user.role in OVERSIGHT_ROLES and request.method in ("GET", "HEAD")
         if current_user.role not in allowed_values and not reads:
+            from app.services import team_admins
+
+            if UserRole.admin.value in allowed_values and await team_admins.may(request, db, current_user):
+                return current_user
             raise api_error(
                 status.HTTP_403_FORBIDDEN,
                 "rbac.insufficient_role",

@@ -139,9 +139,12 @@ async def issue(db: AsyncSession, org_id: int, user_id: int, values: Dict[str, A
     return e, raw
 
 
-async def list_for(db: AsyncSession, org_id: int) -> List[AgentEnrollment]:
+async def list_for(db: AsyncSession, org_id: int, teams=None) -> List[AgentEnrollment]:
+    """`teams`: only the tokens for them and for their agents (services/team_admins.py); None for all."""
+    mine = [] if teams is None else [AgentEnrollment.team_id.in_(teams) | AgentEnrollment.agent_id.in_(
+        select(Agent.id).where(Agent.org_id == org_id, Agent.team_id.in_(teams)))]
     return list((await db.execute(
-        select(AgentEnrollment).where(AgentEnrollment.org_id == org_id).order_by(AgentEnrollment.id.desc())
+        select(AgentEnrollment).where(AgentEnrollment.org_id == org_id, *mine).order_by(AgentEnrollment.id.desc())
     )).scalars())
 
 

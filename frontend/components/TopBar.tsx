@@ -12,6 +12,7 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/lib/auth";
+import { TEAM_ADMIN } from "@/lib/team_admin";
 import { homeFor, isReviewer, pageMatches, sectionOf, visibleSections, type NavSection } from "@/lib/navigation";
 import { api, listIncidentsPage } from "@/lib/api";
 import { listAgentIncidents } from "@/lib/agent_api";
@@ -115,7 +116,8 @@ export function TopBar() {
   const [mode] = useConsoleMode();
   const simple = mode === "simple";
 
-  const role = user?.role;
+  // navRole(user), spelled out: what is computed here stays a plain value for the callbacks below
+  const role = user?.role === "user" && (user.admin_teams?.length ?? 0) > 0 ? TEAM_ADMIN : user?.role;
   const sections = visibleSections(role, !!user?.is_operator, mode);
   const tabs = sections.filter((s) => !s.utility);
   const utilities = sections.filter((s) => s.utility);
@@ -130,9 +132,9 @@ export function TopBar() {
 
   // the Inbox count and the stop line: refreshed on each page and every minute
   const refresh = useCallback(() => {
+    if (reviewer || role === TEAM_ADMIN) killOverview().then(setStops).catch(() => {});
     if (!reviewer) return;
     listPendingApprovals().then((l) => setPending(l.length)).catch(() => {});
-    killOverview().then(setStops).catch(() => {});
     if (!simple) return;
     // the same incidents the Inbox lists as open: the platform's not resolved, the agents' unresolved
     Promise.allSettled([
@@ -215,7 +217,7 @@ export function TopBar() {
               <span className="appbar-protect-text">{t(`nav.simple.protection_${protection}`)}</span>
             </Link>
           )}
-          {(role === "admin" || role === "approver") && (
+          {(role === "admin" || role === "approver" || role === TEAM_ADMIN) && (
             <Link href="/kill-switch" className="appbar-stop"
               title={t(role === "admin" ? "nav.stop_all_hint" : "nav.stop_hint")}>
               <Icon name="stop" size={15} />

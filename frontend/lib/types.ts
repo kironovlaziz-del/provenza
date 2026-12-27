@@ -22,6 +22,8 @@ export interface User {
   is_operator?: boolean;
   /** the organization's name (only /users/me says) */
   org_name?: string | null;
+  /** the teams this person administers, sub-teams included (only /users/me says) */
+  admin_teams?: number[];
 }
 
 export interface Provider {

@@ -90,8 +90,11 @@ APPROVAL = "provenza.approval"
 APPROVAL_DECISIONS = ("approved", "denied")
 
 
-def signs(user: User) -> bool:
-    return user.role in SIGNING_ROLES
+async def signs(db: AsyncSession, user: User) -> bool:
+    """Administrators, approvers, and who administers a team."""
+    from app.services import team_admins
+
+    return user.role in SIGNING_ROLES or bool(await team_admins.teams_of(db, user))
 
 
 def _now() -> datetime:
@@ -183,7 +186,7 @@ async def issue_token(db: AsyncSession, user: User, request: Optional[Request],
     # auth_time: when the sign-in began - renewals keep it, and end at SESSION_MAX_HOURS from it
     started = int(time.time())
     data = {"sub": str(user.id), **(claims or {}), "auth_time": started}
-    if signs(user):
+    if await signs(db, user):
         data["sid"] = await open_session(db, user, request, lifetime, datetime.fromtimestamp(started, tz=timezone.utc))
     return create_access_token(data=data, expires_delta=lifetime)
 
@@ -193,7 +196,7 @@ async def check(db: AsyncSession, user: User, payload: Dict[str, Any]) -> Option
     token without a live session - signed out, ended, expired, or issued before
     sessions existed - is refused."""
     sid = payload.get("sid")
-    if not signs(user):
+    if not await signs(db, user):
         return None
     if not isinstance(sid, str):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="auth.invalid_token",

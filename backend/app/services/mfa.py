@@ -53,7 +53,12 @@ async def org_policy(db: AsyncSession, org_id: int) -> str:
 
 
 async def required_for(db: AsyncSession, user: User) -> bool:
-    return policy_applies(await org_policy(db, user.org_id), user.role)
+    from app.services import team_admins
+
+    policy = await org_policy(db, user.org_id)
+    # who administers a team decides like an approver
+    return policy_applies(policy, user.role) or (
+        policy == "reviewers" and bool(await team_admins.teams_of(db, user)))
 
 
 def check_code(user: User, code: str) -> Optional[str]:
