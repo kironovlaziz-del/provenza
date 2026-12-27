@@ -33,6 +33,7 @@ def load() -> str:
             if m.audit_signer is not None:
                 modules.audit_signer(m.name)
         modules.sensor_places()
+        modules.lift_guards()
         modules.in_use()
     except Exception as exc:
         return f"{type(exc).__name__}: {exc}"

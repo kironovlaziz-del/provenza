@@ -25,14 +25,16 @@ const event = {
 };
 const mine = vi.fn<LiftWayT["lift"]>();
 let ready = true;
+let label: string | undefined;
 function Way({ stop, setWay }: SlotProps["stop-lift"]) {
-  useEffect(() => { setWay({ ready, lift: mine } satisfies LiftWayT); return () => setWay(null); }, [setWay]);
+  useEffect(() => { setWay({ ready, label, lift: mine } satisfies LiftWayT); return () => setWay(null); }, [setWay]);
   return <p>until, for stop {stop.id}</p>;
 }
 const Below = ({ events }: SlotProps["kill-switch"]) => <p>{events.length} stop known</p>;
 
 beforeEach(() => {
   ready = true;
+  label = undefined;
   mine.mockReset().mockResolvedValue({ ...event, active: false } as never);
   installed.parts = [];
   http.post.mockReset().mockImplementation(async (url: string) =>
@@ -67,6 +69,16 @@ describe("the kill switch page", () => {
     fireEvent.click(confirm());
     await waitFor(() => expect(mine).toHaveBeenCalledWith(41, ""));
     expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it("says what the part says when the stop is not lifted yet", async () => {
+    label = "Ask for it";
+    mine.mockResolvedValue({ notice: "Asked." });
+    installed.parts = [{ module: "example", slot: "stop-lift", component: Way }];
+    await openForm();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for it" }));
+    expect(await screen.findByText("Asked.")).toBeTruthy();
+    expect(screen.queryByText(/^Lifted:/)).toBeNull();
   });
 
   it("does not lift while the part is not filled in", async () => {

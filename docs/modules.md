@@ -91,6 +91,7 @@ give out the public key's fingerprint separately from the packages.
 | Protected paths | an organization's own places the [egress sensor](egress-lockdown.md#the-organizations-own-places) keeps agents out of |
 | Tables | with Alembic migrations of its own; the revision is kept in `alembic_version_<name>` |
 | Another way to lift a stop | with terms of its own, signed with the lift |
+| A condition on lifting a stop | it is asked before a person lifts one, and may refuse |
 | Console sections | on the Runtime, Kill Switch and Compliance pages, in the form that lifts a stop, on an agent's page and under the audit key ([below](#console-sections)) |
 
 It cannot add pages to the console, or change what is there.
@@ -169,6 +170,14 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
   record and commits. The terms are kept in the event's `lift_proof` and in the
   audit record; keeping to them is the module's work. `engage` and
   `record_engaged(db, None, event, details={...})` stop again.
+- **To ask for more before a stop is lifted**, for example a second person, give
+  a function with `lift_guard="package.module:function"`: `async (db, user, event, terms) -> None`.
+  It is asked in `lift_statement` and in `lift_signed`, there with the
+  organization's kill-switch lock held, and raises an API error to refuse;
+  `terms` are those the lift is made with, `None` for a plain one. It can only
+  refuse: the signature is checked all the same. It is not asked when a stop
+  ends because its agent was retired, nor for a stop that a module lifts by
+  itself, as below.
 - **To stop and lift with nobody there**, for example to test the kill switch,
   have an administrator sign beforehand what the module may stop and lift, and
   until when (`signing_sessions.verify_signed`). `lift` then lifts without a
