@@ -64,9 +64,14 @@ export function PageHeader({
         </nav>
       )}
       {section && showMore && more.length > 0 && (
-        <nav className="section-tabs section-tabs-more" aria-label={t("sidebar.more", "More")}>
-          {more.map((p) => (
-            <Link key={p.href} href={p.href} className="section-tab">{t(p.labelKey)}</Link>
+        <nav className="more-pages" aria-label={t("sidebar.more", "More")}>
+          {Array.from(new Set(more.map((p) => p.group))).map((g) => (
+            <div key={g ?? ""} role="group" aria-label={g && t(`nav.more.${g}`)}>
+              {g && <div className="more-title">{t(`nav.more.${g}`)}</div>}
+              {more.filter((p) => p.group === g).map((p) => (
+                <Link key={p.href} href={p.href} className="more-link">{t(p.labelKey)}</Link>
+              ))}
+            </div>
           ))}
         </nav>
       )}

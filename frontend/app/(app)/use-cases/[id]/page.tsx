@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
 import { RiskPill, StatusPill } from "@/components/Pill";
@@ -74,12 +73,8 @@ export default function UseCaseDetailPage() {
 
   return (
     <>
-      <PageHeader title={useCase.name} />
+      <PageHeader title={useCase.name} parent={{ href: "/use-cases", label: t("use_cases.title") }} />
       <div className="content">
-        <div className="breadcrumb">
-          <Link href="/use-cases">{t("use_cases.detail.breadcrumb")}</Link> / #{useCase.id}
-        </div>
-
         <div className="panel" style={{ marginBottom: 20 }}>
           <div className="panel-body">
             <dl className="kv-grid">

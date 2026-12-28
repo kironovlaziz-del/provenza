@@ -170,7 +170,7 @@ export default function NewAgentPage() {
   if (issued?.token) {
     return (
       <>
-        <PageHeader title={t("enroll.issued_title")} />
+        <PageHeader title={t("enroll.issued_title")} parent={{ href: "/agents", label: t("agents.title") }} />
         <div className="content">
           <div className="panel">
             <div className="panel-body" style={{ display: "grid", gap: 12 }}>
@@ -207,7 +207,7 @@ export default function NewAgentPage() {
   if (created) {
     return (
       <>
-        <PageHeader title={t("agents.registered_title")} />
+        <PageHeader title={t("agents.registered_title")} parent={{ href: "/agents", label: t("agents.title") }} />
         <div className="content">
           {linkResult === "linked" && <p className="hint-text u-mb-16">{t("found.linked_note")}</p>}
           {linkResult === "failed" && <p className="error-text u-mb-16">{t("found.link_failed_note")}</p>}
@@ -253,7 +253,7 @@ export default function NewAgentPage() {
 
   return (
     <>
-      <PageHeader title={t("agents.register")} />
+      <PageHeader title={t("agents.register")} parent={{ href: "/agents", label: t("agents.title") }} />
       <div className="content">
         {foundId && (
           <p className="hint-text u-mb-16">

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { PageHeader } from "@/components/PageHeader";
 import { Form } from "@/components/Form";
 import {
@@ -201,9 +202,7 @@ export default function NotificationsPage() {
                 </tr>
               )}
               {!loading && channels.length === 0 && (
-                <tr className="empty-row">
-                  <td colSpan={5}>{t("notifications.empty")}</td>
-                </tr>
+                <EmptyRow cols={5} title={t("notifications.empty")} hint={t("notifications.empty_hint")} />
               )}
               {channels.map((ch) => (
                 <tr key={ch.id}>

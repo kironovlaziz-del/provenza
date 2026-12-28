@@ -14,7 +14,8 @@ import { splitNames } from "@/lib/tool_names";
 const RUNS = { numRuns: 300 };
 // a word that survives being typed into a comma-separated field
 const word = fc.stringMatching(/^[a-z0-9_.*@-]{1,20}$/);
-const host = fc.stringMatching(/^[a-z][a-z0-9-]{0,15}(\.[a-z]{2,6}){1,2}$/);
+// "xn--" starts an encoded name; a random one is no valid host
+const host = fc.stringMatching(/^[a-z][a-z0-9-]{0,15}(\.[a-z]{2,6}){1,2}$/).filter((h) => !h.split(".").some((l) => l.startsWith("xn--")));
 const name = fc.stringMatching(/^[a-z_][a-z0-9_]{0,15}$/);
 
 describe("base64url", () => {

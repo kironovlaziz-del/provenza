@@ -3,6 +3,7 @@
 import Link from "next/link";
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth";
 import { listAgents } from "@/lib/agent_api";
@@ -199,12 +200,7 @@ export default function AgentBreakerPage() {
     <>
       <PageHeader title={t("breaker.title", "Circuit Breaker")} />
       <div className="content">
-        <p className="hint-text" style={{ marginTop: 0 }}>
-          {t(
-            "breaker.hint",
-            "When an agent in a delegation chain starts failing — a storm of policy denials, a burst of incidents or a runaway loop — the breaker halts the whole chain (OWASP ASI08). It never closes by itself: an admin resumes or terminates the chain.",
-          )}
-        </p>
+        <Hint text={t("breaker.hint")} />
 
         {error && (
           <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}>

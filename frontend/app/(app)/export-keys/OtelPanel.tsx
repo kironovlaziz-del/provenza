@@ -9,6 +9,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { errorMessage } from "@/lib/errors";
 import { getOtelExport, setOtelExport, testOtelExport, type OtelExportT } from "@/lib/otel_export_api";
 
@@ -81,7 +82,7 @@ export function OtelPanel() {
         <h2>{t("otel.title")}</h2>
       </div>
       <div className="panel-body">
-        <p className="hint-text">{t("otel.hint")}</p>
+        <Hint text={t("otel.hint")} />
 
         <table className="u-mb-12">
           <tbody>

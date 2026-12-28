@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadError } from "@/components/LoadError";
 import { apiErrorMessage } from "@/lib/inventory_api";
@@ -269,9 +270,7 @@ export default function ConnectionsPage() {
       />
       <div className="content">
           <LoadError message={loadError} onRetry={refresh} />
-        <p className="hint-text" style={{ marginBottom: 16 }}>
-          {t("connections.hint")}
-        </p>
+        <Hint text={t("connections.hint")} />
 
         <ProviderPolicyPanel refreshKey={providers} />
 

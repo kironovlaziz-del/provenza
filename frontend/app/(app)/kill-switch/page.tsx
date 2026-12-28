@@ -7,6 +7,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth";
 import { errorMessage as apiError } from "@/lib/errors";
@@ -162,7 +164,7 @@ export default function KillSwitchPage() {
     <>
       <PageHeader title={t("ks.title")} />
       <div className="content agent-page">
-        <p className="hint-text u-mb-16">{t("ks.intro")}</p>
+        <Hint text={t("ks.intro")} />
 
         {overview && (
           <div className={`ks-state${stoppedState === "none" ? "" : " ks-stopped"}`} role="status">
@@ -315,7 +317,7 @@ export default function KillSwitchPage() {
               </thead>
               <tbody>
                 {events.length === 0 && (
-                  <tr className="empty-row"><td colSpan={5} className="hint-text" style={{ padding: 20 }}>{t("ks.no_history")}</td></tr>
+                  <EmptyRow cols={5} title={t("ks.no_history")} hint={t("ks.no_history_hint")} />
                 )}
                 {events.map((ev) => {
                   const r = ev.lift_result;

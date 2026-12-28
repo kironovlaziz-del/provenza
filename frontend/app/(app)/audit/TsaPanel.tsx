@@ -7,6 +7,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { errorMessage } from "@/lib/errors";
 import { getTsa, listCheckpoints, setTsa, stampNow, type CheckpointT, type TsaSettingsT } from "@/lib/audit_api";
 
@@ -58,7 +59,7 @@ export function TsaPanel({ isAdmin, rev }: { isAdmin: boolean; rev?: unknown }) 
     <div className="panel u-mb-16">
       <div className="panel-header"><h2>{t("audit.tsa_title")}</h2></div>
       <div className="panel-body">
-        <p className="hint-text">{t("audit.tsa_hint")}</p>
+        <Hint text={t("audit.tsa_hint")} />
         {st.enabled ? (
           <div className="ag-small u-mb-12">
             <span className="pill pill-low">{t("audit.tsa_on")}</span> <code className="mono">{st.url}</code>

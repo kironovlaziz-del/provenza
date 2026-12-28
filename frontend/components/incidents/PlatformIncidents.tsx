@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { Form } from "@/components/Form";
 import { RiskPill, StatusPill } from "@/components/Pill";
 import { createIncident, listIncidentsPage, updateIncidentStatus } from "@/lib/api";
@@ -166,7 +167,7 @@ export function PlatformIncidents() {
             </thead>
             <tbody>
               {loading && <tr className="empty-row"><td colSpan={6}>{t("common.loading")}</td></tr>}
-              {!loading && shown.length === 0 && <tr className="empty-row"><td colSpan={6}>{t("incidents.empty")}</td></tr>}
+              {!loading && shown.length === 0 && <EmptyRow cols={6} title={t("incidents.empty")} hint={t("incidents.empty_hint")} />}
               {shown.map((i) => (
                 <tr key={i.id}>
                   <td><RiskPill level={i.severity} /></td>

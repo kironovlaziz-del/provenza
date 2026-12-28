@@ -6,6 +6,7 @@
 
 import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { importAILogs } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/inventory_api";
 import type { LogImportResult } from "@/lib/types";
@@ -41,7 +42,7 @@ export function LogImport({ onDone }: { onDone?: () => void }) {
         <h2>{t("log_import.title")}</h2>
       </div>
       <div className="panel-body">
-        <p className="hint-text" style={{ marginTop: 0 }}>{t("log_import.hint")}</p>
+        <Hint text={t("log_import.hint")} />
         <form onSubmit={run} className="form-row" style={{ alignItems: "center" }}>
           <input
             ref={input}

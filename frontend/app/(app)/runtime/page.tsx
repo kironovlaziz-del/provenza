@@ -6,6 +6,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { confirmDialog } from "@/components/Dialog";
 import { errorMessage as apiError } from "@/lib/errors";
@@ -637,7 +639,7 @@ export default function RuntimePage() {
     <>
       <PageHeader title={t("rt.title")} />
       <div className="content agent-page">
-        <p className="hint-text u-mb-16">{t("rt.intro")}</p>
+        <Hint text={t("rt.intro")} />
         {error && <p className="error-text u-mb-16">{error}</p>}
         {notice && <p className="hint-text u-mb-16">{notice}</p>}
 
@@ -1279,7 +1281,7 @@ export default function RuntimePage() {
               </thead>
               <tbody>
                 {workloads.length === 0 && (
-                  <tr className="empty-row"><td colSpan={7} className="hint-text" style={{ padding: 20 }}>{t("rt.no_workloads")}</td></tr>
+                  <EmptyRow cols={7} title={t("rt.no_workloads")} hint={t("rt.no_workloads_hint")} action={{ href: "/agents", label: t("agents.title") }} />
                 )}
                 {workloads.map((w) => {
                   const deleted = w.deleted_at !== null;
@@ -1365,7 +1367,7 @@ export default function RuntimePage() {
               </thead>
               <tbody>
                 {violations.length === 0 && (
-                  <tr className="empty-row"><td colSpan={7} className="hint-text" style={{ padding: 20 }}>{t("rt.no_violations")}</td></tr>
+                  <EmptyRow cols={7} title={t("rt.no_violations")} hint={t("rt.no_violations_hint")} />
                 )}
                 {violations.map((v) => (
                   <tr key={v.id}>

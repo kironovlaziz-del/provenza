@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/Pill";
 import { useAuth } from "@/lib/auth";
@@ -201,12 +202,7 @@ export default function AgentIdentityPage() {
     <>
       <PageHeader title={t("identity.title", "Agent Identity")} />
       <div className="content">
-        <p className="hint-text" style={{ marginTop: 0 }}>
-          {t(
-            "identity.hint",
-            "Each agent authenticates with its own key (header X-Agent-Key). A key works only on agent endpoints, only for its own agent, and never opens admin pages. Actions run on behalf of the agent's owner, an active administrator. An agent without one is stopped and its key revoked until an admin names a new owner.",
-          )}
-        </p>
+        <Hint text={t("identity.hint")} />
         {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 

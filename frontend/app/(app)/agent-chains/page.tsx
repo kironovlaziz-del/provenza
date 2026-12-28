@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadError } from "@/components/LoadError";
 import { apiErrorMessage } from "@/lib/inventory_api";
@@ -60,7 +61,7 @@ export default function AgentChainsPage() {
             <tbody>
               {loading && <tr className="empty-row"><td colSpan={6}>{t("common.loading")}</td></tr>}
               {!loading && chains.length === 0 && (
-                <tr className="empty-row"><td colSpan={6}>{t("chains.empty")}</td></tr>
+                <EmptyRow cols={6} title={t("chains.empty")} hint={t("chains.empty_hint")} />
               )}
               {chains.map((c) => (
                 <tr key={c.id}>

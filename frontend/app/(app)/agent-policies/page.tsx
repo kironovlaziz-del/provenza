@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { PageHeader } from "@/components/PageHeader";
 import { listAgentPolicies, listAgents } from "@/lib/agent_api";
 import type { AgentPolicyT, Agent } from "@/lib/agent_types";
@@ -59,7 +60,7 @@ export default function AgentPoliciesPage() {
             <tbody>
               {loading && <tr className="empty-row"><td colSpan={5}>{t("common.loading")}</td></tr>}
               {!loading && policies.length === 0 && (
-                <tr className="empty-row"><td colSpan={5}>{t("agent_policies.empty")}</td></tr>
+                <EmptyRow cols={5} title={t("agent_policies.empty")} hint={t("agent_policies.empty_hint")} action={{ href: "/agent-policies/new", label: t("agent_policies.new") }} />
               )}
               {policies.map((p) => (
                 <tr key={p.id}>

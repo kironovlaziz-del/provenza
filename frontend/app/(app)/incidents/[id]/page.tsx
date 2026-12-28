@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
 import { RiskPill, StatusPill } from "@/components/Pill";
@@ -72,7 +71,7 @@ export default function IncidentDetailPage() {
   if (loading || !incident) {
     return (
       <>
-        <PageHeader title={t("incidents.title")} />
+        <PageHeader title={t("incidents.title_all")} />
         <div className="content">
           <p className="loading-line">{t("incidents.detail.loading")}</p>
         </div>
@@ -82,12 +81,8 @@ export default function IncidentDetailPage() {
 
   return (
     <>
-      <PageHeader title={`#${incident.id}`} />
+      <PageHeader title={`#${incident.id}`} parent={{ href: "/incidents", label: t("incidents.title_all") }} />
       <div className="content">
-        <div className="breadcrumb">
-          <Link href="/incidents">{t("incidents.detail.breadcrumb")}</Link> / #{incident.id}
-        </div>
-
         <div className="panel" style={{ marginBottom: 20 }}>
           <div className="panel-body">
             <dl className="kv-grid">

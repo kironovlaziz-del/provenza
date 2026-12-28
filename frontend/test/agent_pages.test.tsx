@@ -12,6 +12,8 @@ vi.mock("next/navigation", () => ({ useParams: () => ({ id: "7" }), usePathname:
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { id: 1, role: "admin" } }) }));
 
+vi.mock("@/components/AgentAssignment", () => ({ AgentAssignment: () => null }));
+vi.mock("@/components/AgentNetwork", () => ({ AgentNetwork: () => null }));
 vi.mock("@/components/AgentTask", () => ({ AgentTask: () => null }));
 vi.mock("@/components/AgentAccountability", () => ({ AgentAccountability: () => null }));
 const http = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }));

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/Pill";
 import { useAuth } from "@/lib/auth";
@@ -109,12 +110,7 @@ export default function AgentBehaviorPage() {
     <>
       <PageHeader title={t("behavior.title", "Behavior Monitor")} />
       <div className="content">
-        <p className="hint-text" style={{ marginTop: 0 }}>
-          {t(
-            "behavior.hint",
-            "Each agent is compared with its own recent behaviour: new tools, bursts of activity, runs of denials, unusual hours (OWASP ASI10). In enforce mode a strongly deviating agent is quarantined until an admin releases it.",
-          )}
-        </p>
+        <Hint text={t("behavior.hint")} />
         {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 

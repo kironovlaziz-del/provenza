@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth";
 import {
@@ -90,12 +91,7 @@ export default function EncryptionKeysPage() {
     <>
       <PageHeader title={t("byok.title", "Encryption Keys")} />
       <div className="content">
-        <p className="hint-text" style={{ marginTop: 0 }}>
-          {t(
-            "byok.hint",
-            "Connection keys, raw prompts and directory passwords are encrypted. With BYOK the organization gets its own data key, wrapped by a key you control - the server master key, your HashiCorp Vault or your AWS KMS. Revoke it on your side and Provenza can no longer read the data within 5 minutes; shred it here and nobody can.",
-          )}
-        </p>
+        <Hint text={t("byok.hint")} />
         {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 
@@ -137,10 +133,7 @@ export default function EncryptionKeysPage() {
                   // a table can hold several encrypted columns: one row each
                   <tr key={`${d.table}.${d.column}`}>
                     <td>
-                      {t(`byok.table_${d.table}`, d.table)}
-                      {data.data.filter((x) => x.table === d.table).length > 1 && (
-                        <span className="hint-text"> · <code>{d.column}</code></span>
-                      )}
+                      {t([`byok.table_${d.table}_${d.column}`, `byok.table_${d.table}`], `${d.table} · ${d.column}`)}
                     </td>
                     <td>{d.total}</td>
                     <td>{d.active_key}</td>
@@ -177,7 +170,7 @@ export default function EncryptionKeysPage() {
                         {t(`byok.provider_${k.provider}`, k.provider)}
                         <div className="hint-text mono" style={{ fontSize: 12 }}>
                           {Object.entries(k.config).map(([a, b]) => `${a}=${b}`).join(" · ")}
-                          {k.has_secret ? " · 🔒" : ""}
+                          {k.has_secret ? ` · ${t("byok.secret_stored")}` : ""}
                         </div>
                       </td>
                       <td><span className={`pill ${STATUS_PILL[k.status]}`}>{t(`byok.status_${k.status}`, k.status)}</span></td>

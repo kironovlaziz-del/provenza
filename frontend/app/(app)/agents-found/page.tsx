@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth";
 import { translateApiError } from "@/lib/errors";
@@ -115,7 +117,7 @@ export default function AgentsFoundPage() {
     <>
       <PageHeader title={t("found.title")} />
       <div className="content">
-        <p className="hint-text u-mb-16">{t("found.hint")}</p>
+        <Hint text={t("found.hint")} />
 
         <div className="stat-grid u-mb-20">
           {tiles.map((tile) => (
@@ -154,7 +156,9 @@ export default function AgentsFoundPage() {
               <tbody>
                 {items === null && <tr className="empty-row"><td colSpan={6}>{t("common.loading")}</td></tr>}
                 {items?.length === 0 && (
-                  <tr className="empty-row"><td colSpan={6}>{t(filter === "new" ? "found.empty_new" : "found.empty")}</td></tr>
+                  filter === "new"
+                    ? <EmptyRow cols={6} title={t("found.empty_new")} hint={t("found.empty_new_hint")} action={{ href: "/ingestion-sources", label: t("sidebar.nav.ingestion_sources") }} />
+                    : <EmptyRow cols={6} title={t("found.empty")} />
                 )}
                 {items?.map((f) => (
                   <tr key={f.id}>
