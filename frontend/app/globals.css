@@ -2175,3 +2175,15 @@ td button.btn-primary:not([type="submit"]):hover {
   .topbar { height: auto; min-height: 56px; flex-wrap: wrap; gap: 8px; padding-top: 10px; padding-bottom: 10px; }
   .topbar > div { flex-wrap: wrap; }
 }
+
+/* ---------------------------------------------------------------- agents: the list and the page */
+.panel-tools { flex-wrap: wrap; gap: 10px; }
+.panel-tools input[type="search"] { width: 260px; }
+.clamp-1 { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-list { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tool-list code { font-size: var(--fs-xs); padding: 1px 6px; border-radius: 4px; background: var(--status-neutral-bg) !important; color: var(--text-primary); }
+a.stat-bad, a.stat-bad:hover { color: var(--risk-critical) !important; font-weight: 600; }
+a.stat-wait, a.stat-wait:hover { color: var(--risk-medium) !important; font-weight: 600; }
+.ag-more { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-top: 1px solid var(--border); }
+.integrity-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; font-size: var(--fs-sm); }
+.integrity-line .hint-text { margin: 0; }

@@ -121,6 +121,18 @@ class AgentOut(BaseModel):
         from_attributes = True
 
 
+class AgentView(AgentOut):
+    """An agent as the console lists it: who answers for it and what it did
+    lately (services/agent_registry.py: activity). Read only."""
+
+    owner_name: Optional[str] = None
+    # its last authenticated call or recorded action, about a minute exact
+    last_active_at: Optional[datetime] = None
+    actions_7d: int = 0
+    denied_7d: int = 0
+    waiting: int = 0   # its calls held for a person now
+
+
 class AgentCreated(AgentOut):
     # Shown ONCE at registration; never returned again.
     api_key: str

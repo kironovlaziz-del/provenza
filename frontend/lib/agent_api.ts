@@ -94,6 +94,11 @@ export async function listAgentActions(params?: { chain_id?: number; agent_id?: 
   return items(data);
 }
 
+/** One page of an agent's actions, newest first, with how many there are. */
+export async function pageAgentActions(params: { agent_id: number; result?: string; skip?: number; limit?: number }) {
+  return (await api.get<Page<AgentActionT>>("/agents/actions/", { params })).data;
+}
+
 export async function approveAgentAction(actionId: number) {
   const { data } = await api.post<AgentActionT>(`/agents/actions/${actionId}/approve`);
   return data;

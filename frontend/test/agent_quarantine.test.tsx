@@ -6,14 +6,15 @@ import { describe, expect, it, vi } from "vitest";
 import { expectAccessible } from "./axe";
 
 let status = "quarantined";
-vi.mock("next/navigation", () => ({ useParams: () => ({ id: "7" }), usePathname: () => "/agents/7" }));
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: "7" }), usePathname: () => "/agents/7",
+  useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { role: "admin" } }) }));
 vi.mock("@/lib/agent_api", () => ({
   getAgent: async () => ({ id: 7, name: "billing", description: null, agent_type: "custom", status, public_key: null,
     pq_public_key: null, capabilities: [], allowed_tools: [], allowed_models: [], max_delegation_depth: 1,
     role_id: null, team_id: null, created_at: "2026-12-01T00:00:00Z" }),
-  listAgentActions: async () => [], listSigningKeys: async () => [], listKeyRevocations: async () => [],
+  pageAgentActions: async () => ({ items: [], total: 0 }), listSigningKeys: async () => [], listKeyRevocations: async () => [],
   listGatewayTools: async () => [], updateAgent: vi.fn(), downloadAgentManifest: vi.fn(),
   revokeSigningKey: vi.fn(), setSigningKey: vi.fn(),
 }));

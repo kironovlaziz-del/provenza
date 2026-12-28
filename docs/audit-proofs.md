@@ -250,7 +250,7 @@ The usual causes, in order:
 3. the file lacks the handovers (an old export) - download it again;
 4. only then: a signature that does not verify, i.e. a forged file.
 
-The Audit Log page does the same in the browser: pin the key once
+**Audit Log → Integrity** does the same in the browser: pin the key once
 ("Pin this key in this browser"), and after a change it says whether the
 old key handed over to the current one.
 
@@ -309,7 +309,7 @@ published, if the log grew since the last one.
 | **Sigstore Rekor** (`rekor.sigstore.dev`), a public append-only transparency log | on | the SHA-256 of the checkpoint's statement, a signature over it and the publishing key |
 | **An S3 bucket with Object Lock** (Amazon S3, or an S3-compatible store: MinIO, Backblaze B2, Wasabi, Ceph) | off until set up | the signed checkpoint itself, one object per checkpoint, locked |
 
-Each target is outbound traffic to the host it names. The Audit Log page lists
+Each target is outbound traffic to the host it names. **Audit Log → Integrity** lists
 them with their host, the last publication and the last error, and switches
 each one off (`GET`/`PUT /audit-logs/publication`, `POST
 /audit-logs/publication/run` to publish now).
@@ -318,8 +318,8 @@ each one off (`GET`/`PUT /audit-logs/publication`, `POST
 signatures, so each organization has a publishing key (ECDSA P-256), made with
 its first publication and never replaced through the API. It signs only what
 is sent to Rekor and says nothing about the log's contents - the checkpoint
-is signed by the audit key as always. Its fingerprint is on the Audit Log
-page; anyone can list the organization's entries in Rekor by that key.
+is signed by the audit key as always. Its fingerprint is on **Audit Log →
+Integrity**; anyone can list the organization's entries in Rekor by that key.
 
 **What is checked.** Rekor's answer is kept only if the entry is exactly the
 one sent and its *signed entry timestamp* verifies with the log's key: for
@@ -369,7 +369,7 @@ is named as not checked.
 ```sh
 # the checkpoint was public in Rekor at the time it names
 python tools/provenza_audit.py checkpoint checkpoint.json --require-rekor \
-    --publishing-key SHA256:<from the Audit Log page>
+    --publishing-key SHA256:<from Audit Log -> Integrity>
 
 # today's log extends the checkpoint published then
 python tools/provenza_audit.py consistency consistency.json --pinned saved-checkpoint.json --require-rekor

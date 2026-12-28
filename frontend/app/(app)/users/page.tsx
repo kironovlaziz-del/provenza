@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PageHeader } from "@/components/PageHeader";
+import { Tabs, useTab } from "@/components/Tabs";
 import { Form } from "@/components/Form";
 import { StatusPill } from "@/components/Pill";
 import { confirmDialog } from "@/components/Dialog";
@@ -22,9 +23,11 @@ import { OVERSIGHT_ROLES, type User, type UserRole } from "@/lib/types";
 
 const ROLES: UserRole[] = ["admin", "approver", "user", "auditor", "compliance"];
 
-export default function UsersPage() {
+function UsersInner() {
   const { t, i18n } = useTranslation();
   const { user: me } = useAuth();
+  // who has an account; how they sign in (two-factor, single sign-on, provisioning)
+  const [tab, setTab] = useTab(["people", "signin"]);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -114,7 +117,7 @@ export default function UsersPage() {
     <>
       <PageHeader
         title={t("users.title")}
-        actions={canEdit ? (
+        actions={canEdit && tab === "people" ? (
           <button
             className="btn btn-primary btn-sm"
             onClick={() => setShowForm((s) => !s)}
@@ -124,14 +127,20 @@ export default function UsersPage() {
         ) : undefined}
       />
       <div className="content">
-        <p className="hint-text u-mb-16">{t("roles.hint")}</p>
         {canEdit && (
+          <Tabs current={tab} onChange={setTab} tabs={[
+            { key: "people", label: t("users.tab_people") },
+            { key: "signin", label: t("users.tab_signin") },
+          ]} />
+        )}
+        {canEdit && tab === "signin" ? (
           <>
             <MfaPolicyPanel />
             <SsoPanel />
             <ScimPanel />
           </>
-        )}
+        ) : (<>
+        <p className="hint-text">{t("roles.hint")}</p>
         {canEdit && showForm && (
           <div className="panel" style={{ marginBottom: 20 }}>
             <div className="panel-header">
@@ -202,7 +211,7 @@ export default function UsersPage() {
         {actionError && <p className="error-text u-mb-16">{actionError}</p>}
         <div className="panel" style={{ overflow: "hidden" }}>
           <div className="panel-header">
-            <h2>{t("users.title")}</h2>
+            <h2>{t("users.title")} <span className="tab-badge">{users.length}</span></h2>
           </div>
           <div style={{ overflowX: "auto", width: "100%" }}>
             <table style={{ minWidth: 680, width: "100%" }}>
@@ -319,7 +328,16 @@ export default function UsersPage() {
             </table>
           </div>
         </div>
+        </>)}
       </div>
     </>
+  );
+}
+
+export default function UsersPage() {
+  return (
+    <Suspense>
+      <UsersInner />
+    </Suspense>
   );
 }

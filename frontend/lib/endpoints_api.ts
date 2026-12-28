@@ -93,12 +93,14 @@ export async function linkFoundAgent(id: number, agentId: number) {
   return data;
 }
 
+// browsers have no Uzbek words for it and print "-5 min"
+const UZ_UNITS = { second: "soniya", minute: "daqiqa", hour: "soat", day: "kun" };
+
 /** Relative time like "5 min ago", for "last seen" columns. */
 export function ago(iso: string, lang: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
-  if (s < 60) return rtf.format(-Math.round(s), "second");
-  if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
-  if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
-  return rtf.format(-Math.round(s / 86400), "day");
+  const [n, unit]: [number, keyof typeof UZ_UNITS] = s < 60 ? [Math.round(s), "second"] : s < 3600 ? [Math.round(s / 60), "minute"]
+    : s < 86400 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
+  if (lang.startsWith("uz")) return n === 0 ? "hozir" : `${n} ${UZ_UNITS[unit]} oldin`;
+  return new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-n, unit);
 }

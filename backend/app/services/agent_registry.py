@@ -2,6 +2,7 @@
 # Licensed under the Apache License, Version 2.0.
 # Part of Provenza — https://github.com/kironovlaziz-del/provenza
 
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 from fastapi import HTTPException, status
@@ -13,7 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import generate_agent_key, hash_api_key
 from app.core.agent_signing import key_fingerprint
 from app.models.agent import Agent, AgentSigningKey
-from app.schemas.agent import AgentCreate, AgentUpdate
+from app.models.agent_action import AgentAction
+from app.models.user import User
+from app.schemas.agent import AgentCreate, AgentUpdate, AgentView
 
 
 class AgentRegistry:
@@ -86,6 +89,39 @@ class AgentRegistry:
             base.order_by(Agent.created_at.desc()).offset(skip).limit(limit)
         )
         return list(result.scalars().all()), int(total or 0)
+
+    async def views(self, org_id: int, agents: List[Agent]) -> List[AgentView]:
+        """The agents with their owner's name and their last seven days
+        (AgentView): two queries for the whole page, whatever its size."""
+        if not agents:
+            return []
+        ids = [a.id for a in agents]
+        since = datetime.now(timezone.utc) - timedelta(days=7)
+        rows = {r.agent_id: r for r in await self.db.execute(
+            select(
+                AgentAction.agent_id,
+                func.max(AgentAction.created_at).label("last"),
+                func.count().label("actions"),
+                func.count().filter(AgentAction.policy_check_result == "denied").label("denied"),
+                func.count().filter(AgentAction.policy_check_result == "pending_approval").label("waiting"),
+            )
+            .where(AgentAction.org_id == org_id, AgentAction.agent_id.in_(ids), AgentAction.created_at >= since)
+            .group_by(AgentAction.agent_id)
+        )}
+        owners = {a.owner_user_id for a in agents if a.owner_user_id is not None}
+        names = dict((await self.db.execute(
+            select(User.id, User.name).where(User.org_id == org_id, User.id.in_(owners))
+        )).tuples().all()) if owners else {}
+        out = []
+        for agent in agents:
+            view, row = AgentView.model_validate(agent), rows.get(agent.id)
+            view.owner_name = names.get(agent.owner_user_id)
+            seen = [t for t in (agent.api_key_last_used_at, row.last if row else None) if t]
+            view.last_active_at = max(seen) if seen else None
+            if row:
+                view.actions_7d, view.denied_7d, view.waiting = row.actions, row.denied, row.waiting
+            out.append(view)
+        return out
 
     async def set_signing_key(self, agent_id: int, org_id: int, public_key: str,
                               user_id: Optional[int], pq_public_key: Optional[str] = None,

@@ -14,9 +14,12 @@ import { pageMatches, sectionOf } from "@/lib/navigation";
  *  for occasional use sit behind "More"; the one open now shows as a tab. */
 export function PageHeader({
   title,
+  parent,
   actions,
 }: {
   title: string;
+  /** The list this page's subject belongs to, shown before the title. */
+  parent?: { href: string; label: string };
   actions?: React.ReactNode;
 }) {
   const { t } = useTranslation();
@@ -37,6 +40,9 @@ export function PageHeader({
         <h1>
           {inHub && hub && (
             <><Link href={hub.href} className="topbar-crumb">{t(hub.labelKey)}</Link><span className="topbar-sep">/</span></>
+          )}
+          {parent && (
+            <><Link href={parent.href} className="topbar-crumb">{parent.label}</Link><span className="topbar-sep">/</span></>
           )}
           {title}
         </h1>

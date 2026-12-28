@@ -122,7 +122,7 @@ a workload of its own from the moment it is made**, named `agent-<id>`:
 
 It governs nothing until it knows which processes are the agent, on a
 Linux host with the Provenza sensor (the Provenza server has one by
-default). On the agent's page (**AI agents → the agent → Network**,
+default). On the agent's page (**AI agents → the agent → Access → Network**,
 administrators), **Attach to a service or container…** lists what each
 sensor found on its host - its systemd services (Quadlet containers
 included) and its Docker and rootful Podman containers - and one click
@@ -225,7 +225,7 @@ network, every agent has its own file and program rules, in two parts:
 | **What it changes** | every directory where it makes, changes, renames or removes a file outside the ones it may change is listed on its page | the kernel refuses any change outside them (`EPERM`) |
 | **What it runs** | every program it runs that is not on its list is listed | the kernel refuses any other program (`EPERM`) |
 
-On the agent's page, under **Files and programs**, an administrator checks
+On the agent's page, under **Access → Files and programs**, an administrator checks
 what it needs - everything listed is checked at first - and clicks **Allow
 and enforce**, for each part on its own. Once enforced, what it was refused
 shows there too, unchecked, to be allowed with a click; **Back to observe**

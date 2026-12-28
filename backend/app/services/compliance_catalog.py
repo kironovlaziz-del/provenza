@@ -237,7 +237,7 @@ REQUIREMENTS: List[dict] = [
       fix="/encryption-keys"),
     R("nis2.21i", "nis2", "Art. 21(2)(i)", "Access control and asset management: AI systems inventoried with owners",
       check="owners_assigned", fix="/inventory"),
-    R("nis2.21j", "nis2", "Art. 21(2)(j)", "Multi-factor authentication", check="mfa_enforced", fix="/users"),
+    R("nis2.21j", "nis2", "Art. 21(2)(j)", "Multi-factor authentication", check="mfa_enforced", fix="/users?tab=signin"),
     R("nis2.23", "nis2", "Art. 23", "Significant incidents reported: early warning in 24 h, notification in 72 h",
       check="incidents_handled", attest=True, fix="/incidents"),
 

@@ -52,8 +52,9 @@ but its key is useless anyway.
 
 ## Connecting
 
-**Settings → Users → Provisioning (SCIM) → Turn on and create a token.** Copy
-the base URL and the token, which is shown once, into your identity provider.
+**Settings → Users → Sign-in and provisioning → Provisioning (SCIM) → Turn on
+and create a token.** Copy the base URL and the token, which is shown once,
+into your identity provider.
 
 ### Okta
 
@@ -96,9 +97,9 @@ Provenza.
 
 ## Single sign-on (OpenID Connect)
 
-**Settings → Users → Single sign-on.** Register Provenza at the provider as a
-web application (authorization code flow) with the redirect URI shown there,
-then enter the issuer, the client ID and the client secret. Before saving,
+**Settings → Users → Sign-in and provisioning → Single sign-on.** Register
+Provenza at the provider as a web application (authorization code flow) with
+the redirect URI shown there, then enter the issuer, the client ID and the client secret. Before saving,
 Provenza reads the provider's discovery document. The sign-in page then shows
 **Sign in with single sign-on** once the organization's slug is typed.
 

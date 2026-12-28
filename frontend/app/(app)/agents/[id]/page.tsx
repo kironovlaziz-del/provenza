@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import React, { Suspense, useEffect, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { ActionsTable, AgentActivity, RESULTS } from "@/components/AgentActions";
 import { PageHeader } from "@/components/PageHeader";
+import { Tabs, useTab } from "@/components/Tabs";
+import { ago } from "@/lib/endpoints_api";
 import { manages } from "@/lib/team_admin";
 import { stopAgent } from "@/lib/kill_switch_api";
-import { downloadAgentManifest, getAgent, updateAgent, listAgentActions, listGatewayTools, listKeyRevocations, listSigningKeys, revokeSigningKey, setSigningKey, type GatewayTool } from "@/lib/agent_api";
+import { downloadAgentManifest, getAgent, updateAgent, listGatewayTools, listKeyRevocations, listSigningKeys, revokeSigningKey, pageAgentActions, setSigningKey, type GatewayTool } from "@/lib/agent_api";
 import { ToolNamesHint } from "@/components/ToolNamesHint";
 import { splitNames } from "@/lib/tool_names";
 import type { Agent, AgentActionT, KeyRevocationT, SigningKeyT } from "@/lib/agent_types";
@@ -25,10 +28,17 @@ import { ModuleSlot } from "@/modules/slots";
 import { translateApiError } from "@/lib/errors";
 import { confirmDialog, promptDialog } from "@/components/Dialog";
 
-export default function AgentDetailPage() {
+const TABS = ["overview", "access", "identity", "activity"];
+/** How many of its last actions the overview shows. */
+const RECENT = 8;
+
+function AgentDetail() {
   const params = useParams<{ id: string }>();
   const agentId = Number(params.id);
   const { t, i18n } = useTranslation();
+  const [tab, setTab] = useTab(TABS);
+  // /agents/7?tab=activity&result=denied: the list already narrowed
+  const asked = useSearchParams().get("result") ?? "";
   const [agent, setAgent] = useState<Agent | null>(null);
   const [actions, setActions] = useState<AgentActionT[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,6 +71,9 @@ export default function AgentDetailPage() {
     getIdentityOverview().then((o) => setDirectAllowed(!!o.settings.allow_direct_registration)).catch(() => setDirectAllowed(false));
   }, [isAdmin]);
 
+  // a change answers with the agent alone; its owner and activity stay as read
+  const keepAgent = (next: Agent) => setAgent((a) => ({ ...a, ...next }));
+
   async function reloadKeys() {
     const [ks, rs] = await Promise.all([listSigningKeys(agentId).catch(() => []), listKeyRevocations(agentId).catch(() => [])]);
     setKeys(ks);
@@ -85,10 +98,10 @@ export default function AgentDetailPage() {
   }
 
   useEffect(() => {
-    Promise.all([getAgent(agentId), listAgentActions({ agent_id: agentId }), listSigningKeys(agentId).catch(() => [])])
+    Promise.all([getAgent(agentId), pageAgentActions({ agent_id: agentId, limit: RECENT }), listSigningKeys(agentId).catch(() => [])])
       .then(([a, acts, ks]) => {
         setAgent(a);
-        setActions(acts);
+        setActions(acts.items);
         setKeys(ks);
         listKeyRevocations(agentId).then(setRevocations).catch(() => setRevocations([]));
       })
@@ -101,7 +114,7 @@ export default function AgentDetailPage() {
     setKeyError(null);
     try {
       const updated = await setSigningKey(agentId, newKey.trim(), newPqKey.replace(/\s+/g, "") || undefined);
-      setAgent(updated);
+      keepAgent(updated);
       await reloadKeys();
       setNewKey("");
       setNewPqKey("");
@@ -146,7 +159,7 @@ export default function AgentDetailPage() {
     if (!await confirmDialog(question)) return;
     setStatusError(null);
     try {
-      setAgent(await updateAgent(agentId, { status: next }));
+      keepAgent(await updateAgent(agentId, { status: next }));
     } catch (err) {
       const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
       setStatusError(translateApiError(detail, t, t("agents.status_change_failed")));
@@ -158,7 +171,7 @@ export default function AgentDetailPage() {
     setToolsSaving(true);
     setStatusError(null);
     try {
-      setAgent(await updateAgent(agentId, { allowed_tools: splitNames(toolsDraft) }));
+      keepAgent(await updateAgent(agentId, { allowed_tools: splitNames(toolsDraft) }));
       setToolsDraft(null);
     } catch (err) {
       const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -184,18 +197,9 @@ export default function AgentDetailPage() {
     <>
       <PageHeader
         title={agent.name}
+        parent={{ href: "/agents", label: t("agents.title") }}
         actions={
           <>
-            {/* active: Kill (suspend) or Retire; suspended: Reactivate or Retire; retired: final */}
-            {mayStop && agent.status === "active" && (
-              <button type="button" className="btn btn-sm btn-danger" onClick={kill}>{t("agents.kill")}</button>
-            )}
-            {managed && agent.status === "suspended" && (
-              <button type="button" className="btn btn-sm" onClick={() => changeStatus("active")}>{t("agents.reactivate")}</button>
-            )}
-            {managed && agent.status !== "retired" && (
-              <button type="button" className="btn btn-sm" onClick={() => changeStatus("retired")}>{t("agents.retire")}</button>
-            )}
             {(user?.role !== "user" || managed) && (
               <button type="button" className="btn btn-sm" title={t("agents.manifest_hint")} onClick={() => {
                 setStatusError(null);
@@ -204,7 +208,16 @@ export default function AgentDetailPage() {
                 {t("agents.manifest")}
               </button>
             )}
-            <Link href="/agents" className="btn btn-sm">← {t("agents.back")}</Link>
+            {/* active: Kill (suspend) or Retire; suspended: Reactivate or Retire; retired: final */}
+            {managed && agent.status !== "retired" && (
+              <button type="button" className="btn btn-sm" onClick={() => changeStatus("retired")}>{t("agents.retire")}</button>
+            )}
+            {managed && agent.status === "suspended" && (
+              <button type="button" className="btn btn-sm" onClick={() => changeStatus("active")}>{t("agents.reactivate")}</button>
+            )}
+            {mayStop && agent.status === "active" && (
+              <button type="button" className="btn btn-sm btn-danger" onClick={kill}>{t("agents.kill")}</button>
+            )}
           </>
         }
       />
@@ -219,12 +232,13 @@ export default function AgentDetailPage() {
                 {scheme === "hybrid" ? t("agents.scheme_hybrid_short") : scheme === "classic" ? t("agents.scheme_classic_short") : t("agents.no_key")}
               </span>
               {currentRevoked && <span className="pill pill-critical">{t("agents.key_revoked")}</span>}
+              <span className="hint-text">#{agent.id}</span>
             </div>
             {agent.description && <p className="ag-desc">{agent.description}</p>}
           </div>
           <dl className="ag-facts">
-            <div><dt>{t("agents.col_depth")}</dt><dd>{agent.max_delegation_depth}</dd></div>
-            <div><dt>ID</dt><dd>#{agent.id}</dd></div>
+            <div><dt>{t("agents.col_owner")}</dt><dd>{agent.owner_name ?? "—"}</dd></div>
+            <div><dt>{t("agents.col_team")}</dt><dd>{agent.owner_team ?? "—"}</dd></div>
             <div><dt>{t("agents.created")}</dt><dd>{new Date(agent.created_at).toLocaleDateString(i18n.language)}</dd></div>
           </dl>
         </div>
@@ -242,9 +256,52 @@ export default function AgentDetailPage() {
           <p className="error-text ag-banner">{t("agents.current_key_revoked_banner")}</p>
         )}
 
+        <Tabs current={tab} onChange={setTab} tabs={TABS.map((key) => ({ key, label: t(`agents.tab_${key}`) }))} />
+
+        {tab === "overview" && (<>
+        <div className="stat-grid">
+          <div className="stat">
+            <div className="stat-label">{t("agents.col_last")}</div>
+            <div className="stat-value">{agent.last_active_at ? ago(agent.last_active_at, i18n.language) : t("agents.never")}</div>
+          </div>
+          <div className="stat">
+            <div className="stat-label">{t("agents.stat_actions")}</div>
+            <div className="stat-value">{agent.actions_7d ?? 0}</div>
+          </div>
+          <div className="stat">
+            <div className="stat-label">{t("agents.stat_denied")}</div>
+            <div className="stat-value">
+              {agent.denied_7d ? <Link className="stat-bad" href={`/agents/${agentId}?tab=activity&result=denied`}>{agent.denied_7d}</Link> : 0}
+            </div>
+          </div>
+          <div className="stat">
+            <div className="stat-label">{t("agents.stat_waiting")}</div>
+            <div className="stat-value">
+              {agent.waiting ? <Link className="stat-wait" href={mayStop ? "/approvals" : `/agents/${agentId}?tab=activity&result=pending_approval`}>{agent.waiting}</Link> : 0}
+            </div>
+          </div>
+        </div>
+
+        <section className="panel ag-section">
+          <div className="panel-header">
+            <h2>{t("agents.recent_actions")}</h2>
+            {actions.length > 0 && <button type="button" className="link-button" onClick={() => setTab("activity")}>{t("agents.all_activity")} →</button>}
+          </div>
+          <ActionsTable actions={actions} empty={t("chains.no_actions")} />
+        </section>
+
         <div className="ag-grid">
+          {/* ---- the task a person gave ---- */}
+          <AgentTask agentId={agentId} active={agent.status === "active"} teamId={agent.team_id} />
+
+          {/* ---- who added it, and who answers for it ---- */}
+          <AgentAccountability agentId={agentId} teamId={agent.team_id} keyFingerprint={agent.key_fingerprint} retired={agent.status === "retired"} />
+        </div>
+        </>)}
+
+        {tab === "access" && (<>
           {/* ---- access ---- */}
-          <section className="panel">
+          <section className="panel ag-section">
             <div className="panel-header"><h2>{t("agents.access")}</h2></div>
             <div className="panel-body ag-stack">
               <AgentAssignment agent={agent} editable={managed} onChanged={() => { getAgent(agentId).then(setAgent).catch(() => undefined); }} />
@@ -276,20 +333,25 @@ export default function AgentDetailPage() {
                 </div>
               )}
               {chips(t("agents.models"), agent.allowed_models)}
+              <div>
+                <div className="ag-label">{t("agents.max_depth")}</div>
+                {agent.max_delegation_depth}
+              </div>
               {(user?.role === "admin" || user?.role === "approver") && (
                 <Link href={`/policy-hierarchy?agent=${agent.id}`} className="ag-small">{t("ph.agent_effective_link")} →</Link>
               )}
             </div>
           </section>
 
-          {/* ---- the task a person gave ---- */}
-          <AgentTask agentId={agentId} active={agent.status === "active"} teamId={agent.team_id} />
+        {/* ---- its own network (administrators: egress workloads are theirs) ---- */}
+        {isAdmin && <AgentNetwork agentId={agentId} />}
 
-          {/* ---- who added it, and who answers for it ---- */}
-          <AgentAccountability agentId={agentId} teamId={agent.team_id} keyFingerprint={agent.key_fingerprint} retired={agent.status === "retired"} />
+        <ModuleSlot name="agent" agentId={agentId} />
+        </>)}
 
+        {tab === "identity" && (<>
           {/* ---- identity ---- */}
-          <section className="panel">
+          <section className="panel ag-section">
             <div className="panel-header"><h2>{t("agents.identity")}</h2></div>
             <div className="panel-body ag-stack">
               <AgentAttestation agentId={agentId} rev={agent.role_id} />
@@ -332,7 +394,6 @@ export default function AgentDetailPage() {
               )}
             </div>
           </section>
-        </div>
 
         {/* ---- signing keys ---- */}
         <section className="panel ag-section">
@@ -464,45 +525,20 @@ export default function AgentDetailPage() {
             </details>
           )}
         </section>
+        </>)}
 
-        {/* ---- its own network (administrators: egress workloads are theirs) ---- */}
-        {isAdmin && <AgentNetwork agentId={agentId} />}
-
-        <ModuleSlot name="agent" agentId={agentId} />
-
-        {/* ---- recent actions ---- */}
-        <section className="panel ag-section">
-          <div className="panel-header"><h2>{t("agents.recent_actions")}</h2></div>
-          <div className="ag-table-wrap">
-            <table className="table-cards">
-              <thead>
-                <tr>
-                  <th>{t("evidence.action_id")}</th>
-                  <th>{t("chains.tl_time")}</th>
-                  <th>{t("chains.tl_tool")}</th>
-                  <th>{t("chains.tl_result")}</th>
-                  <th>{t("chains.tl_reason")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {actions.length === 0 && <tr className="empty-row"><td colSpan={5} className="hint-text" style={{ textAlign: "center", padding: 24 }}>{t("chains.no_actions")}</td></tr>}
-                {actions.map((a) => (
-                  <tr key={a.id}>
-                    <td data-label={t("evidence.action_id")} className="mono" style={{ fontSize: 12 }}>
-                      {/* the action's receipt: what an auditor checks offline */}
-                      <Link href={`/audit?tab=evidence&action=${a.id}`} title={t("evidence.receipt_title")}>#{a.id}</Link>
-                    </td>
-                    <td data-label={t("chains.tl_time")} className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{fmt(a.created_at)}</td>
-                    <td data-label={t("chains.tl_tool")} className="mono" style={{ fontSize: 12 }}>{a.tool_name}</td>
-                    <td data-label={t("chains.tl_result")}><span className={`pill ${a.policy_check_result === "denied" ? "pill-critical" : "pill-low"}`}>{a.policy_check_result}</span></td>
-                    <td data-label={t("chains.tl_reason")} className="hint-text" style={{ fontSize: 12 }}>{a.reason || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        {tab === "activity" && (
+          <AgentActivity key={asked} agentId={agentId} initial={(RESULTS as readonly string[]).includes(asked) ? asked : ""} />
+        )}
       </div>
     </>
+  );
+}
+
+export default function AgentDetailPage() {
+  return (
+    <Suspense>
+      <AgentDetail />
+    </Suspense>
   );
 }

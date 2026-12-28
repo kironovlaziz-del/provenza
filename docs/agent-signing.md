@@ -117,7 +117,7 @@ admin (`POST /agents/{id}/signing-key`) prove nothing, so they work only
 where the organization turns on `allow_direct_registration` (Agent
 Identity settings). Changing the key never breaks old records: each signed
 record stores the public key that verified it (`signer_public_key`), and
-the agent's page lists every key with the period it was current.
+the agent's page (**Keys and identity**) lists every key with the period it was current.
 
 ## Hybrid post-quantum signatures (Ed25519 + ML-DSA-65)
 

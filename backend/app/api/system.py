@@ -67,7 +67,7 @@ async def setup_checklist(db: AsyncSession = Depends(get_db),
         {"key": "agent", "done": await count(Agent) + await count(AgentEnrollment) > 0, "href": "/agents"},
         {"key": "notifications", "done": await count(NotificationChannel, NotificationChannel.enabled.is_(True)) > 0,
          "href": "/notifications"},
-        {"key": "mfa", "done": (mfa or "none") != "none", "href": "/users"},
+        {"key": "mfa", "done": (mfa or "none") != "none", "href": "/users?tab=signin"},
         {"key": "discovery", "done": await count(IngestionSource) > 0, "href": "/ingestion-sources", "optional": True},
         # where agents' traffic is enforced and single sign-on: not every organization needs them
         {"key": "proxy", "done": await count(EgressProxy, EgressProxy.enabled.is_(True),
@@ -77,7 +77,7 @@ async def setup_checklist(db: AsyncSession = Depends(get_db),
                                               EgressSensor.revoked_at.is_(None)) > 0,
          "href": "/runtime", "optional": True},
         {"key": "sso", "done": await count(OidcSettings, OidcSettings.enabled.is_(True)) > 0,
-         "href": "/users", "optional": True},
+         "href": "/users?tab=signin", "optional": True},
     ]
     from app.services.coverage import coverage
 

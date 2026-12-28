@@ -11,7 +11,7 @@ from app.core.pagination import PaginationParams
 from app.schemas.pagination import Page
 from app.schemas.enrollment import AttestIn, RotateIn
 from app.schemas.agent import (
-    AgentCreate, AgentUpdate, AgentOut, AgentCreated,
+    AgentCreate, AgentUpdate, AgentOut, AgentCreated, AgentView,
     AgentKillRequest, AgentKillResponse,
     DelegateRequest, DelegateResponse, ChainBindRequest, ChainBindResponse, ChainOut, ChainDetail, HopOut,
     ActionCheckRequest, ActionCheckResponse, ActionRecordRequest, ActionDenyRequest, ActionOut,
@@ -392,7 +392,7 @@ async def gateway_tools(
     return {"tools": tools}
 
 
-@router.get("/", response_model=Page[AgentOut])
+@router.get("/", response_model=Page[AgentView])
 async def list_agents(
     pagination: PaginationParams = Depends(),
     db: AsyncSession = Depends(get_db),
@@ -400,7 +400,8 @@ async def list_agents(
 ):
     registry = AgentRegistry(db)
     items, total = await registry.list_agents(current_user.org_id, pagination.skip, pagination.limit)
-    return Page(items=items, total=total, skip=pagination.skip, limit=pagination.limit)
+    return Page(items=await registry.views(current_user.org_id, items), total=total,
+                skip=pagination.skip, limit=pagination.limit)
 
 
 _MANIFEST_READERS = (UserRole.admin, UserRole.approver, UserRole.auditor, UserRole.compliance)
@@ -454,13 +455,15 @@ async def get_agent_manifest_cose(
                     headers={"Content-Disposition": f'attachment; filename="agent-{agent_id}-manifest.cose"'})
 
 
-@router.get("/{agent_id}", response_model=AgentOut)
+@router.get("/{agent_id}", response_model=AgentView)
 async def get_agent(
     agent_id: int,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await AgentRegistry(db).get_agent(agent_id, current_user.org_id)
+    registry = AgentRegistry(db)
+    agent = await registry.get_agent(agent_id, current_user.org_id)
+    return (await registry.views(current_user.org_id, [agent]))[0]
 
 
 class OwnerIn(BaseModel):
