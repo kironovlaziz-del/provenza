@@ -180,8 +180,8 @@ lets anyone check each one without trusting it:
 
 1. In **Recent actions**, click the action's number, for example **#2**. **Audit Log →
    Evidence** opens with its receipt. Press **Download receipt**.
-2. On **Audit Log**, copy the **Audit key** fingerprint (`SHA256:…`). This is
-   the public key you trust. In real use, take it from somewhere the server
+2. On **Audit Log → Integrity**, copy the **Audit key** fingerprint
+   (`SHA256:…`). This is the public key you trust. In real use, take it from somewhere the server
    cannot change, such as a checkpoint you saved or a fingerprint your
    organization published.
 3. On any machine:

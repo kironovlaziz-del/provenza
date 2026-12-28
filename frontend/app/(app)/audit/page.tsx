@@ -77,6 +77,7 @@ function IntegrityPanel({ isAdmin }: { isAdmin: boolean }) {
 
   const cp = data?.checkpoint ?? null;
   return (
+    <>
     <div className="panel" style={{ marginBottom: 16 }}>
       <div className="panel-header" style={{ flexWrap: "wrap", gap: 8 }}>
         <h2>{t("audit.integrity_title")}</h2>
@@ -145,10 +146,42 @@ function IntegrityPanel({ isAdmin }: { isAdmin: boolean }) {
           </div>
         )}
         <KeyPanel isAdmin={isAdmin} onChange={load} rev={rev} />
-        <PublicationPanel isAdmin={isAdmin} rev={rev} />
-        <TsaPanel isAdmin={isAdmin} rev={rev} />
         <div className="hint-text">{t("audit.offline_hint")}</div>
       </div>
+    </div>
+    <PublicationPanel isAdmin={isAdmin} rev={rev} />
+    <TsaPanel isAdmin={isAdmin} rev={rev} />
+    </>
+  );
+}
+
+/** Above the records: how many there are and whether the last signed
+ *  checkpoint verifies in this browser. The rest is on the Integrity tab. */
+function IntegrityLine({ onOpen }: { onOpen: () => void }) {
+  const { t, i18n } = useTranslation();
+  const [data, setData] = useState<IntegrityT | null>(null);
+  const [sig, setSig] = useState<ProofCheck | null>(null);
+  useEffect(() => {
+    let live = true;
+    getIntegrity().then(async (d) => {
+      if (!live) return;
+      setData(d);
+      const checked = d.checkpoint ? await checkCheckpoint(d.checkpoint) : null;
+      if (live) setSig(checked);
+    }).catch(() => undefined);   // the Integrity tab says what is wrong
+    return () => { live = false; };
+  }, []);
+  if (!data) return null;
+  const cp = data.checkpoint;
+  return (
+    <div className="integrity-line">
+      {!cp ? <span className="pill pill-neutral">{t("audit.line_unsigned")}</span>
+        : sig === null ? <span className="pill pill-neutral">{t("audit.verifying")}</span>
+          : sig.ok ? <span className="pill pill-low">✓ {t("audit.line_ok")}</span>
+            : <span className="pill pill-critical">✗ {t("audit.sig_failed")}</span>}
+      <span>{t("audit.integrity_records", { count: data.head_seq })}</span>
+      {cp && <span className="hint-text">{t("audit.integrity_checkpoint", { size: cp.tree_size, time: new Date(cp.issued_at).toLocaleString(i18n.language) })}</span>}
+      <button type="button" className="link-button" onClick={onOpen}>{t("audit.tab_integrity")} →</button>
     </div>
   );
 }
@@ -157,7 +190,7 @@ function AuditInner() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const [tab, setTab] = useTab(["log", "evidence"]);
+  const [tab, setTab] = useTab(["log", "integrity", "evidence"]);
   return (
     <>
       <PageHeader title={t("audit.title")} />
@@ -167,14 +200,17 @@ function AuditInner() {
           onChange={setTab}
           tabs={[
             { key: "log", label: t("audit.tab_log") },
+            { key: "integrity", label: t("audit.tab_integrity") },
             { key: "evidence", label: t("audit.tab_evidence") },
           ]}
         />
         {tab === "log" ? (
           <>
-            <IntegrityPanel isAdmin={isAdmin} />
+            <IntegrityLine onOpen={() => setTab("integrity")} />
             <AuditConsole />
           </>
+        ) : tab === "integrity" ? (
+          <IntegrityPanel isAdmin={isAdmin} />
         ) : (
           <PvpEvidence />
         )}

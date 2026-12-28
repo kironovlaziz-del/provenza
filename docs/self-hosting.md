@@ -156,7 +156,7 @@ production setup:
    - register the first agent;
    - set up notifications;
    - require two-factor sign-in.
-3. Under **My profile**, add a passkey and turn on two-factor sign-in for yourself. Then, under **Settings → Users**, require it for admins and approvers.
+3. Under **My profile**, add a passkey and turn on two-factor sign-in for yourself. Then, under **Settings → Users → Sign-in and provisioning**, require it for admins and approvers.
 4. **Sign the policy:** Rules → Policy hierarchy → Signed policy → Prepare the first release → Sign with passkey. The egress proxy of this host waits for it.
 5. Connect an agent: AI agents → **Connect an agent** → tick the tools it may
    use → **Next: connect** gives one command for the machine where the agent's
@@ -356,8 +356,8 @@ Provenza's server calls out on its own only to what an administrator set up
 an [OpenTelemetry collector](opentelemetry.md)) and to **Sigstore Rekor** (`rekor.sigstore.dev`, HTTPS): the audit log's
 checkpoints are published there every hour by default. Only a hash, a
 signature and the publishing key leave, never the log; an S3 bucket with
-Object Lock can be added. **Audit Log → Publication outside the server**
-shows every such target and switches it off; an installation
+Object Lock can be added. **Audit Log → Integrity → Publication
+outside the server** shows every such target and switches it off; an installation
 without internet access shows the failure there and keeps working
 ([audit-proofs.md](audit-proofs.md#publication)).
 

@@ -23,6 +23,13 @@ export interface Agent {
   signature_scheme?: "ed25519" | "ed25519+ml-dsa-65" | null;
   created_at: string;
   updated_at?: string | null;
+  // only where agents are read (GET /agents/, GET /agents/{id}): who answers
+  // for it and its last seven days
+  owner_name?: string | null;
+  last_active_at?: string | null;
+  actions_7d?: number;
+  denied_7d?: number;
+  waiting?: number;
 }
 
 export interface AgentCreated extends Agent {

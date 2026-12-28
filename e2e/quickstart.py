@@ -240,8 +240,10 @@ def prove(r: Run, agent_id: int, action_id: int) -> None:
     r.shot("receipt")
 
     r.go("/audit")
+    p.get_by_role("tab", name="Integrity").click()
+    expect(p.get_by_text(re.compile("Audit key: SHA256:"))).to_be_visible(timeout=30_000)
     key = re.search(r"Audit key: (SHA256:[A-Za-z0-9+/=_-]+)", p.locator("body").inner_text())
-    assert key, "no audit key fingerprint on the Audit Log page"
+    assert key, "no audit key fingerprint on Audit Log -> Integrity"
     out = subprocess.run([sys.executable, str(ROOT / "tools" / "provenza_audit.py"), "receipt", str(receipt),
                           "--fingerprint", key.group(1)], capture_output=True, text=True, timeout=60)
     print(out.stdout + out.stderr)

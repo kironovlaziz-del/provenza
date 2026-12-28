@@ -307,7 +307,7 @@ def c_consumption_limits(f) -> Result:
 def c_mfa(f) -> Result:
     """People who sign in use a second factor (NIS2 Art. 21(2)(j))."""
     m = f["mfa_required"]
-    e = [ev("two-factor sign-in required for", m, "/users")]
+    e = [ev("two-factor sign-in required for", m, "/users?tab=signin")]
     if m == "all":
         return "pass", "Two-factor sign-in is required for everyone", e
     if m == "reviewers":

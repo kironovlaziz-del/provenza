@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { LoadError } from "@/components/LoadError";
 import { apiErrorMessage } from "@/lib/inventory_api";
 import { listAgents, updateAgent } from "@/lib/agent_api";
+import { ago } from "@/lib/endpoints_api";
 import { isTeamAdmin, manages } from "@/lib/team_admin";
 import { stopAgent } from "@/lib/kill_switch_api";
 import { useAuth } from "@/lib/auth";
@@ -24,16 +25,30 @@ function statusClass(s: string): string {
     case "active":
       return "pill-low";
     case "suspended":
-      return "pill-critical";
-    case "retired":
-      return "pill-neutral";
+      return "pill-medium";
+    case "quarantined":
+      return "pill-high";
     default:
       return "pill-neutral";
   }
 }
 
+const STATUSES = ["active", "suspended", "quarantined", "retired"] as const;
+
+/** The first tools an agent may use, and how many more there are. */
+function Tools({ names }: { names: string[] }) {
+  if (names.length === 0) return <>—</>;
+  const rest = names.slice(3);
+  return (
+    <span className="tool-list">
+      {names.slice(0, 3).map((n) => <code key={n}>{n}</code>)}
+      {rest.length > 0 && <span className="hint-text" title={rest.join(", ")}>+{rest.length}</span>}
+    </span>
+  );
+}
+
 export default function AgentsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -44,13 +59,18 @@ export default function AgentsPage() {
   const teamAdmin = !isAdmin && isTeamAdmin(user);
   // who administers teams starts with the agents of those
   const [mineOnly, setMineOnly] = useState(true);
-  const shown = teamAdmin && mineOnly ? agents.filter((a) => manages(user, a.team_id)) : agents;
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const mine = teamAdmin && mineOnly ? agents.filter((a) => manages(user, a.team_id)) : agents;
+  const q = query.trim().toLowerCase();
+  const shown = mine.filter((a) => (!status || a.status === status)
+    && (!q || [a.name, a.owner_name, a.owner_team, a.agent_type, ...(a.allowed_tools ?? [])].some((v) => v?.toLowerCase().includes(q))));
   const [mode] = useConsoleMode();
   const simple = mode === "simple";
 
   function refresh() {
     setLoading(true);
-    listAgents()
+    listAgents(500)
       .then((v) => { setAgents(v); setLoadError(null); })
       .catch((e) => setLoadError(apiErrorMessage(e, t("common.load_failed"))))
       .finally(() => setLoading(false));
@@ -105,12 +125,6 @@ export default function AgentsPage() {
           <LoadError message={loadError} onRetry={refresh} />
         <p className="hint-text u-mb-16">{t("agents.hint")}</p>
 
-        {!simple && (
-          <div style={{ display: "flex", gap: 10, marginBottom: 18, flexWrap: "wrap" }}>
-            <Link href="/agent-chains" className="btn btn-sm">{t("agents.view_chains")}</Link>
-          </div>
-        )}
-
         {teamAdmin && (
           <label className="u-mb-16" style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 400 }}>
             <input type="checkbox" style={{ width: "auto" }} checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} />
@@ -119,39 +133,57 @@ export default function AgentsPage() {
         )}
         {error && <p className="error-text u-mb-16">{error}</p>}
         <div className="panel">
-          <div className="panel-header"><h2>{t("agents.table_title")}</h2></div>
+          <div className="panel-header panel-tools">
+            <h2>{t("agents.table_title")} <span className="tab-badge">{mine.length}</span></h2>
+            <div className="u-row-tight">
+              <input type="search" aria-label={t("agents.search")} placeholder={t("agents.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+              <select aria-label={t("agents.col_status")} value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="">{t("agents.status_all")}</option>
+                {STATUSES.map((v) => <option key={v} value={v}>{t(`agents.status_${v}`)}</option>)}
+              </select>
+              {!simple && <Link href="/agent-chains" className="btn btn-sm">{t("agents.view_chains")}</Link>}
+            </div>
+          </div>
+          <div className="table-scroll">
           <table>
             <thead>
               <tr>
                 <th>{t("agents.col_name")}</th>
-                <th>{t("agents.col_type")}</th>
+                <th>{t("agents.col_owner")}</th>
+                <th>{t("agents.col_team")}</th>
                 <th>{t("agents.col_tools")}</th>
-                <th>{t("agents.col_depth")}</th>
+                <th>{t("agents.col_last")}</th>
+                <th>{t("agents.stat_denied")}</th>
                 <th>{t("agents.col_status")}</th>
-                <th></th>
+                <th><span className="sr-only">{t("agents.col_actions")}</span></th>
               </tr>
             </thead>
             <tbody>
-              {loading && <tr className="empty-row"><td colSpan={6}>{t("common.loading")}</td></tr>}
+              {loading && <tr className="empty-row"><td colSpan={8}>{t("common.loading")}</td></tr>}
               {!loading && shown.length === 0 && (
-                <tr className="empty-row"><td colSpan={6}>
-                  {t("agents.empty")}
-                  {(isAdmin || teamAdmin) && <> <Link href="/agents/connect">{t("wizard.first")} →</Link></>}
+                <tr className="empty-row"><td colSpan={8}>
+                  {mine.length > 0 ? t("agents.no_match") : <>
+                    {t("agents.empty")}
+                    {(isAdmin || teamAdmin) && <> <Link href="/agents/connect">{t("wizard.first")} →</Link></>}
+                  </>}
                 </td></tr>
               )}
               {shown.map((a) => (
                 <tr key={a.id}>
                   <td>
                     <Link href={`/agents/${a.id}`} style={{ fontWeight: 600 }}>{a.name}</Link>
-                    {a.owner_team && (
-                      <div className="hint-text" style={{ fontSize: 12 }}>{a.owner_team}</div>
-                    )}
+                    {(a.description || a.agent_type) && <div className="hint-text clamp-1" title={a.description ?? undefined}>{a.description || a.agent_type}</div>}
                   </td>
-                  <td>{a.agent_type || "—"}</td>
-                  <td className="mono" style={{ fontSize: 12 }}>
-                    {(a.allowed_tools || []).join(", ") || "—"}
+                  <td>{a.owner_name ?? "—"}</td>
+                  <td>{a.owner_team ?? "—"}</td>
+                  <td><Tools names={a.allowed_tools ?? []} /></td>
+                  <td className="u-nowrap" title={a.last_active_at ? new Date(a.last_active_at).toLocaleString(i18n.language) : undefined}>
+                    {a.last_active_at ? ago(a.last_active_at, i18n.language) : <span className="hint-text">{t("agents.never")}</span>}
                   </td>
-                  <td>{a.max_delegation_depth}</td>
+                  <td>
+                    {a.denied_7d ? <Link className="stat-bad" href={`/agents/${a.id}?tab=activity&result=denied`}>{a.denied_7d}</Link> : "0"}
+                    {!!a.waiting && <div className="hint-text">{t("agents.waiting_n", { count: a.waiting })}</div>}
+                  </td>
                   <td>
                     <span className={`pill ${statusClass(a.status)}`}>
                       {t(`agents.status_${a.status}`, a.status)}
@@ -174,6 +206,7 @@ export default function AgentsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
     </>

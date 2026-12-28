@@ -63,8 +63,8 @@ A signature proves the file was not changed since a key signed it. Whose key
 it was comes from outside the file, so the page asks for it under *What you
 trust*:
 
-- **Audit key fingerprints** - the organization's audit key (its Audit Log
-  page, or where it published it). Without one the page says who signed was
+- **Audit key fingerprints** - the organization's audit key (**Audit Log →
+  Integrity**, or where it published it). Without one the page says who signed was
   not checked.
 - **Passkey fingerprints** - administrators' or approvers' passkeys you trust,
   from the people themselves.

@@ -64,6 +64,51 @@ class TestListAndGet:
         assert resp.status_code == 404
 
 
+class TestOwnerAndActivity:
+    """The list and the agent say who answers for it and what it did in seven days."""
+
+    @pytest.mark.asyncio
+    async def test_counts_and_owner(self, client, admin_token, org_and_users, db_session):
+        from datetime import datetime, timedelta, timezone
+
+        from app.models.agent_action import AgentAction
+
+        busy = (await _register_agent(client, admin_token, name="busy")).json()["id"]
+        idle = (await _register_agent(client, admin_token, name="idle")).json()["id"]
+        now = datetime.now(timezone.utc)
+        org_id = org_and_users["org"].id
+        for verdict, age in (("allowed", 0), ("denied", 1), ("pending_approval", 2), ("denied", 9)):
+            db_session.add(AgentAction(org_id=org_id, agent_id=busy, tool_name="t", policy_check_result=verdict,
+                                       created_at=now - timedelta(days=age)))
+        await db_session.commit()
+
+        items = (await client.get("/api/v1/agents/", headers=auth_headers(admin_token))).json()["items"]
+        by_id = {a["id"]: a for a in items}
+        a = by_id[busy]
+        # the denial of nine days ago is outside the seven
+        assert (a["actions_7d"], a["denied_7d"], a["waiting"]) == (3, 1, 1)
+        assert a["owner_name"] == org_and_users["admin"].name
+        assert datetime.fromisoformat(a["last_active_at"]) == now
+        b = by_id[idle]
+        assert (b["actions_7d"], b["denied_7d"], b["waiting"], b["last_active_at"]) == (0, 0, 0, None)
+
+        one = (await client.get(f"/api/v1/agents/{busy}", headers=auth_headers(admin_token))).json()
+        assert one == a
+
+    @pytest.mark.asyncio
+    async def test_a_used_key_is_activity(self, client, admin_token, db_session):
+        from datetime import datetime, timezone
+
+        from app.models.agent import Agent
+
+        agent_id = (await _register_agent(client, admin_token)).json()["id"]
+        agent = await db_session.get(Agent, agent_id)
+        agent.api_key_last_used_at = seen = datetime(2026, 1, 2, tzinfo=timezone.utc)
+        await db_session.commit()
+        one = (await client.get(f"/api/v1/agents/{agent_id}", headers=auth_headers(admin_token))).json()
+        assert datetime.fromisoformat(one["last_active_at"]) == seen
+
+
 class TestOrgIsolation:
     @pytest.mark.asyncio
     async def test_other_org_cannot_get_agent(self, client, db_session, admin_token):
