@@ -60,6 +60,7 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Behavior Monitor names why an agent was quarantined also when the reason is a module's**, instead of showing a behaviour score of 0.
 - **A passkey window that was closed is said in words**: "The passkey was not confirmed: its window was closed or the time ran out. Try again.", instead of "That did not work.", wherever something is signed.
 - An egress sensor or proxy that was registered and revoked again before a policy release named it is no longer shown as a policy change that needs signing: its key opens nothing, so there is nothing to sign. One that a signed release names still is, as revoked.
 - The public demo (`provenza demo enable`) shows Provenza as a visitor who installs it gets it: on a server that runs modules, the demo login no longer sees them, and their routes do not answer it. The console also asks again which modules are on after another sign-in in the same tab.
