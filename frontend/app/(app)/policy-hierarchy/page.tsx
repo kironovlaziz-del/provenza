@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { SignedPolicyPanel } from "@/components/SignedPolicyPanel";
 import { useAuth } from "@/lib/auth";
@@ -288,7 +289,7 @@ export default function PolicyHierarchyPage() {
     <>
       <PageHeader title={t("ph.title")} />
       <div className="content agent-page">
-        <p className="hint-text u-mb-16">{t("ph.intro")}</p>
+        <Hint text={t("ph.intro")} />
         {teamAdmin ? <p className="hint-text u-mb-16">{t("ph.own_intro")}</p> : <SignedPolicyPanel />}
         {!teamAdmin && <Tabs current={view} onChange={(k) => setView(k as "levels" | "packs")}
           tabs={[{ key: "levels", label: t("ph.tab_levels") }, { key: "packs", label: t("ph.tab_packs") }]} />}

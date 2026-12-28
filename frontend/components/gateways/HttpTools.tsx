@@ -9,6 +9,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
+import { Hint } from "@/components/Hint";
 import { Form } from "@/components/Form";
 import { SealedCredential, sealNew } from "@/components/gateways/SealedCredential";
 import { errorMessage } from "@/lib/errors";
@@ -102,7 +104,7 @@ export function HttpTools() {
 
   return (
     <>
-      <p className="hint-text u-mb-16">{t("gw.http.hint", { url: apiUrl("/http-tools/call") })}</p>
+      <Hint text={t("gw.http.hint", { url: apiUrl("/http-tools/call") })} />
       <div className="u-btn-row u-mb-16">
         <button className="btn btn-primary btn-sm" onClick={() => setShowForm((v) => !v)}>
           {showForm ? t("common.cancel") : t("gw.http.add")}
@@ -225,7 +227,7 @@ export function HttpTools() {
           </thead>
           <tbody>
             {loading && <tr className="empty-row"><td colSpan={4}>{t("common.loading")}</td></tr>}
-            {!loading && tools.length === 0 && <tr className="empty-row"><td colSpan={4}>{t("gw.http.none")}</td></tr>}
+            {!loading && tools.length === 0 && <EmptyRow cols={4} title={t("gw.http.none")} hint={t("gw.http.none_hint")} />}
             {tools.map((h) => (
               <tr key={h.id}>
                 <td>

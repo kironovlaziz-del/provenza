@@ -9,6 +9,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
+import { Hint } from "@/components/Hint";
 import { Form } from "@/components/Form";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth";
@@ -175,7 +177,7 @@ export default function AttestationPage() {
     <>
       <PageHeader title={t("attest.title")} />
       <div className="content agent-page">
-        <p className="hint-text u-mb-16">{t("attest.intro")}</p>
+        <Hint text={t("attest.intro")} />
         {error && <p className="error-text u-mb-16">{error}</p>}
         {notice && <p className="hint-text u-mb-16">{notice}</p>}
 
@@ -315,7 +317,7 @@ export default function AttestationPage() {
               </thead>
               <tbody>
                 {policies.length === 0 && (
-                  <tr className="empty-row"><td colSpan={5} className="hint-text" style={{ padding: 20 }}>{t("attest.no_policies")}</td></tr>
+                  <EmptyRow cols={5} title={t("attest.no_policies")} hint={t("attest.no_policies_hint")} />
                 )}
                 {policies.map((p) => (
                   <React.Fragment key={p.id}>
@@ -437,7 +439,7 @@ agent.attest(attest.github_actions("${p.audience}"))   # or gcp_metadata / azure
               </thead>
               <tbody>
                 {records.length === 0 && (
-                  <tr className="empty-row"><td colSpan={5} className="hint-text" style={{ padding: 20 }}>{t("attest.no_attempts")}</td></tr>
+                  <EmptyRow cols={5} title={t("attest.no_attempts")} hint={t("attest.no_attempts_hint")} />
                 )}
                 {records.map((r) => (
                   <tr key={r.id}>

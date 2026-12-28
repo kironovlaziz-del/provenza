@@ -27,7 +27,9 @@
     "all": "Hammasi",
     "prev": "Oldingi",
     "next": "Keyingi",
-    "clear": "Tozalash"
+    "clear": "Tozalash",
+    "learn_more": "Batafsil",
+    "show_less": "Yopish"
   },
   "auth": {
     "brand": "PROVENZA",
@@ -187,7 +189,6 @@
     "col_status": "Holat",
     "empty": "Hozircha foydalanish holatlari yo'q",
     "detail": {
-      "breadcrumb": "Foydalanish holatlari",
       "current_risk": "Joriy xavf",
       "status": "Holat",
       "owner": "Egasi (user id)",
@@ -199,10 +200,11 @@
       "saved": "Saqlangan",
       "loading": "Yuklanmoqda…"
     },
-    "save_failed": "Foydalanish holatini saqlab bo'lmadi."
+    "save_failed": "Foydalanish holatini saqlab bo'lmadi.",
+    "empty_hint": "Foydalanish holati AI tizimi nima uchun, kim tomonidan va qanday xavf bilan ishlatilishini aytadi."
   },
   "providers": {
-    "title": "Vendor Risk Desk",
+    "title": "AI provayderlar",
     "new": "Provayder qo'shish",
     "cancel": "Bekor qilish",
     "form_title": "Yangi AI provayder",
@@ -254,7 +256,6 @@
     "col_created": "Yaratilgan",
     "empty": "Hozircha hodisalar yo'q",
     "detail": {
-      "breadcrumb": "Hodisalar kuzatuvi",
       "category": "Kategoriya",
       "summary": "Tavsif",
       "impact": "Ta'sir",
@@ -299,7 +300,8 @@
     "title_all": "Hodisalar",
     "tab_platform": "Platforma",
     "tab_agents": "Agentlar",
-    "load_failed": "Hodisalarni yuklab bo'lmadi."
+    "load_failed": "Hodisalarni yuklab bo'lmadi.",
+    "empty_hint": "Agent o'z huquqlaridan chetga chiqishga uringanda yoki odam xabar berganda hodisa ochiladi."
   },
   "shadow_ai": {
     "port_confirmed": "{{api}} javob berdi",
@@ -386,7 +388,7 @@
     "title": "AI domenlar katalogi",
     "new": "Yangi yozuv",
     "cancel": "Bekor qilish",
-    "hint": "Bu yerda tasniflangan domenlar telemetriya manbalaridan (Gateway, Endpoint, brauzer kengaytmasi) kelgan Shadow AI ma'lumotlari qanday qayta ishlanishini belgilaydi: \"ruxsat etilgan\" domen faqat qayd etiladi, \"bloklangan\" domen avtomatik hodisa yaratadi va Provenza kengaytmasi o'rnatilgan brauzerlarda yopiladi (kengaytma bu ro'yxatni har soatda yangilaydi), ro'yxatda yo'q domenlar esa \"noma'lum\" deb hisoblanib, ko'rib chiqish uchun signal yaratadi.",
+    "hint": "Qaysi AI xizmatlariga ruxsat berilgan, qaysilari bloklangan. Ruxsat etilgan domen faqat qayd etiladi. Bloklangan domen hodisa ochadi va Provenza kengaytmasi o'rnatilgan brauzerlarda yopiladi (kengaytma bu ro'yxatni har soatda yangilaydi). Ro'yxatda yo'q domen noma'lum hisoblanadi: undan foydalanish ko'rib chiqiladigan topilmaga aylanadi.",
     "form_title": "Yangi katalog yozuvi",
     "domain": "Domen",
     "domain_placeholder": "chat.openai.com",
@@ -413,7 +415,8 @@
     "action_block": "Bloklash",
     "action_allow": "Ruxsat berish",
     "delete": "O'chirish",
-    "import_known": "Ma'lum domenlarni import qilish"
+    "import_known": "Ma'lum domenlarni import qilish",
+    "empty_hint": "AI xizmatiga ruxsat berish yoki uni bloklash uchun domen qo'shing."
   },
   "roles": {
     "auditor_banner": "Auditor: faqat o'qish. Siz administratorlar ko'rgan hamma narsani ko'rasiz va hech narsani o'zgartirmaysiz.",
@@ -421,7 +424,6 @@
   },
   "ia": {
     "title": "Ta'sirni baholash",
-    "back": "Tizimga qaytish",
     "status": "Holati",
     "approved_v": "Tasdiqlangan",
     "draft_v": "Qoralama",
@@ -664,7 +666,7 @@
     "title": "Telemetriya manbalari",
     "new": "Yangi manba",
     "cancel": "Bekor qilish",
-    "hint": "Shadow AI Monitor'ga POST /shadow-ai/ingest orqali X-Ingestion-Key sarlavhasi bilan domen aniqlash hodisalarini yuboradigan tashqi telemetriya kollektorlari (Gateway DNS/SSL, Endpoint daemon, brauzer kengaytmasi) uchun mashina hisob ma'lumotlari. Har bir kalit faqat yaratilgan paytda bir marta ko'rsatiladi.",
+    "hint": "Kompyuterlaringiz va tarmog'ingizda AI'dan foydalanish haqida xabar beradiganlar uchun kalitlar: endpoint agent, brauzer kengaytmasi va shlyuz. Har bir kalit faqat yaratilgan paytda bir marta ko'rsatiladi. Kollektor ko'rgan domenlarini POST /shadow-ai/ingest manziliga X-Ingestion-Key sarlavhasidagi kalit bilan yuboradi.",
     "form_title": "Yangi telemetriya manbasi",
     "name": "Nomi",
     "name_placeholder": "masalan: Korporativ proksi, EU ofis endpoint agenti",
@@ -701,7 +703,8 @@
     "agent_where_macos": "Terminalda, administrator sifatida (macOS 12+, Intel yoki Apple silicon). Tizim yuklanganda ishga tushadigan LaunchDaemon o‘rnatadi.",
     "agent_where_linux": "sudo bilan shell’da (systemd). provenza-agent xizmatini o‘rnatadi.",
     "agent_after": "Buyruq ushbu manbaning kalitini so‘raydi (kiritilgani ko‘rinmaydi), yuklab olinganini SHA256SUMS bilan tekshiradi va agentni ishga tushiradi. Kompyuter bir daqiqa ichida AI → Qurilmalar bo‘limida paydo bo‘ladi. Yangilash uchun xuddi shu buyruqni qayta ishga tushiring. Intune, GPO yoki Jamf uchun Yordam → Endpoint agent bo‘limiga qarang.",
-    "type_log_upload": "Jurnal yuklamalari"
+    "type_log_upload": "Jurnal yuklamalari",
+    "empty_hint": "Kompyuterlaringizda qaysi AI xizmatlari va agentlar ishlayotganini ko'rish uchun manba qo'shing."
   },
   "audit": {
     "title": "Audit jurnali",
@@ -923,7 +926,7 @@
     "title": "Bildirishnomalar",
     "new": "Yangi kanal",
     "cancel": "Bekor qilish",
-    "hint": "Email faqat serverda SMTP sozlangan bo'lsa yuboriladi (`.env` faylida `SMTP_HOST` va tegishli o'zgaruvchilarga qarang). Webhooklar har doim ishlaydi — belgilangan URLga JSON { subject, message, metadata } bilan POST yuboriladi.",
+    "hint": "Provenza hodisalar va kutayotgan so'rovlar haqida qayerga xabar yuborishi. Email serverda SMTP sozlangach ishlaydi (.env faylidagi SMTP_HOST va tegishli o'zgaruvchilar). Webhook JSON bilan POST oladi: subject, message, metadata.",
     "form_title": "Yangi bildirishnoma kanali",
     "type": "Turi",
     "type_email": "Email",
@@ -961,7 +964,8 @@
       "alert": "Monitoring ogohlantirishi (Prometheus, Alertmanager orqali)",
       "session_conflict": "Ikkinchi kirish bloklandi",
       "policy_release": "Siyosat relizi imzolarni kutmoqda / kuchga kirdi"
-    }
+    },
+    "empty_hint": "Hodisalar va qaror kutayotgan so'rovlar haqida xabar olish uchun email yoki webhook qo'shing."
   },
   "users": {
     "title": "Foydalanuvchilar",
@@ -1691,7 +1695,6 @@
     "status_completed": "Yakunlangan",
     "status_violated": "Buzilgan",
     "status_terminated": "Tugatilgan",
-    "back": "Zanjirlarga qaytish",
     "graph_title": "Delegatsiya grafigi",
     "timeline_title": "Amallar vaqt chizig'i",
     "blocked_note": "Siyosat tomonidan bloklandi",
@@ -1711,7 +1714,8 @@
     "bound": "asosiy agent bog'lagan",
     "unbound": "bog'lanmagan",
     "bound_hint": "Asosiy agent bu birinchi qadam qaysi zanjirni boshlaganini imzolagan (chain.bind): Proof of Authority buni server so'zisiz ko'rsatadi.",
-    "unbound_hint": "Asosiy agent chain.bind imzolamagan (eski SDK): bu birinchi qadam qaysi zanjirni boshlagani server so'ziga tayanadi."
+    "unbound_hint": "Asosiy agent chain.bind imzolamagan (eski SDK): bu birinchi qadam qaysi zanjirni boshlagani server so'ziga tayanadi.",
+    "empty_hint": "Agent vazifasining bir qismini boshqa agentga topshirganda, zanjir shu yerda paydo bo'ladi."
   },
   "agent_approvals": {
     "title": "Agent amallarini tasdiqlash",
@@ -1763,7 +1767,7 @@
     "needs_passkey": "Tasdiqlash passkey bilan tasdiqlangan seansingiz orqali imzolanadi. Bu kirishni passkey bilan tasdiqlang (yuqoridagi banner) yoki My profile bo'limida passkey qo'shing."
   },
   "agent_map": {
-    "title": "Agent boshqaruvi — Jonli xarita",
+    "title": "Jonli xarita",
     "hint": "Agentlaringiz va ular orasidagi delegatsiyalarning jonli grafigi. Tugunlar faol bo'lganda pulsatsiya qiladi va buzilishda qizil bo'ladi; qirralar tasdiqlangan delegatsiyalarni ko'rsatadi va zanjir buzilganda qizil uziladi. Tekshirish uchun qirraga bosing.",
     "legend_active": "Faol agent",
     "legend_violation": "Buzilish bor",
@@ -1884,7 +1888,8 @@
     "priority_hint": "Bir nechta siyosat mos kelganda yuqori ustuvorlik g'olib chiqadi.",
     "rules": "Qoidalar",
     "create": "Siyosat yaratish",
-    "create_failed": "Siyosatni yaratib bo'lmadi."
+    "create_failed": "Siyosatni yaratib bo'lmadi.",
+    "empty_hint": "Siyosat vositani rad etishi, tasdiq talab qilishi yoki undan foydalanish sonini cheklashi mumkin."
   },
   "agent_incidents": {
     "title": "Rad etilgan eskalatsiyalar",
@@ -1949,7 +1954,8 @@
       "protected_path": "Tashkilotning himoyalangan joyini ochish yoki o'zgartirishga urinish",
       "trap": "Tuzoqqa tegildi",
       "escape": "Sensorni chetlab o'tishga urinish"
-    }
+    },
+    "none_hint": "Agentlarning o'z huquqlaridan chetga chiqishga urinishlari shu yerda ko'rsatiladi."
   },
   "inventory": {
     "roles": {
@@ -2079,7 +2085,6 @@
       "narrow_procedural_task": "Faqat tor protsedura vazifasi"
     },
     "detail": {
-      "back": "Reyestrga qaytish",
       "source": "Manba",
       "manual": "Qo'lda qo'shilgan",
       "owner": "Biznes egasi",
@@ -2567,7 +2572,15 @@
     "type_shred": "\"SHRED\" deb yozing",
     "confirm_shred": "Oxirgi imkoniyat: tashkilotning barcha kalitlari yo'q qilinsinmi? Ular himoya qilgan ma'lumotlar butunlay yo'qoladi.",
     "shred": "Kalitlarni yo'q qilish",
-    "shredded": "Tashkilot kalitlari yo'q qilindi."
+    "shredded": "Tashkilot kalitlari yo'q qilindi.",
+    "table_mcp_servers": "MCP server maxfiy kalitlari",
+    "table_a2a_peers": "Tashqi agent maxfiy kalitlari",
+    "table_egress_routes": "Egress marshruti maxfiy kalitlari",
+    "table_http_tools": "HTTP vosita maxfiy kalitlari",
+    "table_users_totp_secret_encrypted": "Ikki bosqichli kirish kalitlari",
+    "table_users_totp_pending_encrypted": "Sozlanayotgan ikki bosqichli kirish kalitlari",
+    "table_oidc_settings": "Yagona kirish maxfiy kaliti",
+    "secret_stored": "maxfiy kalit saqlangan"
   },
   "compliance": {
     "title": "Muvofiqlik",
@@ -2757,7 +2770,21 @@
     "no_events_window": "tanlangan davrda agent faolligi yo'q",
     "hide_content": "mazmunni yashirish",
     "meta_note": "Faqat metama'lumotlar; mazmun admin so'rovi bilan, auditga yoziladi",
-    "revealed": "Mazmun — audit jurnaliga yozildi"
+    "revealed": "Mazmun — audit jurnaliga yozildi",
+    "panel": {
+      "type": "Vaqt bo'yicha hodisalar",
+      "decision": "Qarorlar natija bo'yicha",
+      "model": "LLM chaqiruvlari, model bo'yicha",
+      "tokens": "LLM tokenlari, model bo'yicha",
+      "latency": "LLM javob vaqti, model bo'yicha, p95",
+      "llm_status": "LLM chaqiruvlari, natija bo'yicha",
+      "agent": "Hodisalar, agent bo'yicha",
+      "guard": "Ishga tushgan himoyalar",
+      "incident": "Hodisalar turi bo'yicha",
+      "tools": "Vosita chaqiruvlari, qaror bo'yicha",
+      "table": "Har bir agent faolligi",
+      "terminal": "Jonli faollik"
+    }
   },
   "health": {
     "title": "Tizim holati",
@@ -2784,7 +2811,14 @@
     "banner_down": "Fon ishlari to'xtagan",
     "banner_degraded": "Fon ishlarida muammo bor",
     "details": "Batafsil",
-    "dismiss": "Yopish"
+    "dismiss": "Yopish",
+    "problem": {
+      "no_workers": "Fon ishchisi javob bermayapti: navbatdagi so'rovlar, tarmoq kashfiyoti va ma'lumotlarni tozalash u ishga tushguncha kutadi.",
+      "beat_stale": "Rejalashtirilgan ishlar bajarilmayapti.",
+      "redis_down": "Vazifalar navbati (Redis) javob bermayapti: fon ishlari va jonli hodisalar to'xtagan.",
+      "db_down": "Ma'lumotlar bazasi javob bermayapti.",
+      "queue_backlog": "Navbatda juda ko'p vazifa kutmoqda."
+    }
   },
   "found": {
     "confidence_why_high": "Ikkita mustaqil belgi mos keladi yoki jarayonda LLM SDK kutubxonasi yuklangan (to'g'ridan-to'g'ri fakt).",
@@ -2810,7 +2844,7 @@
     "register": "Ro'yxatdan o'tkazish",
     "ignore": "E'tiborsiz qoldirish",
     "restore": "Qaytarish",
-    "empty_new": "Ko'rib chiqish uchun yangi narsa yo'q. Endpoint agent (v1.3.0 yoki yangiroq) qurilmada ishga tushgach, agentlar bu yerda o'zi paydo bo'ladi.",
+    "empty_new": "Ko'rib chiqish uchun yangi narsa yo'q",
     "empty": "Bu holatda topilma yo'q.",
     "load_failed": "Topilmalarni yuklab bo'lmadi.",
     "action_failed": "Amal bajarilmadi.",
@@ -2827,7 +2861,8 @@
     "sig_sdk": "yuklangan SDK: {{sdks}}",
     "sig_env": "kalit o'zgaruvchilari: {{keys}}",
     "confidence_high": "yuqori ishonch",
-    "confidence_medium": "o'rtacha ishonch"
+    "confidence_medium": "o'rtacha ishonch",
+    "empty_new_hint": "Endpoint agent (v1.3.0 yoki yangiroq) qurilmada ishga tushgach, agentlar bu yerda o'zi paydo bo'ladi."
   },
   "devices": {
     "title": "Qurilmalar",
@@ -2854,7 +2889,8 @@
     "load_failed": "Qurilmalarni yuklab bo'lmadi.",
     "source_endpoint": "Endpoint agenti",
     "source_browser_extension": "Brauzer kengaytmasi",
-    "source_gateway": "Shlyuz"
+    "source_gateway": "Shlyuz",
+    "empty_hint": "Kompyuterda endpoint agent yoki brauzer kengaytmasi ishga tushgach, u shu yerda paydo bo'ladi."
   },
   "sponsor": {
     "title": "Kim javob beradi",
@@ -2986,7 +3022,7 @@
     "part_policy": "siyosat darajasi (uni Policy hierarchy bo'limida tozalang)"
   },
   "attest": {
-    "title": "Ish yuklamasi attestatsiyasi",
+    "title": "Attestatsiya",
     "intro": "Roli attestatsiyani talab qiladigan agentlar harakat qilishdan oldin qayerda ishlayotganini isbotlashi kerak: agent o'z podining Kubernetes ServiceAccount tokenini yangi chaqiruv bo'yicha o'z kaliti bilan imzolab yuboradi. Token sizning klasteringizdan, quyidagi audience uchun, ruxsat etilgan namespace yoki service account'dan va podga bog'langan bo'lishi kerak. Muvaffaqiyatli attestatsiya siyosat muddati davomida amal qiladi (tokenning o'z muddatidan oshmaydi); agent uni jadval bo'yicha takrorlaydi.",
     "policies": "Attestatsiya siyosatlari",
     "new_policy": "Yangi siyosat",
@@ -3077,7 +3113,9 @@
     "setup_oidc": "Agentda (Python SDK; JS va Go'da agent.attest(token))",
     "bound_to": "Ish yuklamasiga bog'langan",
     "unbind": "Bo'shatish",
-    "confirm_unbind": "Bu agentning ish yuklamasiga bog'lanishi bo'shatilsinmi? Joriy attestatsiyasi hisobga olinmay qoladi; keyingi muvaffaqiyatli attestatsiya uni o'sha paytda ishlayotgan joyiga bog'laydi."
+    "confirm_unbind": "Bu agentning ish yuklamasiga bog'lanishi bo'shatilsinmi? Joriy attestatsiyasi hisobga olinmay qoladi; keyingi muvaffaqiyatli attestatsiya uni o'sha paytda ishlayotgan joyiga bog'laydi.",
+    "no_policies_hint": "Siyosat agentlariga ishoniladigan klaster va ish yuklarini belgilaydi.",
+    "no_attempts_hint": "Agent qayerda ishlayotganini har safar isbotlaganda, natija shu yerda ko'rsatiladi."
   },
   "task": {
     "title": "Insondan vazifa",
@@ -3301,7 +3339,8 @@
     "unsigned": "Imzolanmagan",
     "signed_hint": "To'xtatgan odam nimani va nega to'xtatganini passkey bilan imzolagan",
     "unsigned_hint": "Passkey imzosisiz to'xtatilgan",
-    "sign_team_admin": "Siz o'z jamoalaringiz agentlarini va jamoalarning o'zini to'xtatib, qayta yoqa olasiz; administrator to'xtatganini administrator bekor qiladi. Ikkalasi ham passkey bilan imzolanadi, shuning uchun bu kirish u bilan tasdiqlangan bo'lishi kerak."
+    "sign_team_admin": "Siz o'z jamoalaringiz agentlarini va jamoalarning o'zini to'xtatib, qayta yoqa olasiz; administrator to'xtatganini administrator bekor qiladi. Ikkalasi ham passkey bilan imzolanadi, shuning uchun bu kirish u bilan tasdiqlangan bo'lishi kerak.",
+    "no_history_hint": "Har bir to'xtatish shu yerda saqlanadi: kim, nima uchun to'xtatgan va kim bekor qilgan."
   },
   "risk": {
     "low": "Past",
@@ -3365,7 +3404,8 @@
       "digest": "Ta'rif",
       "no_tools": "Hali vositalar yo'q - serverni sinxronlang.",
       "removed": "serverdan olib tashlangan",
-      "sync_report": "Oxirgi sinxronlash: {{added}} yangi, {{changed}} o'zgargan, {{removed}} olib tashlangan, {{skipped}} o'tkazib yuborilgan"
+      "sync_report": "Oxirgi sinxronlash: {{added}} yangi, {{changed}} o'zgargan, {{removed}} olib tashlangan, {{skipped}} o'tkazib yuborilgan",
+      "none_hint": "Server qo'shing, vositalarini sinxronlang va agentlar foydalanishi mumkin bo'lganlarini tasdiqlang."
     },
     "a2a": {
       "hint": "Agentlar quyidagi tashqi agentlar bilan faqat Provenza orqali ({{url}}) va huquqlarida \"a2a.<identifikator>\" bo'lsagina muloqot qiladi. Agent kartasi aniq mazmuni uchun tasdiqlanadi; o'zgargan karta qayta tasdiqlanmaguncha to'xtatiladi.",
@@ -3373,7 +3413,8 @@
       "card_url": "Agent kartasi URL",
       "card": "Agent kartasi",
       "none": "Hali tashqi agentlar yo'q.",
-      "skills": "{{n}} ko'nikma"
+      "skills": "{{n}} ko'nikma",
+      "none_hint": "Agentlaringiz murojaat qila olishi uchun boshqa tashkilot yoki platforma agentini qo'shing."
     },
     "egress": {
       "hint": "Agentlar tashqi API'larga faqat hisob ma'lumotlarini saqlovchi egress proksi orqali (repozitoriyadagi proxy/) murojaat qiladi. Har bir so'rov agent huquqlariga qarab tekshiriladi va qayd etiladi.",
@@ -3411,7 +3452,8 @@
       "signing_key_hint": "Proksining o'z imzo kaliti: uning kvitansiyalari shu bilan tekshiriladi",
       "cred_sealed": "Proksilarga muhrlangan",
       "cred_sealed_hint": "Shu yerda kiritiladi va shu brauzerda har bir proksining o'z kalitiga muhrlanadi: Provenza uni saqlaydi, lekin o'qiy olmaydi.",
-      "encryption_key_hint": "Hisob ma'lumotlari muhrlanadigan kalit: proksi o'z xostida jurnalga yozgani bilan solishtiring"
+      "encryption_key_hint": "Hisob ma'lumotlari muhrlanadigan kalit: proksi o'z xostida jurnalga yozgani bilan solishtiring",
+      "no_routes_hint": "Marshrut agentlarga proksi orqali bitta xizmatga chiqishga ruxsat beradi."
     },
     "tab_http": "HTTP vositalar",
     "http": {
@@ -3440,7 +3482,8 @@
       "state_placeholder": "Holat URL manzilida kirish sxemasida e'lon qilinmagan o'rinbosar bor.",
       "pointer_format": "JSON ko'rsatkich / bilan boshlanadi (masalan /status).",
       "state_read": "Holat GET {{url}} manzilidan o'qiladi",
-      "state_edit": "Holat"
+      "state_edit": "Holat",
+      "none_hint": "Tashqi API qo'shing: agentlar uni nomi bilan ishlatadi va kalitini hech qachon ko'rmaydi."
     },
     "lockdown": {
       "title": "Agentlarni tarmoqda cheklash",
@@ -3922,7 +3965,9 @@
     "confirm_isolated": "Bu ish yukini izolyatsiya qilish? Yangi soketlar ochilmaydi; mavjudlari ishlashda davom etadi.",
     "kind": "Turi",
     "add_dest": "Manzil qo'shish",
-    "add_source": "Manba qo'shish"
+    "add_source": "Manba qo'shish",
+    "no_workloads_hint": "Agentni uning sahifasida (Huquqlar, Tarmoq) xizmati yoki konteyneriga biriktiring yoki shu yerda ish yuki qo'shing.",
+    "no_violations_hint": "Ish yuki siyosati ruxsat bermagan ulanishlar shu yerda ko'rsatiladi."
   },
   "scim": {
     "title": "Provizioning (SCIM)",
@@ -4287,7 +4332,12 @@
       "protection_hint": "Himoya qamrovi: {{ok}} ta ishlayapti, {{attention}} ta e'tibor talab qiladi, {{missing}} ta sozlanmagan. Tafsilotlar Sozlamalarda."
     },
     "stop": "To'xtatish",
-    "stop_hint": "Favqulodda to'xtatish: agentni yoki jamoani to'xtatish"
+    "stop_hint": "Favqulodda to'xtatish: agentni yoki jamoani to'xtatish",
+    "more": {
+      "work": "Agentlar ishda",
+      "network": "Qurilmalar va tarmoq",
+      "organization": "Tashkilot"
+    }
   },
   "inbox": {
     "title": "Kiruvchi",

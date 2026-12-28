@@ -6,6 +6,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { RiskPill } from "@/components/Pill";
 import {
   AgentIncidentTypeCount,
@@ -186,7 +187,7 @@ export function AgentIncidents() {
             <tbody>
               {loading && <tr className="empty-row"><td colSpan={7}>{t("common.loading")}</td></tr>}
               {!loading && rows.length === 0 && (
-                <tr className="empty-row"><td colSpan={7}>{t("agent_incidents.none")}</td></tr>
+                <EmptyRow cols={7} title={t("agent_incidents.none")} hint={t("agent_incidents.none_hint")} />
               )}
               {rows.map((inc) => (
                 <tr key={inc.id} style={inc.resolved ? { opacity: 0.6 } : undefined}>

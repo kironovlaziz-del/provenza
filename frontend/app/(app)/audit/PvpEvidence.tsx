@@ -8,6 +8,7 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { Form } from "@/components/Form";
 import { errorMessage } from "@/lib/errors";
 import { downloadJson, getActionTrace, getAuthority, getChainTrace, getCompleteness, getReceipt } from "@/lib/gateways_api";
@@ -139,7 +140,7 @@ export function PvpEvidence() {
                   {t("evidence.download_trace")}
                 </button>
               </div>
-              <p className="hint-text u-mt-8">{t("evidence.authority_hint")}</p>
+              <Hint text={t("evidence.authority_hint")} />
             </>
           )}
         </div>

@@ -134,12 +134,8 @@ export default function ChainDetailPage() {
 
   return (
     <>
-      <PageHeader title={`${t("chains.chain")} #${chain.id}`} />
+      <PageHeader title={`#${chain.id}`} parent={{ href: "/agent-chains", label: t("chains.title") }} />
       <div className="content">
-        <Link href="/agent-chains" className="btn btn-sm" style={{ marginBottom: 16 }}>
-          ← {t("chains.back")}
-        </Link>
-
         <div className="panel" style={{ marginBottom: 20 }}>
           <div className="panel-body" style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
             <div><div className="hint-text">{t("chains.col_status")}</div><strong>{t(`chains.status_${chain.status}`, chain.status)}</strong></div>
@@ -200,7 +196,7 @@ export default function ChainDetailPage() {
                   <td className="mono" style={{ fontSize: 12 }}>{a.tool_name}</td>
                   <td>
                     <span className={`pill ${a.policy_check_result === "denied" ? "pill-critical" : a.policy_check_result === "pending_approval" ? "pill-medium" : "pill-low"}`}>
-                      {a.policy_check_result}
+                      {t(`agents.result_${a.policy_check_result}`, a.policy_check_result ?? "—")}
                     </span>
                   </td>
                   <td className="hint-text" style={{ fontSize: 12 }}>{a.reason || "—"}</td>

@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyRow } from "@/components/EmptyRow";
 import { Form } from "@/components/Form";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -129,9 +130,7 @@ export default function UseCasesPage() {
                 </tr>
               )}
               {!loading && useCases.length === 0 && (
-                <tr className="empty-row">
-                  <td colSpan={4}>{t("use_cases.empty")}</td>
-                </tr>
+                <EmptyRow cols={4} title={t("use_cases.empty")} hint={t("use_cases.empty_hint")} />
               )}
               {useCases.map((uc) => (
                 <tr

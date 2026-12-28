@@ -27,7 +27,9 @@
     "all": "All",
     "prev": "Prev",
     "next": "Next",
-    "clear": "Clear"
+    "clear": "Clear",
+    "learn_more": "Learn more",
+    "show_less": "Show less"
   },
   "auth": {
     "brand": "PROVENZA",
@@ -187,7 +189,6 @@
     "col_status": "Status",
     "empty": "No use cases yet",
     "detail": {
-      "breadcrumb": "Use Cases",
       "current_risk": "Current risk",
       "status": "Status",
       "owner": "Owner (user id)",
@@ -199,10 +200,11 @@
       "saved": "Saved",
       "loading": "Loading…"
     },
-    "save_failed": "Could not save the use case."
+    "save_failed": "Could not save the use case.",
+    "empty_hint": "A use case says what an AI system is used for, by whom and at what risk."
   },
   "providers": {
-    "title": "Vendor Risk Desk",
+    "title": "AI providers",
     "new": "Add provider",
     "cancel": "Cancel",
     "form_title": "New AI provider",
@@ -254,7 +256,6 @@
     "col_created": "Created",
     "empty": "No incidents yet",
     "detail": {
-      "breadcrumb": "Incident Tracker",
       "category": "Category",
       "summary": "Summary",
       "impact": "Impact",
@@ -299,7 +300,8 @@
     "title_all": "Incidents",
     "tab_platform": "Platform",
     "tab_agents": "Agents",
-    "load_failed": "Could not load incidents."
+    "load_failed": "Could not load incidents.",
+    "empty_hint": "An incident is opened when an agent tries to go past its rights, or when a person reports one."
   },
   "shadow_ai": {
     "port_confirmed": "{{api}} answered",
@@ -386,7 +388,7 @@
     "title": "AI Domain Catalog",
     "new": "New entry",
     "cancel": "Cancel",
-    "hint": "Domains classified here decide how Shadow AI telemetry from ingestion sources (Gateway, Endpoint, browser extension) is handled: an \"allowed\" domain is only logged, a \"blocked\" one raises an automatic incident and is closed in browsers that have the Provenza extension (it reloads this list every hour), and anything not listed is treated as \"unknown\" and raises a sighting for review.",
+    "hint": "Which AI services are allowed and which are blocked. An allowed domain is only logged. A blocked one opens an incident and is closed in browsers that have the Provenza extension, which reloads this list every hour. A domain that is not listed is unknown: its use becomes a sighting to review.",
     "form_title": "New catalog entry",
     "domain": "Domain",
     "domain_placeholder": "chat.openai.com",
@@ -413,7 +415,8 @@
     "action_block": "Block",
     "action_allow": "Allow",
     "delete": "Remove",
-    "import_known": "Import known domains"
+    "import_known": "Import known domains",
+    "empty_hint": "Add a domain to allow or block an AI service."
   },
   "roles": {
     "auditor_banner": "Auditor: read-only access. You see everything administrators see and change nothing.",
@@ -421,7 +424,6 @@
   },
   "ia": {
     "title": "Impact assessment",
-    "back": "Back to the system",
     "status": "Status",
     "approved_v": "Approved",
     "draft_v": "Draft",
@@ -664,7 +666,7 @@
     "title": "Ingestion Sources",
     "new": "New source",
     "cancel": "Cancel",
-    "hint": "Machine credentials for external telemetry collectors (Gateway DNS/SSL tap, Endpoint daemon, browser extension) that push domain-detection events into Shadow AI Monitor via POST /shadow-ai/ingest with an X-Ingestion-Key header. Each key is shown once, at creation time.",
+    "hint": "Keys for what reports AI use on your computers and network: the endpoint agent, the browser extension and the gateway. Each key is shown once, when it is created. A collector sends the domains it saw to POST /shadow-ai/ingest with the key in the X-Ingestion-Key header.",
     "form_title": "New ingestion source",
     "name": "Name",
     "name_placeholder": "e.g. Corporate proxy, EU office endpoint agent",
@@ -701,7 +703,8 @@
     "agent_where_macos": "In Terminal, as an administrator (macOS 12+, Intel or Apple silicon). Installs a LaunchDaemon that starts at boot.",
     "agent_where_linux": "In a shell with sudo (systemd). Installs the provenza-agent service.",
     "agent_after": "The command asks for this source's key (input hidden), checks the download against SHA256SUMS and starts the agent. The computer appears under AI → Devices within a minute. Run the same command again to upgrade. For Intune, GPO or Jamf, see Help → Endpoint agent.",
-    "type_log_upload": "Log uploads"
+    "type_log_upload": "Log uploads",
+    "empty_hint": "Add a source to see which AI services and agents run on your computers."
   },
   "audit": {
     "title": "Audit Log",
@@ -923,7 +926,7 @@
     "title": "Notifications",
     "new": "New channel",
     "cancel": "Cancel",
-    "hint": "Email is only sent when SMTP is configured on the server (see `.env` — `SMTP_HOST` and related variables). Webhooks always work — a POST with JSON { subject, message, metadata } is sent to the specified URL.",
+    "hint": "Where Provenza sends word of incidents and waiting requests. E-mail works once SMTP is set on the server (SMTP_HOST and related variables in .env). A webhook gets a POST with JSON: subject, message, metadata.",
     "form_title": "New notification channel",
     "type": "Type",
     "type_email": "Email",
@@ -961,7 +964,8 @@
       "alert": "Monitoring alert (Prometheus, through Alertmanager)",
       "session_conflict": "Second sign-in blocked",
       "policy_release": "Policy release waits for signatures / came into force"
-    }
+    },
+    "empty_hint": "Add an e-mail or a webhook to hear about incidents and requests that wait for a decision."
   },
   "users": {
     "title": "Users",
@@ -1691,7 +1695,6 @@
     "status_completed": "Completed",
     "status_violated": "Violated",
     "status_terminated": "Terminated",
-    "back": "Back to chains",
     "graph_title": "Delegation graph",
     "timeline_title": "Action timeline",
     "blocked_note": "Blocked by policy",
@@ -1711,7 +1714,8 @@
     "bound": "bound by the root agent",
     "unbound": "not bound",
     "bound_hint": "The root agent signed which chain this first hop started (chain.bind): a Proof of Authority shows it without the server's word.",
-    "unbound_hint": "The root agent signed no chain.bind (an older SDK): which chain this first hop started rests on the server's word."
+    "unbound_hint": "The root agent signed no chain.bind (an older SDK): which chain this first hop started rests on the server's word.",
+    "empty_hint": "A chain appears here when an agent hands part of its task to another agent."
   },
   "agent_approvals": {
     "title": "Agent Action Approvals",
@@ -1763,7 +1767,7 @@
     "needs_passkey": "An approval is signed with your passkey-confirmed session. Confirm this sign-in with your passkey (the banner at the top), or add a passkey in My profile."
   },
   "agent_map": {
-    "title": "Agent Governance — Live Map",
+    "title": "Live Map",
     "hint": "A live graph of your agents and the delegations between them. Nodes pulse when active and turn red on a violation; edges show verified delegations and break red when a chain is violated. Click an edge to inspect it.",
     "legend_active": "Active agent",
     "legend_violation": "Has violation",
@@ -1884,7 +1888,8 @@
     "priority_hint": "Higher priority wins when several policies match.",
     "rules": "Rules",
     "create": "Create policy",
-    "create_failed": "Could not create the policy."
+    "create_failed": "Could not create the policy.",
+    "empty_hint": "A policy can refuse a tool, require an approval or limit how often it is used."
   },
   "agent_incidents": {
     "title": "Rejected Escalations",
@@ -1949,7 +1954,8 @@
       "protected_path": "Attempt to open or change a protected path of the organization",
       "trap": "Touched a trap",
       "escape": "Attempt to get around the sensor"
-    }
+    },
+    "none_hint": "Attempts of agents to go past their rights are listed here."
   },
   "inventory": {
     "roles": {
@@ -2079,7 +2085,6 @@
       "narrow_procedural_task": "Only a narrow procedural task"
     },
     "detail": {
-      "back": "Back to inventory",
       "source": "Source",
       "manual": "Added manually",
       "owner": "Business owner",
@@ -2567,7 +2572,15 @@
     "type_shred": "type \"SHRED\"",
     "confirm_shred": "Last chance: shred all organization keys? The data they protect will be lost permanently.",
     "shred": "Shred keys",
-    "shredded": "Organization keys shredded."
+    "shredded": "Organization keys shredded.",
+    "table_mcp_servers": "MCP server secrets",
+    "table_a2a_peers": "Remote agent secrets",
+    "table_egress_routes": "Egress route secrets",
+    "table_http_tools": "HTTP tool secrets",
+    "table_users_totp_secret_encrypted": "Two-factor secrets",
+    "table_users_totp_pending_encrypted": "Two-factor secrets being set up",
+    "table_oidc_settings": "Single sign-on secret",
+    "secret_stored": "secret stored"
   },
   "compliance": {
     "title": "Compliance",
@@ -2757,7 +2770,21 @@
     "no_events_window": "no agent activity in the selected window",
     "hide_content": "hide content",
     "meta_note": "Metadata only; content on an admin's audited request",
-    "revealed": "Content — recorded in the audit log"
+    "revealed": "Content — recorded in the audit log",
+    "panel": {
+      "type": "Events over time",
+      "decision": "Decisions by verdict",
+      "model": "LLM calls by model",
+      "tokens": "LLM tokens by model",
+      "latency": "LLM response time by model, p95",
+      "llm_status": "LLM calls by outcome",
+      "agent": "Events by agent",
+      "guard": "Guards that fired",
+      "incident": "Incidents by type",
+      "tools": "Tool calls by verdict",
+      "table": "Activity of each agent",
+      "terminal": "Live activity"
+    }
   },
   "health": {
     "title": "System status",
@@ -2784,7 +2811,14 @@
     "banner_down": "Background processing is down",
     "banner_degraded": "Background processing needs attention",
     "details": "Details",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "problem": {
+      "no_workers": "The background worker does not answer: queued requests, discovery and data retention wait until it runs.",
+      "beat_stale": "Scheduled jobs are not running.",
+      "redis_down": "The task queue (Redis) does not answer: background work and live events are stopped.",
+      "db_down": "The database does not answer.",
+      "queue_backlog": "Too many tasks are waiting in the queue."
+    }
   },
   "found": {
     "confidence_why_high": "Two independent signals agree, or an LLM SDK library is loaded in the process (a direct fact).",
@@ -2810,7 +2844,7 @@
     "register": "Register",
     "ignore": "Ignore",
     "restore": "Restore",
-    "empty_new": "Nothing new to review. Agents appear here by themselves once the endpoint agent (v1.3.0 or later) runs on a device.",
+    "empty_new": "Nothing new to review",
     "empty": "No findings with this status.",
     "load_failed": "Could not load the findings.",
     "action_failed": "The action failed.",
@@ -2827,7 +2861,8 @@
     "sig_sdk": "SDK loaded: {{sdks}}",
     "sig_env": "key variables: {{keys}}",
     "confidence_high": "high confidence",
-    "confidence_medium": "medium confidence"
+    "confidence_medium": "medium confidence",
+    "empty_new_hint": "Agents appear here by themselves once the endpoint agent (v1.3.0 or later) runs on a device."
   },
   "devices": {
     "title": "Devices",
@@ -2854,7 +2889,8 @@
     "load_failed": "Could not load the devices.",
     "source_endpoint": "Endpoint agent",
     "source_browser_extension": "Browser extension",
-    "source_gateway": "Gateway"
+    "source_gateway": "Gateway",
+    "empty_hint": "A computer appears here once the endpoint agent or the browser extension runs on it."
   },
   "sponsor": {
     "title": "Who answers for it",
@@ -2986,7 +3022,7 @@
     "part_policy": "a policy level (clear it under Policy hierarchy)"
   },
   "attest": {
-    "title": "Workload attestation",
+    "title": "Attestation",
     "intro": "Agents whose role requires attestation must prove where they run before they can act: the agent sends its pod's Kubernetes ServiceAccount token, signed with its own key over a fresh challenge. The token must come from your cluster, for the audience below, from an allowed namespace or service account, and be bound to a pod. A passing attestation lasts for the policy's validity (never past the token's own expiry); the agent repeats it on a schedule.",
     "policies": "Attestation policies",
     "new_policy": "New policy",
@@ -3077,7 +3113,9 @@
     "setup_oidc": "On the agent (Python SDK; agent.attest(token) in JS and Go)",
     "bound_to": "Bound to workload",
     "unbind": "Release",
-    "confirm_unbind": "Release this agent's workload binding? Its current attestation stops counting; the next passing attestation binds it to wherever it runs then."
+    "confirm_unbind": "Release this agent's workload binding? Its current attestation stops counting; the next passing attestation binds it to wherever it runs then.",
+    "no_policies_hint": "A policy names the cluster and the workloads whose agents are trusted.",
+    "no_attempts_hint": "Each time an agent proves where it runs, the result is listed here."
   },
   "task": {
     "title": "Task from a person",
@@ -3301,7 +3339,8 @@
     "unsigned": "Not signed",
     "signed_hint": "The person who stopped signed what they stopped and why, with their passkey",
     "unsigned_hint": "Stopped without a passkey signature",
-    "sign_team_admin": "You can stop and give back the agents of your teams, and the teams themselves; what an administrator stopped, an administrator lifts. Both are signed with your passkey, so this sign-in must be confirmed with it."
+    "sign_team_admin": "You can stop and give back the agents of your teams, and the teams themselves; what an administrator stopped, an administrator lifts. Both are signed with your passkey, so this sign-in must be confirmed with it.",
+    "no_history_hint": "Every stop is kept here: who made it, why, and who lifted it."
   },
   "risk": {
     "low": "Low",
@@ -3365,7 +3404,8 @@
       "digest": "Definition",
       "no_tools": "No tools yet - sync the server.",
       "removed": "removed from the server",
-      "sync_report": "Last sync: {{added}} new, {{changed}} changed, {{removed}} removed, {{skipped}} skipped"
+      "sync_report": "Last sync: {{added}} new, {{changed}} changed, {{removed}} removed, {{skipped}} skipped",
+      "none_hint": "Add a server, sync its tools and approve the ones agents may use."
     },
     "a2a": {
       "hint": "Agents talk to the remote agents below only through Provenza ({{url}}), and only with \"a2a.<identifier>\" in their rights. A peer's agent card is approved for its exact content; a changed card is held until approved again.",
@@ -3373,7 +3413,8 @@
       "card_url": "Agent card URL",
       "card": "Agent card",
       "none": "No remote agents yet.",
-      "skills": "{{n}} skills"
+      "skills": "{{n}} skills",
+      "none_hint": "Add an agent of another organization or platform to let yours call it."
     },
     "egress": {
       "hint": "Agents reach external APIs only through the egress proxy (proxy/ in the repository), which holds the credentials. Each request is checked against the agent's rights and recorded.",
@@ -3411,7 +3452,8 @@
       "signing_key_hint": "The proxy's own signing key: its receipts are checked with it",
       "cred_sealed": "Sealed to the proxies",
       "cred_sealed_hint": "Typed here and sealed in this browser to each proxy's own key: Provenza stores it and cannot read it.",
-      "encryption_key_hint": "The key credentials are sealed to: compare it with what the proxy logs on its host"
+      "encryption_key_hint": "The key credentials are sealed to: compare it with what the proxy logs on its host",
+      "no_routes_hint": "A route lets agents reach one service through the proxy."
     },
     "tab_http": "HTTP tools",
     "http": {
@@ -3440,7 +3482,8 @@
       "state_placeholder": "The state URL uses a placeholder the input schema does not declare.",
       "pointer_format": "A JSON pointer starts with / (for example /status).",
       "state_read": "State read from GET {{url}}",
-      "state_edit": "State"
+      "state_edit": "State",
+      "none_hint": "Add an external API: agents use it by name and never see its key."
     },
     "lockdown": {
       "title": "Lock agents down",
@@ -3922,7 +3965,9 @@
     "confirm_isolated": "Isolate this workload? It will not open new sockets; existing ones keep working.",
     "kind": "Kind",
     "add_dest": "Add destination",
-    "add_source": "Add source"
+    "add_source": "Add source",
+    "no_workloads_hint": "Attach an agent to its service or container on the agent's page (Access, Network), or add a workload here.",
+    "no_violations_hint": "Connections that a workload's policy does not allow are listed here."
   },
   "scim": {
     "title": "Provisioning (SCIM)",
@@ -4287,7 +4332,12 @@
       "protection_hint": "Protection coverage: {{ok}} working, {{attention}} need attention, {{missing}} not set up. Details in Settings."
     },
     "stop": "Stop",
-    "stop_hint": "Kill switch: stop an agent or a team"
+    "stop_hint": "Kill switch: stop an agent or a team",
+    "more": {
+      "work": "Agents at work",
+      "network": "Devices and network",
+      "organization": "Organization"
+    }
   },
   "inbox": {
     "title": "Inbox",

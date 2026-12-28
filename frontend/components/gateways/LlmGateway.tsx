@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import {
@@ -87,12 +88,7 @@ export function LlmGateway() {
 
   return (
     <>
-        <p className="hint-text" style={{ marginTop: 0 }}>
-          {t(
-            "gateway.hint",
-            "An OpenAI-compatible endpoint for agents. Point an agent's base URL here and use its own key: every call is a PVP action, decided like any other agent action - allowed models, agent policies, the policy hierarchy, the delegation chain (X-Provenza-Chain-Id header), quarantine and the circuit breaker - then providers and rate limits. Only metadata is recorded (model, outcome, tokens, time, a hash of the messages) - never the prompt or the answer.",
-          )}
-        </p>
+        <Hint text={t("gateway.hint")} />
         {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 

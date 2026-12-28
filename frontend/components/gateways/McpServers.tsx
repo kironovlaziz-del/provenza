@@ -8,6 +8,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { useDialog } from "@/components/Dialog";
 import { Form } from "@/components/Form";
 import { HiddenFindings, HiddenPill, RevealedDefinition } from "@/components/gateways/HiddenText";
@@ -283,7 +284,7 @@ export function McpServers() {
           </thead>
           <tbody>
             {loading && <tr className="empty-row"><td colSpan={5}>{t("common.loading")}</td></tr>}
-            {!loading && servers.length === 0 && <tr className="empty-row"><td colSpan={5}>{t("gw.mcp.none")}</td></tr>}
+            {!loading && servers.length === 0 && <EmptyRow cols={5} title={t("gw.mcp.none")} hint={t("gw.mcp.none_hint")} />}
             {servers.map((s) => (
               <React.Fragment key={s.id}>
                 <tr>

@@ -36,7 +36,8 @@ export interface NavPage {
   operatorOnly?: boolean;
   /** Behind the section's "More" link instead of a tab of its own. */
   more?: boolean;
-  /** For a hub's page list: the group it is listed under (nav.group.<key>). */
+  /** The group it is listed under: on a hub's page (settings_hub.group.<key>)
+   *  or behind "More" (nav.more.<key>). */
   group?: string;
 }
 
@@ -78,13 +79,13 @@ export const SECTIONS: NavSection[] = [
       P("/shadow-ai", "shadow_ai"),
       P("/agents-found", "agents_found", { reviewOnly: true }),
       P("/agent-observability", "agent_observability"),
-      P("/connections", "connections", { more: true }),
-      P("/devices", "devices", { reviewOnly: true, more: true }),
-      P("/agent-map", "agent_map", { more: true }),
-      P("/agent-chains", "agent_chains", { more: true }),
-      P("/use-cases", "use_cases", { more: true }),
-      P("/teams", "teams", { more: true }),
-      P("/discovery", "discovery", { adminOnly: true, more: true }),
+      P("/agent-map", "agent_map", { more: true, group: "work" }),
+      P("/agent-chains", "agent_chains", { more: true, group: "work" }),
+      P("/devices", "devices", { reviewOnly: true, more: true, group: "network" }),
+      P("/discovery", "discovery", { adminOnly: true, more: true, group: "network" }),
+      P("/connections", "connections", { more: true, group: "organization" }),
+      P("/teams", "teams", { more: true, group: "organization" }),
+      P("/use-cases", "use_cases", { more: true, group: "organization" }),
     ],
   },
   {

@@ -104,7 +104,7 @@ export default function ConnectAgentPage() {
 
   return (
     <>
-      <PageHeader title={t("wizard.title")} />
+      <PageHeader title={t("wizard.title")} parent={{ href: "/agents", label: t("agents.title") }} />
       <div className="content">
         <ol className="wizard-steps" aria-label={t("wizard.steps")}>
           {[1, 2].map((n) => (

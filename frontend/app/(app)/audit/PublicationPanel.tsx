@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { Hint } from "@/components/Hint";
 import { errorMessage } from "@/lib/errors";
 import {
   getPublication, publishNow, setPublication, setPublicationS3, type PublicationSettingsT, type PublicationTargetT,
@@ -89,7 +90,7 @@ export function PublicationPanel({ isAdmin, rev }: { isAdmin: boolean; rev?: unk
     <div className="panel u-mb-16" id="publication">
       <div className="panel-header"><h2>{t("audit.pub_title")}</h2></div>
       <div className="panel-body">
-        <p className="hint-text">{t("audit.pub_hint")}</p>
+        <Hint text={t("audit.pub_hint")} />
         <p className="ag-small u-mb-12">
           {shown.some((x) => x.enabled)
             ? <>{every(t, st.interval_minutes)} · {t("audit.pub_count", { count: st.publications })}</>

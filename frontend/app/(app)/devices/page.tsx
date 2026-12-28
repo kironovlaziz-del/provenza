@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { PageHeader } from "@/components/PageHeader";
 import { translateApiError } from "@/lib/errors";
 import { ago, getDevice, listDevices, type DeviceDetailT, type DeviceT } from "@/lib/endpoints_api";
@@ -90,12 +91,8 @@ export default function DevicesPage() {
               <tbody>
                 {items === null && <tr className="empty-row"><td colSpan={5}>{t("common.loading")}</td></tr>}
                 {items?.length === 0 && (
-                  <tr className="empty-row">
-                    <td colSpan={5}>
-                      {q ? t("devices.no_match") : t("devices.empty")}{" "}
-                      {!q && <Link href="/ingestion-sources">{t("devices.empty_link")}</Link>}
-                    </td>
-                  </tr>
+                  q ? <EmptyRow cols={5} title={t("devices.no_match")} />
+                    : <EmptyRow cols={5} title={t("devices.empty")} hint={t("devices.empty_hint")} action={{ href: "/ingestion-sources", label: t("devices.empty_link") }} />
                 )}
                 {items?.map((d) => (
                   <React.Fragment key={d.id}>

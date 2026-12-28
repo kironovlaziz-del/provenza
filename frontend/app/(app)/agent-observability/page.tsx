@@ -64,23 +64,23 @@ const fmtTime = (iso: string, minutes: number) => {
 };
 
 const CSS = `
-.obsk { --bg:#1d1e24; --panel:#25262e; --border:#343741; --grid:#343741; --text:#dfe5ef; --muted:#98a2b3; --dim:#69707d;
+.obsk { --bg:#1d1e24; --panel:#25262e; --border:#343741; --grid:#343741; --text:#dfe5ef; --muted:#98a2b3; --dim:#929bab; --live:#3fb950; --warn:#d29922;
   --title:#e6ebf2; --row:#2c2d35; --btn:#2f3038; --field:#1d1e24; --tip:#000000d9; --cross:#ffffff55; --link:#6aa9ff;
-  background:var(--bg); color:var(--text); min-height:100vh; padding:16px; font-size:13px; }
+  background:var(--bg); color:var(--text); min-height:100vh; padding:24px; font-size:13px; }
 .obsk a { color:var(--link); }
 .obsk .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; background:var(--panel); border:1px solid var(--border);
   border-radius:6px; padding:10px 14px; margin-bottom:12px; }
 .obsk h1 { font-size:20px; font-weight:600; margin:0 12px 0 0; color:var(--text); }
 .obsk h2 { font-size:17px; font-weight:600; margin:18px 0 10px; color:var(--text); }
-.obsk .btn { background:var(--btn); color:var(--text); border:1px solid var(--border); border-radius:4px; padding:4px 10px; cursor:pointer; font-size:12px; }
+.obsk .btn { background:var(--btn); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 11px; min-height:30px; cursor:pointer; font-size:13px; }
 .obsk .btn.on { background:#1e5bb8; border-color:#1e5bb8; color:#fff; }
-.obsk select, .obsk input[type=text] { background:var(--field); color:var(--text); border:1px solid var(--border); border-radius:4px; padding:4px 8px; font-size:12px; width:auto; }
+.obsk select, .obsk input[type=text] { background:var(--field); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 8px; font-size:13px; width:auto; }
 .obsk .grid { display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); gap:12px; }
 .obsk .p { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:12px 14px; min-width:0; }
-.obsk .pt { font-weight:600; font-size:12px; margin-bottom:8px; font-family:ui-monospace,Menlo,Consolas,monospace; color:var(--title); }
+.obsk .pt { font-weight:600; font-size:13px; margin-bottom:8px; color:var(--title); }
 .obsk .kpi .v { font-size:24px; font-weight:700; }
-.obsk .kpi .l { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
-.obsk .kpi .s { color:var(--muted); font-size:11px; }
+.obsk .kpi .l { color:var(--muted); font-size:12px; }
+.obsk .kpi .s { color:var(--muted); font-size:12px; }
 .obsk .lg { width:100%; border-collapse:collapse; font-size:12px; }
 .obsk .lg td { padding:3px 4px; border-bottom:1px solid var(--row); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; color:var(--text); }
 .obsk .lg tr { cursor:pointer; }
@@ -92,7 +92,6 @@ const CSS = `
 .obsk table.t { width:100%; border-collapse:collapse; font-size:12px; }
 .obsk table.t th { text-align:left; color:var(--muted); font-weight:500; padding:4px 6px; border-bottom:1px solid var(--border); background:transparent; }
 .obsk table.t td { padding:5px 6px; border-bottom:1px solid var(--row); color:var(--text); }
-.obsk .pill { border-radius:3px; padding:1px 6px; font-size:11px; font-family:ui-monospace,Menlo,Consolas,monospace; }
 .obsk .term { background:#0c0c0c; border:1px solid var(--border); border-radius:6px; font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;
   font-size:12px; line-height:1.5; color:#cccccc; height:560px; overflow:auto; padding:8px 10px; }
 .obsk .term .ln { white-space:pre-wrap; word-break:break-word; }
@@ -102,7 +101,7 @@ const CSS = `
 @media (max-width: 900px) { .obsk .grid > * { grid-column: span 12 !important; } }
 /* light theme: the same page on light surfaces (the live terminal stays dark, as terminals are) */
 :root[data-theme="light"] .obsk { --bg:#f5f6f8; --panel:#ffffff; --border:#dfe2e8; --grid:#e7e9ee; --text:#1b1d23; --muted:#5b6170;
-  --dim:#8a909c; --title:#1b1d23; --row:#eceef2; --btn:#f1f2f5; --field:#ffffff; --tip:#ffffffee; --cross:#00000040; --link:#2451d9; }
+  --dim:#666c78; --live:#1f7a4a; --warn:#865c05; --title:#1b1d23; --row:#eceef2; --btn:#f1f2f5; --field:#ffffff; --tip:#ffffffee; --cross:#00000040; --link:#2451d9; }
 :root[data-theme="light"] .obsk .tip { box-shadow:0 4px 14px rgba(0,0,0,.12); }
 `;
 
@@ -345,7 +344,7 @@ function lineParts(e: ObsEvent, name: (id?: number) => string): { text: string; 
       verdict(e.severity);
       break;
   }
-  if (e.chain_id) out.push({ text: ` chain#${e.chain_id}`, color: "#6e7681" });
+  if (e.chain_id) out.push({ text: ` chain#${e.chain_id}`, color: "#8b949e" });
   if (e.guards?.length) out.push({ text: ` ${e.guards.join(" ")}`, color: "#f0883e" });
   return out;
 }
@@ -405,8 +404,8 @@ function Terminal(props: {
   return (
     <div className="p">
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
-        <span className="pt" style={{ margin: 0 }}>agent.activity.terminal</span>
-        <span style={{ color: state === "live" ? "#3fb950" : "#d29922", fontSize: 12 }}>● {t(`obs.state_${state}`, state)}</span>
+        <span className="pt" style={{ margin: 0 }}>{t("obs.panel.terminal")}</span>
+        <span style={{ color: state === "live" ? "var(--live)" : "var(--warn)", fontSize: 12 }}>● {t(`obs.state_${state}`, state)}</span>
         <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("obs.grep", "grep…")} style={{ width: 200 }} />
         <button className={`btn${follow ? " on" : ""}`} onClick={() => setFollow(!follow)}>{t("obs.follow", "Follow")}</button>
         <button className={`btn${paused ? " on" : ""}`} onClick={() => setPaused(!paused)}>{paused ? t("obs.resume", "Resume") : t("obs.pause", "Pause")}</button>
@@ -422,7 +421,7 @@ function Terminal(props: {
           if (atBottom !== follow) setFollow(atBottom);
         }}>
         {events.length > 0 && (
-          <div style={{ color: "#6e7681", marginBottom: 6 }}>
+          <div style={{ color: "#8b949e", marginBottom: 6 }}>
             {hasMore ? (
               <span className="lk" style={{ marginLeft: 0 }} onClick={() => !loadingMore && onLoadMore()}>
                 {loadingMore ? t("obs.loading_older", "loading…") : `↑ ${t("obs.load_older", "load older events")}`}
@@ -433,7 +432,7 @@ function Terminal(props: {
           </div>
         )}
         {shown.length === 0 && (
-          <div style={{ color: "#6e7681" }}>
+          <div style={{ color: "#8b949e" }}>
             $ {t("obs.no_events_window", "no agent activity in the selected window")} ({windowLabel}). {t("obs.waiting", "waiting for agent activity…")}
           </div>
         )}
@@ -446,7 +445,7 @@ function Terminal(props: {
           return (
             <div key={k}>
               <div className="ln">
-                <span style={{ color: "#6e7681" }}>{stamp} </span>
+                <span style={{ color: "#8b949e" }}>{stamp} </span>
                 <span style={{ color: tagColor, fontWeight: 700 }}>{tag}</span>
                 <span style={{ color: "#79c0ff" }}> {pad(name(e.agent_id), 20)} </span>
                 {lineParts(e, name).map((p, i) => <span key={i} style={{ color: p.color }}>{p.text}</span>)}
@@ -475,17 +474,17 @@ function Terminal(props: {
 
 /* ------------------------------------------------------------------ page */
 
-type Panel = { id: string; title: string; dim: ObsDim; metric: ObsMetric; unit?: string };
+type Panel = { id: string; dim: ObsDim; metric: ObsMetric; unit?: string };
 const PANELS: Panel[] = [
-  { id: "type", title: "agent.events.count.timeseries", dim: "type", metric: "count" },
-  { id: "decision", title: "agent.decisions.by_verdict", dim: "decision", metric: "count" },
-  { id: "model", title: "llm.calls.by_model", dim: "model", metric: "count" },
-  { id: "tokens", title: "llm.tokens.by_model", dim: "model", metric: "tokens" },
-  { id: "latency", title: "llm.latency.p95_ms.by_model", dim: "model", metric: "p95_ms", unit: " ms" },
-  { id: "llm_status", title: "llm.calls.by_status", dim: "llm_status", metric: "count" },
-  { id: "agent", title: "agent.events.by_agent", dim: "agent", metric: "count" },
-  { id: "guard", title: "guards.fired.timeline", dim: "guard", metric: "count" },
-  { id: "incident", title: "incidents.by_type", dim: "incident", metric: "count" },
+  { id: "type", dim: "type", metric: "count" },
+  { id: "decision", dim: "decision", metric: "count" },
+  { id: "model", dim: "model", metric: "count" },
+  { id: "tokens", dim: "model", metric: "tokens" },
+  { id: "latency", dim: "model", metric: "p95_ms", unit: " ms" },
+  { id: "llm_status", dim: "llm_status", metric: "count" },
+  { id: "agent", dim: "agent", metric: "count" },
+  { id: "guard", dim: "guard", metric: "count" },
+  { id: "incident", dim: "incident", metric: "count" },
 ];
 const P = Object.fromEntries(PANELS.map((p) => [p.id, p])) as Record<string, Panel>;
 
@@ -516,6 +515,7 @@ export default function AgentObservabilityPage() {
       if (dim === "agent") return names.get(Number(key)) ?? `#${key}`;
       if (dim === "type") return t(`obs.type.${key.replace(".", "_")}`, key);
       if (key === "other") return t("obs.other", "other");
+      if (["allowed", "denied", "pending_approval"].includes(key)) return t(`obs.d_${key}`);
       return key;
     },
     [names, t],
@@ -624,7 +624,7 @@ export default function AgentObservabilityPage() {
     { l: t("obs.k.delegations", "Delegations"), v: fmtNum(tt?.delegations) },
   ];
   const chart = (id: string, opts: { height?: number; legendRight?: boolean } = {}) => (
-    <TimeChart title={P[id].title} ts={series[id] ?? null} label={label} unit={P[id].unit} height={opts.height ?? 150}
+    <TimeChart title={t(`obs.panel.${id}`)} ts={series[id] ?? null} label={label} unit={P[id].unit} height={opts.height ?? 150}
       legendRight={opts.legendRight ?? false} />
   );
 
@@ -635,7 +635,7 @@ export default function AgentObservabilityPage() {
       <style>{CSS}</style>
 
       <div className="bar">
-        <span style={{ color: stream.state === "live" ? "#3fb950" : "#d29922" }} title={stream.detail}>● {t(`obs.state_${stream.state}`, stream.state)}</span>
+        <span style={{ color: stream.state === "live" ? "var(--live)" : "var(--warn)" }} title={stream.detail}>● {t(`obs.state_${stream.state}`, stream.state)}</span>
         <span style={{ display: "inline-flex", gap: 4 }}>
           {WINDOWS.map((m) => <button key={m} className={`btn${minutes === m ? " on" : ""}`} onClick={() => setMinutes(m)}>{fmtWin(m)}</button>)}
         </span>
@@ -679,14 +679,14 @@ export default function AgentObservabilityPage() {
         <div style={{ gridColumn: "span 4" }}>{chart("tokens")}</div>
         <div style={{ gridColumn: "span 4" }}>{chart("latency")}</div>
         <div style={{ gridColumn: "span 4" }}>{chart("llm_status")}</div>
-        <div style={{ gridColumn: "span 8" }}><HBars title="agent.tools.by_verdict" bd={tools} label={label} /></div>
+        <div style={{ gridColumn: "span 8" }}><HBars title={t("obs.panel.tools")} bd={tools} label={label} /></div>
       </div>
 
       <h2>{t("obs.sec_agents", "Agents, guards and incidents")}</h2>
       <div className="grid">
         {["agent", "guard", "incident"].map((id) => <div key={id} style={{ gridColumn: "span 4" }}>{chart(id, { height: 140 })}</div>)}
         <div className="p" style={{ gridColumn: "span 12", overflowX: "auto" }}>
-          <div className="pt">agents.activity.table</div>
+          <div className="pt">{t("obs.panel.table")}</div>
           <table className="t">
             <thead>
               <tr>
@@ -711,8 +711,8 @@ export default function AgentObservabilityPage() {
                     onClick={() => toggleAgent(a.id)} title={t("obs.click_filter", "Click to filter by this agent")}>
                     <td><span className="dot" style={{ background: colorFor("agent", String(a.id)) }} /><b>{a.name}</b> <span style={{ color: "var(--dim)" }}>{a.agent_type}</span></td>
                     <td>
-                      <span className="pill" style={{ background: a.status === "active" ? "#199e7033" : "#e6676733", color: a.status === "active" ? "#3fb950" : "#f85149" }}>{a.status}</span>
-                      {a.key_revoked && <span className="pill" style={{ background: "#e6676733", color: "#f85149", marginLeft: 4 }}>{t("obs.key_revoked", "key revoked")}</span>}
+                      <span className={`pill ${a.status === "active" ? "pill-low" : a.status === "retired" ? "pill-neutral" : "pill-critical"}`}>{t(`agents.status_${a.status}`, a.status)}</span>
+                      {a.key_revoked && <span className="pill pill-critical" style={{ marginLeft: 4 }}>{t("obs.key_revoked", "key revoked")}</span>}
                     </td>
                     <td style={{ textAlign: "right" }}>{a.events}</td>
                     <td style={{ textAlign: "right" }}>{a.decisions}</td>

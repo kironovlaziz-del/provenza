@@ -6,6 +6,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { useDialog } from "@/components/Dialog";
 import { Form } from "@/components/Form";
 import { HiddenFindings, HiddenPill, RevealedDefinition } from "@/components/gateways/HiddenText";
@@ -135,7 +136,7 @@ export function A2aPeers() {
           </thead>
           <tbody>
             {loading && <tr className="empty-row"><td colSpan={5}>{t("common.loading")}</td></tr>}
-            {!loading && peers.length === 0 && <tr className="empty-row"><td colSpan={5}>{t("gw.a2a.none")}</td></tr>}
+            {!loading && peers.length === 0 && <EmptyRow cols={5} title={t("gw.a2a.none")} hint={t("gw.a2a.none_hint")} />}
             {peers.map((p) => {
               const card = (p.card || {}) as { name?: string; description?: string; skills?: unknown[] };
               return (

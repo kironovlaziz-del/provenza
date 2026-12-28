@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadError } from "@/components/LoadError";
 import { apiErrorMessage } from "@/lib/inventory_api";
@@ -138,7 +140,7 @@ export default function DomainCatalogPage() {
       />
       <div className="content">
           <LoadError message={loadError} onRetry={refresh} />
-        <p className="hint-text u-mb-16">{t("domain_catalog.hint")}</p>
+        <Hint text={t("domain_catalog.hint")} />
 
         {showForm && (
           <div className="panel" style={{ marginBottom: 20 }}>
@@ -232,9 +234,7 @@ export default function DomainCatalogPage() {
                 </tr>
               )}
               {!loading && entries.length === 0 && (
-                <tr className="empty-row">
-                  <td colSpan={6}>{t("domain_catalog.empty")}</td>
-                </tr>
+                <EmptyRow cols={6} title={t("domain_catalog.empty")} hint={t("domain_catalog.empty_hint")} />
               )}
               {entries.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE).map((entry) => (
                 <tr key={entry.id}>

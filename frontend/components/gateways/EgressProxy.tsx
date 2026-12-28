@@ -7,6 +7,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
 import { useDialog } from "@/components/Dialog";
 import { Form } from "@/components/Form";
 import { SealedCredential, sealNew } from "@/components/gateways/SealedCredential";
@@ -180,7 +181,7 @@ function Routes() {
           </tr>
         </thead>
         <tbody>
-          {routes.length === 0 && <tr className="empty-row"><td colSpan={5}>{t("gw.egress.no_routes")}</td></tr>}
+          {routes.length === 0 && <EmptyRow cols={5} title={t("gw.egress.no_routes")} hint={t("gw.egress.no_routes_hint")} />}
           {routes.map((r) => (
             <tr key={r.id} style={r.enabled ? undefined : { opacity: 0.6 }}>
               <td>

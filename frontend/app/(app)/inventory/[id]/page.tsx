@@ -137,11 +137,8 @@ export default function InventorySystemPage() {
   if (!system) {
     return (
       <>
-        <PageHeader title={t("inventory.title", "AI Inventory")} />
+        <PageHeader title={`#${id}`} parent={{ href: "/inventory", label: t("inventory.title") }} />
         <div className="content">
-          <Link href="/inventory" className="btn btn-sm" style={{ marginBottom: 16 }}>
-            ← {t("inventory.detail.back", "Back to inventory")}
-          </Link>
           <div className="hint-text">{error ?? t("common.loading", "Loading…")}</div>
         </div>
       </>
@@ -198,12 +195,8 @@ export default function InventorySystemPage() {
 
   return (
     <>
-      <PageHeader title={s.name} />
+      <PageHeader title={s.name} parent={{ href: "/inventory", label: t("inventory.title") }} />
       <div className="content">
-        <Link href="/inventory" className="btn btn-sm" style={{ marginBottom: 16 }}>
-          ← {t("inventory.detail.back", "Back to inventory")}
-        </Link>
-
         {error && (
           <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}>
             <div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div>

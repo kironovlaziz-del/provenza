@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyRow } from "@/components/EmptyRow";
+import { Hint } from "@/components/Hint";
 import { PageHeader } from "@/components/PageHeader";
 import { LoadError } from "@/components/LoadError";
 import { apiErrorMessage } from "@/lib/inventory_api";
@@ -126,7 +128,7 @@ export default function IngestionSourcesPage() {
       />
       <div className="content">
           <LoadError message={loadError} onRetry={refresh} />
-        <p className="hint-text u-mb-16">{t("ingestion_sources.hint")}</p>
+        <Hint text={t("ingestion_sources.hint")} />
 
         {revealedKey && (
           <div className="panel" style={{ marginBottom: 20, borderColor: "var(--danger, #c0392b)" }}>
@@ -237,9 +239,7 @@ export default function IngestionSourcesPage() {
                 </tr>
               )}
               {!loading && sources.length === 0 && (
-                <tr className="empty-row">
-                  <td colSpan={5}>{t("ingestion_sources.empty")}</td>
-                </tr>
+                <EmptyRow cols={5} title={t("ingestion_sources.empty")} hint={t("ingestion_sources.empty_hint")} />
               )}
               {sources.map((source) => (
                 <tr key={source.id}>

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
@@ -169,12 +168,8 @@ export default function ImpactAssessmentPage() {
 
   return (
     <>
-      <PageHeader title={`${t("ia.title", "Impact assessment")} · ${system.name}`} />
+      <PageHeader title={t("ia.title", "Impact assessment")} parent={{ href: `/inventory/${id}`, label: system.name }} />
       <div className="content">
-        <Link href={`/inventory/${id}`} className="btn btn-sm" style={{ marginBottom: 16 }}>
-          ← {t("ia.back", "Back to the system")}
-        </Link>
-
         <div className="panel" style={{ marginBottom: 20 }}>
           <div className="panel-body" style={{ display: "flex", gap: 28, flexWrap: "wrap", alignItems: "center" }}>
             <div>

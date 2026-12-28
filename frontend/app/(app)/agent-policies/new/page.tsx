@@ -78,7 +78,7 @@ export default function NewAgentPolicyPage() {
 
   return (
     <>
-      <PageHeader title={t("agent_policies.new")} />
+      <PageHeader title={t("agent_policies.new")} parent={{ href: "/agent-policies", label: t("agent_policies.title") }} />
       <div className="content">
         <div className="panel">
           <div className="panel-body">
