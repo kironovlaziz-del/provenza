@@ -13,6 +13,7 @@ package trust
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Call is the action an approval must name.
@@ -25,6 +26,9 @@ type Call struct {
 	// StateSHA256: the state the call was checked in ("" - it came without
 	// one); an approval names the state it was given in, or none
 	StateSHA256 string
+	// TeamID: the agent's team in the signed policy (nil - in none). Who
+	// administers teams is listed with them and approves for those only
+	TeamID any
 }
 
 // VerifyApproval checks an approval proof (approvals.proof_for_check on the
@@ -68,6 +72,12 @@ func VerifyApproval(proof map[string]any, manifest map[string]any, call Call) (s
 		return "", errors.New("approval: the session key's signature does not verify")
 	}
 	person := obj(obj(manifest["signers"])[canonText(st["user_id"])])
+	if teams, limited := person["teams"]; limited {
+		of, _ := teams.([]any)
+		if call.TeamID == nil || !slices.ContainsFunc(of, func(t any) bool { return same(t, call.TeamID) }) {
+			return "", errors.New("approval: the approver administers other teams than the agent's")
+		}
+	}
 	certificate := obj(proof["certificate"])
 	key := obj(obj(person["passkeys"])[str(certificate["credential_id"])])
 	if key == nil || str(key["public_key"]) != str(obj(proof["passkey"])["public_key"]) {

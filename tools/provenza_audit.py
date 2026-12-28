@@ -1101,6 +1101,16 @@ def _signer_of_passkey(manifest, fp):
     return None
 
 
+def _outside_their_teams(manifest, bundle, uid, agent_id):
+    """True when the signed manifest lists the person as one who administers
+    teams, and the signed policy has the agent in none of those."""
+    teams = ((manifest.get("signers") or {}).get(uid) or {}).get("teams")
+    if teams is None:
+        return False
+    team = (((bundle or {}).get("agents") or {}).get(str(agent_id)) or {}).get("team_id")
+    return team is None or team not in teams
+
+
 def delegation_path(deleg, action):
     """The hops that brought the acting agent into its chain, from the agent
     back to the chain's root: at each step the latest hop to that agent
@@ -1460,6 +1470,9 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
                             f"standing of the person who gave the task rests on the server's word")
             else:
                 who, listed = f"{found[1]} {found[0]}", True
+                if _outside_their_teams(manifest, bundle, found[0], st["agent_id"]):
+                    gaps.append(f"task: the signed policy has agent {st['agent_id']} in none of the teams user "
+                                f"{found[0]} administers - that they could give it the task rests on the server's word")
         scope = "all of its tools" if st["tools"] is None else ", ".join(st["tools"])
         lines.insert(0, f"task:       task #{m['mandate_id']} given by {who} with passkey {mfp}"
                         f"{' (listed in the signed manifest)' if listed else ''} to agent {st['agent_id']} for "
@@ -1482,6 +1495,9 @@ def check_authority(doc, trust=None, agent_fp=None, passkey_fps=None):
                             f"the approver's standing rests on the server's word")
             else:
                 who, listed = f"{found[1]} {found[0]}", True
+                if _outside_their_teams(manifest, bundle, found[0], action["agent_id"]):
+                    raise Fail(f"approval: user {found[0]} administers teams, and agent {action['agent_id']} is in none "
+                               f"of them in the signed policy")
         lines.append(f"approval:   approved by {who} with passkey {afp}"
                      f"{' (listed in the signed manifest)' if listed else ''}")
     # 5a. every passkey assertion was made for the relying party the signed manifests name

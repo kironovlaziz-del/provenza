@@ -49,7 +49,14 @@ export function errorMessage(err: unknown, t: TFunction, fallback: string): stri
     const msg = String((detail[0] as { msg: unknown }).msg);
     return msg.startsWith("Value error, ") ? msg.slice("Value error, ".length) : msg;
   }
+  if (detail === undefined && passkeyNotConfirmed(err)) return t("errors.passkey.cancelled");
   return translateApiError(detail, t, fallback);
+}
+
+/** The browser's passkey window was closed, or nobody answered it in time. */
+export function passkeyNotConfirmed(err: unknown): boolean {
+  const e = err as { name?: unknown; message?: unknown } | null | undefined;
+  return e?.name === "NotAllowedError" || e?.message === "passkey.cancelled";
 }
 
 /** errorMessage with the app's i18n instance - for API helpers that have no `t` at hand. */

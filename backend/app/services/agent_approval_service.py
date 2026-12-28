@@ -28,7 +28,7 @@ action in harmless words, and a tired reviewer clicks "approve". Defences:
 
 import os
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import FrozenSet, List, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -120,6 +120,20 @@ class AgentApprovalService:
                 AgentActionApproval.org_id == org_id, AgentActionApproval.decided_by == user_id,
                 AgentActionApproval.decision == "approved", AgentActionApproval.decided_at >= since)
         )).scalar_one()
+
+    async def _in_signed_policy(self, org_id: int, agent_id: int, user: User) -> bool:
+        from app.pvp import approvals, signed_policy
+
+        signed = await signed_policy.in_force(self.db, org_id)
+        session = getattr(user, "_signing_session", None)
+        if signed is None:
+            return True
+        person = (signed.manifest.get("signers") or {}).get(str(user.id)) or {}
+        keys = person.get("passkeys") or {}
+        if not approvals.may_decide(signed, person, agent_id):
+            return False
+        used = ((getattr(session, "certificate", None) or {}).get("credential_id")) if session else None
+        return used in keys if used else bool(keys)
 
     # ------------------------------------------------------------------ review packet
     async def review(self, org_id: int, action_id: int, user: User) -> dict:
@@ -245,6 +259,9 @@ class AgentApprovalService:
                 # an approval is signed with the session key: the session
                 # must be confirmed with the passkey first
                 "session_certified": signing_sessions.certified(getattr(user, "_signing_session", None)),
+                # False: the signed policy in force does not list this person's passkey (yet), so an
+                # approval of theirs would release nothing (app/pvp/approvals.py)
+                "in_signed_policy": await self._in_signed_policy(org_id, agent.id, user),
             },
         }
 
@@ -358,12 +375,14 @@ class AgentApprovalService:
         ))
         await self.db.commit()
 
-    async def pending(self, org_id: int) -> list:
+    async def pending(self, org_id: int, teams: Optional[FrozenSet[int]] = None) -> list:
+        """teams: only what agents of these teams ask for (services/team_admins.py)."""
         await self.expire_stale(org_id)
         rows = (await self.db.execute(
             select(AgentAction, Agent.name)
             .join(Agent, Agent.id == AgentAction.agent_id)
-            .where(AgentAction.org_id == org_id, AgentAction.policy_check_result == "pending_approval")
+            .where(AgentAction.org_id == org_id, AgentAction.policy_check_result == "pending_approval",
+                   *([Agent.team_id.in_(teams)] if teams is not None else []))
             .order_by(AgentAction.created_at)
         )).all()
         return [

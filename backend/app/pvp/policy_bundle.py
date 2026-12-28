@@ -132,8 +132,9 @@ def egress_workload_view(w) -> Dict[str, Any]:
             "write_allow": sorted(w.write_allow or []), "exec_allow": sorted(w.exec_allow or [])}
 
 
-def layer_key(scope: str, target: Optional[int]) -> str:
-    return "org" if scope == "org" else f"{scope}:{target}"
+def layer_key(scope: str, target: Optional[int], by_team: bool = False) -> str:
+    """by_team: the rules the team set for itself, beside the administrators' (models/policy_layer.py)."""
+    return "org" if scope == "org" else f"{scope}:{target}" + (":by_team" if by_team else "")
 
 
 # ---------------------------------------------------------------------- snapshots
@@ -174,7 +175,7 @@ async def bundle_content(db: AsyncSession, org_id: int) -> Dict[str, Any]:
     return {
         "agents": by_id(await rows(Agent), agent_view),
         "agent_policies": by_id(await rows(AgentPolicy), policy_view),
-        "policy_layers": {layer_key(r.scope, r.team_id if r.scope == "team" else r.agent_id): r.document
+        "policy_layers": {layer_key(r.scope, r.team_id if r.scope == "team" else r.agent_id, r.by_team): r.document
                           for r in await rows(PolicyLayer) if r.document},
         "teams": {str(t.id): {"name": t.name, "parent_id": t.parent_id} for t in await rows(Team)},
         "tool_registry": {
@@ -217,17 +218,28 @@ async def manifest_content(db: AsyncSession, org_id: int, quorum: int,
     from app.models.egress_sensor import EgressSensor, EgressSensorSigningKey
     from app.models.signing import UserPasskey
     from app.models.user import User
+    from app.services import team_admins
 
     people = list((await db.execute(select(User).where(
         User.org_id == org_id, User.role.in_(SIGNER_ROLES), User.status == "active").order_by(User.id))).scalars())
     keys = list((await db.execute(select(UserPasskey).where(
         UserPasskey.org_id == org_id, UserPasskey.revoked_at.is_(None)).order_by(UserPasskey.id))).scalars())
-    signers = {}
-    for u in people:
-        mine = {k.credential_id: {"alg": k.alg, "public_key": webauthn.spki(k.public_key),
+
+    def passkeys(u) -> Dict[str, Any]:
+        return {k.credential_id: {"alg": k.alg, "public_key": webauthn.spki(k.public_key),
                                   "fingerprint": webauthn.passkey_fingerprint(k.public_key)}
                 for k in keys if k.user_id == u.id}
+
+    signers = {}
+    for u in people:
+        mine = passkeys(u)
         signers[str(u.id)] = {"email": u.email, "role": u.role, "passkeys": mine}
+    # who administers teams (services/team_admins.py) decides held calls of their agents: listed with
+    # those teams, and only while there are such people, so a manifest without them is unchanged
+    for u, teams in await team_admins.listed(db, org_id):
+        mine = passkeys(u)
+        if mine:
+            signers[str(u.id)] = {"email": u.email, "role": u.role, "passkeys": mine, "teams": sorted(teams)}
     agents = list((await db.execute(select(Agent).where(Agent.org_id == org_id))).scalars())
     proxies = list((await db.execute(select(EgressProxy).where(EgressProxy.org_id == org_id))).scalars())
     sensors = list((await db.execute(select(EgressSensor).where(EgressSensor.org_id == org_id))).scalars())

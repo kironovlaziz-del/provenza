@@ -152,8 +152,8 @@ class SignedPolicy:
         out.sort(key=lambda x: (-int(x[1].get("priority") or 0), x[0]))
         return [{"id": pid, "name": p.get("name"), "rules": p.get("rules") or {}} for pid, p in out]
 
-    def layer(self, scope: str, target: Optional[int]) -> Dict[str, Any]:
-        return dict((self.bundle.get("policy_layers") or {}).get(pb.layer_key(scope, target)) or {})
+    def layer(self, scope: str, target: Optional[int], by_team: bool = False) -> Dict[str, Any]:
+        return dict((self.bundle.get("policy_layers") or {}).get(pb.layer_key(scope, target, by_team)) or {})
 
     def team(self, team_id: int) -> Optional[Dict[str, Any]]:
         return (self.bundle.get("teams") or {}).get(str(team_id))

@@ -69,6 +69,8 @@ export interface ReviewPacket {
     expires_at: string;
     /** this session's key is certified by the passkey: it can sign an approval */
     session_certified: boolean;
+    /** false: the signed policy in force does not list this person for the agent, so their approval releases nothing yet */
+    in_signed_policy?: boolean;
   };
 }
 

@@ -87,7 +87,7 @@ async def take(db: AsyncSession, org_id: int, *, agent_id: int, chain_id: Option
         st = (row.signed or {}).get("statement") or {}
         if (all(st.get(k) == v for k, v in want.items()) and st.get("action_id") == row.action_id
                 and st.get("state_sha256") == state_sha256
-                and proof_holds(row.signed) and (signed is None or listed(signed.manifest, row.signed))):
+                and proof_holds(row.signed) and (signed is None or listed(signed, row.signed))):
             row.redeemed_at = now
             await db.flush()
             return row
@@ -142,9 +142,22 @@ async def _since(db: AsyncSession, org_id: int, agent_id: int, now: datetime) ->
     return since
 
 
-def listed(manifest: dict, proof: dict) -> bool:
-    """The passkey behind an approval is the reviewer's in the signed manifest."""
-    person = (manifest.get("signers") or {}).get(str((proof.get("statement") or {}).get("user_id"))) or {}
+def may_decide(signed, person: dict, agent_id: int) -> bool:
+    """A person of the signed manifest decides for this agent: an
+    administrator or approver for any, who administers teams for theirs."""
+    teams = person.get("teams")
+    if teams is None:
+        return True
+    team_id = ((signed.bundle.get("agents") or {}).get(str(agent_id)) or {}).get("team_id")
+    return team_id is not None and team_id in teams
+
+
+def listed(signed, proof: dict) -> bool:
+    """The passkey behind an approval is, in the signed manifest, of a person who decides for this agent."""
+    st = proof.get("statement") or {}
+    person = (signed.manifest.get("signers") or {}).get(str(st.get("user_id"))) or {}
+    if not may_decide(signed, person, st.get("agent_id")):
+        return False
     key = (person.get("passkeys") or {}).get((proof.get("certificate") or {}).get("credential_id"))
     return bool(key) and key.get("public_key") == (proof.get("passkey") or {}).get("public_key")
 

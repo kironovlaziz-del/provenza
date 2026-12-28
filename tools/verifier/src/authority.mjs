@@ -138,6 +138,13 @@ function signerOfPasskey(manifest, fp) {
   return null;
 }
 
+function outsideTheirTeams(manifest, bundle, uid, agentId) {
+  const teams = get(get(get(manifest, "signers") || {}, uid) || {}, "teams");
+  if (teams === null) return false;
+  const team = get(get(get(bundle || {}, "agents") || {}, show(agentId)) || {}, "team_id");
+  return team === null || !teams.some((t) => eq(t, team));
+}
+
 export function delegationPath(deleg, action) {
   const hops = get(deleg, "hops") || [], root = get(deleg, "root_agent_id");
   let cur = action.agent_id, below = null;
@@ -520,6 +527,10 @@ export function checkAuthority(doc, trust = null, agentFp = null, passkeyFps = n
       } else {
         who = `${show(found[1])} ${found[0]}`;
         listed = true;
+        if (outsideTheirTeams(manifest, bundle, found[0], st.agent_id)) {
+          gaps.push(`task: the signed policy has agent ${show(st.agent_id)} in none of the teams user `
+            + `${found[0]} administers - that they could give it the task rests on the server's word`);
+        }
       }
     }
     const scope = st.tools === null ? "all of its tools" : st.tools.join(", ");
@@ -544,6 +555,10 @@ export function checkAuthority(doc, trust = null, agentFp = null, passkeyFps = n
       } else {
         who = `${show(found[1])} ${found[0]}`;
         listed = true;
+        if (outsideTheirTeams(manifest, bundle, found[0], action.agent_id)) {
+          throw new Fail(`approval: user ${found[0]} administers teams, and agent ${show(action.agent_id)} is in none `
+            + "of them in the signed policy");
+        }
       }
     }
     lines.push(`approval:   approved by ${who} with passkey ${afp}${listed ? " (listed in the signed manifest)" : ""}`);

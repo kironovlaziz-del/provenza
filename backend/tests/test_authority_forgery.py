@@ -88,6 +88,14 @@ def test_an_approver_listed_with_a_borrowed_fingerprint_is_not_listed():
     assert tool._signer_of_passkey(manifest, "SHA256:real-approver") is None
 
 
+def test_who_administers_teams_approves_for_their_agents_only():
+    signed = {"signers": {"3": {"role": "user", "teams": [10]}, "4": {"role": "approver"}}}
+    bundle = {"agents": {"1": {"team_id": 10}, "2": {"team_id": 11}, "5": {"team_id": None}}}
+    outside = [tool._outside_their_teams(signed, bundle, who, agent) for who, agent in (
+        ("3", 1), ("3", 2), ("3", 5), ("3", 6), ("4", 2))]
+    assert outside == [False, True, True, True, False]
+
+
 def test_a_file_with_a_member_twice_is_refused(tmp_path):
     """Parsers disagree on which value of a repeated member wins: what one
     reader sees would not be what another verified."""

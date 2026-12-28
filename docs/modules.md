@@ -189,7 +189,10 @@ async def hello(user: User = Depends(require_role(UserRole.admin))):
   to `teams`, or raise an API error that says why not. These people sign like
   approvers, so being named ends the sign-in they have; `GET /api/v1/users/me`
   lists their teams (`admin_teams`) and the console offers them what is theirs.
-  Agents never pass, and lists they read keep to their teams.
+  Agents never pass, and lists they read keep to their teams. Of the policy
+  hierarchy they write only the [team's own rules](policies.md#a-teams-own-rules).
+  The signed policy lists them with their teams, once they have a passkey: an
+  approval of theirs counts for an agent that is in one of those teams there.
 - **To stop and lift with nobody there**, for example to test the kill switch,
   have an administrator sign beforehand what the module may stop and lift, and
   until when (`signing_sessions.verify_signed`). `lift` then lifts without a

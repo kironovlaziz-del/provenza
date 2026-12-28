@@ -15,6 +15,8 @@ export interface PolicyDocument {
 
 export interface LayerT {
   scope: Scope;
+  /** the team's own rules, beside the administrators' */
+  by_team?: boolean;
   team_id: number | null;
   agent_id: number | null;
   document: PolicyDocument;
@@ -28,6 +30,7 @@ export interface LevelT {
   source: string;
   scope: "gateway" | Scope;
   id: number | null;
+  by_team?: boolean;
   document: PolicyDocument;
 }
 
@@ -52,25 +55,29 @@ export interface PreviewT {
 
 export interface OverviewT {
   org: { rules: number; revision: number };
-  teams: { id: number; name: string; parent_id: number | null; rules: number }[];
-  agents: { id: number; name: string | null; rules: number }[];
+  teams: { id: number; name: string; parent_id: number | null; rules: number; own_rules?: number }[];
+  agents: { id: number; name: string | null; rules: number; own_rules?: number }[];
 }
+
+const own = (byTeam: boolean) => (byTeam ? { by_team: true } : {});
 
 export async function overview() {
   return (await api.get<OverviewT>("/policy-layers/overview")).data;
 }
 
-export async function getLayer(scope: Scope, targetId?: number | null) {
-  return (await api.get<LayerT>("/policy-layers", { params: { scope, target_id: targetId ?? undefined } })).data;
+/** byTeam: the rules the team keeps for itself, instead of the administrators'. */
+export async function getLayer(scope: Scope, targetId?: number | null, byTeam = false) {
+  return (await api.get<LayerT>("/policy-layers", { params: { scope, target_id: targetId ?? undefined, ...own(byTeam) } })).data;
 }
 
 export async function saveLayer(scope: Scope, targetId: number | null, body: { yaml?: string; document?: PolicyDocument },
-                                revision: number) {
-  return (await api.put<LayerT>("/policy-layers", { scope, target_id: targetId, revision, ...body })).data;
+                                revision: number, byTeam = false) {
+  return (await api.put<LayerT>("/policy-layers", { scope, target_id: targetId, revision, ...own(byTeam), ...body })).data;
 }
 
-export async function previewLayer(scope: Scope, targetId: number | null, body: { yaml?: string; document?: PolicyDocument }) {
-  return (await api.post<PreviewT>("/policy-layers/preview", { scope, target_id: targetId, ...body })).data;
+export async function previewLayer(scope: Scope, targetId: number | null, body: { yaml?: string; document?: PolicyDocument },
+                                   byTeam = false) {
+  return (await api.post<PreviewT>("/policy-layers/preview", { scope, target_id: targetId, ...own(byTeam), ...body })).data;
 }
 
 export async function effectiveFor(params: { agent_id?: number; team_id?: number }) {

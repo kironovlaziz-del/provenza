@@ -10,11 +10,18 @@ import pytest
 from sqlalchemy import update
 
 from app.core import modules
+from app.core.agent_signing import content_hash
 from app.models.agent import Agent
+from app.models.agent_action import AgentIncident
 from app.models.team import Team
 from app.models.user import User
+from app.pvp import signed_policy
+from app.services import hier_policy
+from tests import signer
 from tests.conftest import _login, auth_headers
 from tests.test_kill_switch import _agent, _stop
+from tests.test_policy_release import _release
+from tests.test_signed_approvals import _agent as _pay_agent, _check, _gate, _record
 
 pytestmark = pytest.mark.asyncio
 V1 = "/api/v1"
@@ -107,6 +114,94 @@ async def test_they_sign_in_like_who_signs_and_can_answer_for_their_agents(
     m.open.add(("PUT", f"{V1}/agents/{agents[0]}"))
     r = await client.put(f"{V1}/agents/{agents[0]}", json={}, headers={"X-Agent-Key": key})
     assert r.status_code == 403
+
+
+async def test_the_rules_of_a_team_stand_beside_the_administrators(client, db_session, org_and_users, admin_token, monkeypatch):
+    m, token, agents, teams = await _setup(client, db_session, org_and_users, admin_token, monkeypatch)
+    h, a, url = auth_headers(token), auth_headers(admin_token), f"{V1}/policy-layers"
+    m.open |= {(x, url) for x in ("GET", "PUT")} | {("GET", f"{url}/overview"), ("POST", f"{url}/preview")}
+    at = {"scope": "agent", "target_id": agents[0]}
+
+    async def put(who, allow, **more):
+        return await client.put(url, json={**at, "document": {"tools": {"allow": allow}}, **more}, headers=who)
+
+    assert (await put(a, ["db.*"])).status_code == 200
+    r = await put(h, ["*"])
+    assert r.status_code == 403 and r.json()["detail"] == "policy.admins_rules"
+    r = await put(h, ["db.read", "mail.send"], by_team=True)
+    assert r.status_code == 200 and r.json()["by_team"] and r.json()["revision"] == 1
+
+    # neither replaced the other, and what one refuses the other does not give back
+    for by_team, allow in ((False, ["db.*"]), (True, ["db.read", "mail.send"])):
+        got = (await client.get(url, params={**at, "by_team": by_team}, headers=h)).json()
+        assert got["document"] == {"tools": {"allow": allow}}
+    agent = await db_session.get(Agent, agents[0])
+    allowed = await hier_policy.for_agent(db_session, agent)
+    assert [allowed.refusing("tools.allow", x) for x in ("db.read", "db.drop", "mail.send")] == [
+        None, f"agent {agent.name} (own rules)", f"agent {agent.name}"]
+    p = (await client.post(f"{url}/preview", json={**at, "by_team": True, "document": {"tools": {"deny": ["db.read"]}}},
+                           headers=h)).json()
+    assert p["effective"]["fields"]["tools.deny"]["items"][0]["source"].endswith("(own rules)")
+    assert (await put(a, ["db.read"], by_team=True, revision=1)).status_code == 200, "an administrator can change them too"
+    r = await client.put(url, json={"scope": "org", "by_team": True, "document": {}}, headers=a)
+    assert r.status_code == 422
+
+    # the levels that reach their agents, and no other team's
+    assert (await client.put(url, json={"scope": "agent", "target_id": agents[1], "document": {"tools": {"deny": ["x"]}}},
+                             headers=a)).status_code == 200
+    seen = (await client.get(f"{url}/overview", headers=h)).json()
+    assert [t["id"] for t in seen["teams"]] == [teams[0].id]
+    assert [(x["id"], x["rules"], x["own_rules"]) for x in seen["agents"]] == [(agents[0], 1, 1)]
+    assert len((await client.get(f"{url}/overview", headers=a)).json()["agents"]) == 2
+
+
+async def test_they_decide_held_calls_of_their_agents(client, db_session, org_and_users, admin_token, monkeypatch):
+    m, token, _, teams = await _setup(client, db_session, org_and_users, admin_token, monkeypatch)
+    inp, h = {"amount": 5}, auth_headers(token)
+    signed_policy.forget()
+    await signer.signer(client, admin_token)
+    before = (await _release(client, admin_token))["in_force"]["number"]
+    await _gate(client, admin_token)
+    mine, other = [await _pay_agent(client, admin_token) for _ in range(2)]
+    for agent, team in ((mine, teams[0]), (other, teams[1])):
+        await db_session.execute(update(Agent).where(Agent.id == agent["id"]).values(team_id=team.id))
+    await db_session.commit()
+    await signer.signer(client, token)      # the passkey first: the release lists it, with the teams
+    assert (await _release(client, admin_token))["in_force"]["number"] == before + 1
+    signed = await signed_policy.in_force(db_session, org_and_users["org"].id)
+    assert signed.manifest["signers"][str(m.person)]["teams"] == [teams[0].id]
+
+    held = {}
+    for agent in (mine, other):
+        chk = await _check(client, admin_token, agent, inp)
+        assert chk["decision"] == "pending_approval", chk
+        held[agent["id"]] = (await _record(client, admin_token, agent, chk["check_id"], inp))["id"]
+    m.open.add(("GET", f"{V1}/agents/approvals/pending"))
+    for i in held.values():
+        m.open |= {("GET", f"{V1}/agents/actions/{i}/review")} | {
+            ("POST", f"{V1}/agents/actions/{i}/{x}") for x in ("statement", "approve")}
+    listed = (await client.get(f"{V1}/agents/approvals/pending", headers=h)).json()
+    assert [x["agent_id"] for x in listed] == [mine["id"]]
+    says = [(await client.get(f"{V1}/agents/actions/{held[x['id']]}/review", headers=h)).json()["reviewer"]["in_signed_policy"]
+            for x in (mine, other)]
+    assert says == [True, False]
+    # a module that lets through too much: the signed policy still holds them to their teams
+    for agent, decision in ((mine, "allowed"), (other, "pending_approval")):
+        r = await signer.approve(client, token, held[agent["id"]], content_hash(inp))
+        assert r.status_code == 200, r.text
+        assert (await _check(client, admin_token, agent, inp))["decision"] == decision
+    signed_policy.forget()
+
+
+async def test_incidents_of_their_teams(client, db_session, org_and_users, admin_token, monkeypatch):
+    m, token, agents, _ = await _setup(client, db_session, org_and_users, admin_token, monkeypatch)
+    for agent in agents:
+        db_session.add(AgentIncident(org_id=org_and_users["org"].id, agent_id=agent, incident_type="x", severity="low"))
+    await db_session.commit()
+    url = f"{V1}/agents/incidents/"
+    got = (await client.get(url, params={"my_teams": True}, headers=auth_headers(token))).json()
+    assert [i["agent_id"] for i in got["items"]] == [agents[0]] and got["total"] == 1
+    assert (await client.get(url, params={"my_teams": True}, headers=auth_headers(admin_token))).json()["total"] == 0
 
 
 async def test_without_a_module_nobody_does(client, approver_token):

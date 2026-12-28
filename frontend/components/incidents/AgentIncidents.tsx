@@ -17,6 +17,7 @@ import {
 } from "@/lib/agent_api";
 import type { Agent, AgentIncidentT, EscalationSummaryRow } from "@/lib/agent_types";
 import { useAuth } from "@/lib/auth";
+import { navRole, TEAM_ADMIN } from "@/lib/team_admin";
 import { errorMessage } from "@/lib/errors";
 import { downloadJson, getIncidentBundle } from "@/lib/gateways_api";
 import { agentIncidentLabel, incidentTypeLabel, SENSOR_INCIDENT, sensorIncidentFacts } from "@/lib/incident_labels";
@@ -59,9 +60,10 @@ function DetailSummary({ inc }: { inc: AgentIncidentT }) {
 export function AgentIncidents() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
-  const canTriage = user?.role === "admin" || user?.role === "approver";
+  const teamAdmin = navRole(user) === TEAM_ADMIN;     // sees and closes those of their teams' agents
+  const canTriage = user?.role === "admin" || user?.role === "approver" || teamAdmin;
   // the investigation file: for those who read the evidence (docs/incident-bundle.md)
-  const canInvestigate = canTriage || OVERSIGHT_ROLES.includes(user?.role ?? "");
+  const canInvestigate = (canTriage && !teamAdmin) || OVERSIGHT_ROLES.includes(user?.role ?? "");
   const [bundleError, setBundleError] = useState<string | null>(null);
 
   const [types, setTypes] = useState<AgentIncidentTypeCount[]>([]);
@@ -86,12 +88,13 @@ export function AgentIncidents() {
       ...(type ? { incident_type: type } : {}),
       ...(severity ? { severity } : {}),
       unresolved_only: unresolvedOnly,
+      ...(teamAdmin ? { my_teams: true } : {}),
       limit: 200,
     })
       .then((page) => setRows(page.items || []))
       .finally(() => setLoading(false));
   }
-  useEffect(load, [type, severity, unresolvedOnly]);
+  useEffect(load, [type, severity, unresolvedOnly, teamAdmin]);
 
   const agentName = useMemo(() => new Map(agents.map((a) => [a.id, a.name])), [agents]);
   const name = (id?: number | null) => (id ? agentName.get(id) ?? `#${id}` : "—");
@@ -124,7 +127,7 @@ export function AgentIncidents() {
     <>
       <p className="hint-text u-mb-16">{t("agent_incidents.hint_all")}</p>
 
-      {summary.length > 0 && (!type || type === "capability_escalation") && (
+      {!teamAdmin && summary.length > 0 && (!type || type === "capability_escalation") && (
         <div className="panel u-mb-16">
           <div className="panel-header"><h2>{t("agent_incidents.repeat_offenders")}</h2></div>
           <div className="panel-body u-row-tight">
@@ -151,7 +154,7 @@ export function AgentIncidents() {
               <option value="">{t("agent_incidents.all_types")}</option>
               {types.filter((x) => x.incident_type).map((x) => (
                 <option key={x.incident_type!} value={x.incident_type!}>
-                  {typeLabel(x.incident_type!)} ({unresolvedOnly ? x.unresolved : x.total})
+                  {typeLabel(x.incident_type!)}{teamAdmin ? "" : ` (${unresolvedOnly ? x.unresolved : x.total})`}
                 </option>
               ))}
             </select>
@@ -177,7 +180,7 @@ export function AgentIncidents() {
                 <th>{t("agent_incidents.details")}</th>
                 <th>{t("agent_incidents.chain")}</th>
                 <th>{t("agent_incidents.when")}</th>
-                {canInvestigate && <th></th>}
+                {(canInvestigate || canTriage) && <th></th>}
               </tr>
             </thead>
             <tbody>
@@ -193,9 +196,9 @@ export function AgentIncidents() {
                   <td><DetailSummary inc={inc} /></td>
                   <td className="hint-text">{inc.chain_id ? `#${inc.chain_id}` : "—"}</td>
                   <td className="u-mono u-nowrap">{new Date(inc.created_at).toLocaleString(i18n.language)}</td>
-                  {canInvestigate && (
+                  {(canInvestigate || canTriage) && (
                     <td className="u-nowrap">
-                      {inc.agent_id && (
+                      {inc.agent_id && canInvestigate && (
                         <button className="btn btn-sm" disabled={busyId === inc.id} title={t("agent_incidents.bundle_hint")}
                                 onClick={() => investigate(inc)} style={{ marginRight: 6 }}>
                           {t("agent_incidents.bundle")}

@@ -4,7 +4,7 @@
 
 """One level of the policy hierarchy (core/policy_doc.py, services/hier_policy.py)."""
 
-from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Text, func, text
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.database import Base
@@ -15,16 +15,22 @@ class PolicyLayer(Base):
     agent's ("agent"). `document` is the validated policy; `source_yaml`
     is what the admin wrote (kept so the YAML tab shows their text and
     comments). Never deleted: clearing a level empties its document, and
-    every change is in the audit log with the document before and after."""
+    every change is in the audit log with the document before and after.
+
+    A team and an agent can have a second one, `by_team`: what the team set
+    for itself (services/team_admins.py). Both apply, so neither can undo
+    what the other forbids."""
 
     __tablename__ = "policy_layers"
     __table_args__ = (
         CheckConstraint("scope IN ('org', 'team', 'agent')", name="ck_policy_layers_scope"),
         CheckConstraint("(scope = 'team') = (team_id IS NOT NULL) AND (scope = 'agent') = (agent_id IS NOT NULL)",
                         name="ck_policy_layers_target"),
+        CheckConstraint("NOT (by_team AND scope = 'org')", name="ck_policy_layers_by_team"),
         Index("uq_policy_layers_org", "org_id", unique=True, postgresql_where=text("scope = 'org'")),
-        Index("uq_policy_layers_team", "team_id", unique=True, postgresql_where=text("scope = 'team'")),
-        Index("uq_policy_layers_agent", "agent_id", unique=True, postgresql_where=text("scope = 'agent'")),
+        Index("uq_policy_layers_team", "team_id", "by_team", unique=True, postgresql_where=text("scope = 'team'")),
+        Index("uq_policy_layers_agent", "agent_id", "by_team", unique=True,
+              postgresql_where=text("scope = 'agent'")),
     )
 
     id = Column(Integer, primary_key=True)
@@ -32,6 +38,7 @@ class PolicyLayer(Base):
     scope = Column(String(10), nullable=False)
     team_id = Column(Integer, ForeignKey("teams.id"))
     agent_id = Column(Integer, ForeignKey("agents.id"))
+    by_team = Column(Boolean, nullable=False, server_default=text("false"))
     document = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     source_yaml = Column(Text)
     revision = Column(Integer, nullable=False, server_default="1")

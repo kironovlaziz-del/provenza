@@ -3954,6 +3954,222 @@
    }
   },
   {
+   "name": "a team's own rule refuses",
+   "now": 1800000000,
+   "bundle": {
+    "policy_layers": {
+     "org": {
+      "tools": {
+       "deny": [
+        "*.drop"
+       ]
+      }
+     },
+     "team:11": {
+      "tools": {
+       "require_approval": [
+        "payments.*"
+       ]
+      },
+      "limits": {
+       "max_delegation_depth": 1
+      }
+     },
+     "team:10": {
+      "tools": {
+       "allow": [
+        "db.*",
+        "files.*",
+        "kb.*",
+        "llm.*",
+        "mail.*",
+        "payments.*",
+        "proxy.*",
+        "shell.*",
+        "tickets.*"
+       ]
+      },
+      "models": {
+       "allow": [
+        "gpt-4o*"
+       ]
+      }
+     },
+     "agent:1": {
+      "models": {
+       "allow": [
+        "gpt-4o"
+       ]
+      }
+     },
+     "team:10:by_team": {
+      "tools": {
+       "deny": [
+        "db.*"
+       ]
+      }
+     }
+    }
+   },
+   "request": {
+    "agent_id": 1,
+    "action_type": "tool_call",
+    "tool_name": "db.read",
+    "input": {}
+   },
+   "expect": {
+    "decision": "denied",
+    "reason": "Blocked by policy 'team ops (own rules) policy'",
+    "required_capabilities": [
+     "read"
+    ]
+   }
+  },
+  {
+   "name": "a team's own rule does not widen the administrators'",
+   "now": 1800000000,
+   "bundle": {
+    "policy_layers": {
+     "org": {
+      "tools": {
+       "deny": [
+        "*.drop"
+       ]
+      }
+     },
+     "team:11": {
+      "tools": {
+       "require_approval": [
+        "payments.*"
+       ]
+      },
+      "limits": {
+       "max_delegation_depth": 1
+      }
+     },
+     "team:10": {
+      "tools": {
+       "allow": [
+        "db.*",
+        "files.*",
+        "kb.*",
+        "llm.*",
+        "mail.*",
+        "payments.*",
+        "proxy.*",
+        "shell.*",
+        "tickets.*"
+       ]
+      },
+      "models": {
+       "allow": [
+        "gpt-4o*"
+       ]
+      }
+     },
+     "agent:1": {
+      "models": {
+       "allow": [
+        "gpt-4o"
+       ]
+      }
+     },
+     "agent:1:by_team": {
+      "models": {
+       "allow": [
+        "*"
+       ]
+      }
+     }
+    }
+   },
+   "request": {
+    "agent_id": 1,
+    "action_type": "model_call",
+    "tool_name": "llm.gpt-4o-mini",
+    "input": {
+     "model": "gpt-4o-mini"
+    }
+   },
+   "expect": {
+    "decision": "denied",
+    "reason": "Blocked by policy 'agent payer policy'",
+    "required_capabilities": []
+   }
+  },
+  {
+   "name": "a team's own rule on an agent holds for a person",
+   "now": 1800000000,
+   "bundle": {
+    "policy_layers": {
+     "org": {
+      "tools": {
+       "deny": [
+        "*.drop"
+       ]
+      }
+     },
+     "team:11": {
+      "tools": {
+       "require_approval": [
+        "payments.*"
+       ]
+      },
+      "limits": {
+       "max_delegation_depth": 1
+      }
+     },
+     "team:10": {
+      "tools": {
+       "allow": [
+        "db.*",
+        "files.*",
+        "kb.*",
+        "llm.*",
+        "mail.*",
+        "payments.*",
+        "proxy.*",
+        "shell.*",
+        "tickets.*"
+       ]
+      },
+      "models": {
+       "allow": [
+        "gpt-4o*"
+       ]
+      }
+     },
+     "agent:1": {
+      "models": {
+       "allow": [
+        "gpt-4o"
+       ]
+      }
+     },
+     "agent:1:by_team": {
+      "tools": {
+       "require_approval": [
+        "db.read"
+       ]
+      }
+     }
+    }
+   },
+   "request": {
+    "agent_id": 1,
+    "action_type": "tool_call",
+    "tool_name": "db.read",
+    "input": {}
+   },
+   "expect": {
+    "decision": "pending_approval",
+    "reason": "Action requires human approval per policy 'agent payer (own rules) policy'",
+    "required_capabilities": [
+     "read"
+    ]
+   }
+  },
+  {
    "name": "task_from: no task",
    "now": 1800000000,
    "bundle": {

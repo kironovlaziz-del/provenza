@@ -201,6 +201,9 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
           {t("agent_approvals.needs_passkey", "An approval is signed with your passkey-confirmed session. Confirm this sign-in with your passkey (the banner at the top), or add a passkey in My profile.")}
         </div>
       )}
+      {rv.can_decide && certified && rv.in_signed_policy === false && (
+        <div style={{ color: "#d97706", fontSize: 13, marginBottom: 8 }}>{t("agent_approvals.not_in_signed_policy")}</div>
+      )}
       {rv.requires_typed_confirmation && rv.can_decide && (
         <div className="field" style={{ maxWidth: 420 }}>
           <label htmlFor={`confirm-${id}`}>

@@ -23,7 +23,8 @@ from app.services.delegation_service import DelegationService
 from app.services.agent_audit import AgentAudit
 from app.services.governance_graph_service import GovernanceGraphService
 from app.services.audit_service import AuditService
-from app.models.agent import AgentPolicy
+from app.services import team_admins
+from app.models.agent import Agent, AgentPolicy
 from app.models.agent_action import AgentIncident
 from app.models.user import User, UserRole
 from app.api.deps import get_current_user, require_role
@@ -804,7 +805,7 @@ async def pending_approvals(
     current_user: User = Depends(require_role(UserRole.admin, UserRole.approver)),
 ):
     """Actions waiting for a human, oldest first. Expired ones are denied first."""
-    return await AgentApprovalService(db).pending(current_user.org_id)
+    return await AgentApprovalService(db).pending(current_user.org_id, team_admins.only(current_user))
 
 
 @router.get("/actions/{action_id}/review")
@@ -966,11 +967,16 @@ async def list_agent_incidents(
     severity: str | None = None,
     agent_id: int | None = None,
     unresolved_only: bool = False,
+    # only of the agents in the teams this person administers (services/team_admins.py)
+    my_teams: bool = False,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     from sqlalchemy import func as sqlfunc
     base = select(AgentIncident).where(AgentIncident.org_id == current_user.org_id)
+    if my_teams:
+        base = base.where(AgentIncident.agent_id.in_(select(Agent.id).where(
+            Agent.team_id.in_(await team_admins.teams_of(db, current_user)))))
     if incident_type:
         base = base.where(AgentIncident.incident_type == incident_type)
     if severity:
