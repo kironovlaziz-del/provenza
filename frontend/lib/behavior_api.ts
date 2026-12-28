@@ -21,7 +21,7 @@ export interface BehaviorSettings {
 export interface QuarantineWhy {
   incident_id: number;
   at: string | null;
-  reason: "boundary_refusals" | "tripwire" | "sensor_attempt" | "behavior";
+  reason: "boundary_refusals" | "tripwire" | "sensor_attempt" | "behavior" | (string & {}); // or a module's own
   tool: string | null;
   // sensor_attempt: what the egress sensor refused it (cgroup_write, secret_read, ...) and where
   kind?: string | null;
