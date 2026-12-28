@@ -21,9 +21,10 @@ signing session (services/signing_sessions.py), and a second factor is asked
 of them where it is asked of those who review.
 """
 
-from typing import FrozenSet, Optional
+from typing import FrozenSet, List, Optional, Tuple
 
 from fastapi import Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import modules
@@ -55,6 +56,23 @@ async def may(request: Request, db: AsyncSession, user: User) -> bool:
             user._only_teams = teams
             return True
     return False
+
+
+async def listed(db: AsyncSession, org_id: int) -> List[Tuple[User, FrozenSet[int]]]:
+    """Everyone whose own role decides nothing and who administers teams, with those teams (the signed
+    policy lists them beside the administrators and approvers, app/pvp/policy_bundle.py)."""
+    if not modules.team_admins():
+        return []
+    people = (await db.execute(select(User).where(
+        User.org_id == org_id, User.role == UserRole.user.value, User.status == "active").order_by(User.id))).scalars()
+    out = []
+    for u in list(people):
+        ids: set = set()
+        for m in modules.team_admins():
+            ids.update(await m.teams(db, u))
+        if ids:
+            out.append((u, frozenset(ids)))
+    return out
 
 
 def only(user: User) -> Optional[FrozenSet[int]]:

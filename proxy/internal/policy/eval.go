@@ -95,6 +95,15 @@ func (p *Policy) layer(key string) map[string]any {
 	return section(section(p.Bundle, "policy_layers"), key)
 }
 
+// both: the administrators' level and, when it has rules, the team's own.
+func (p *Policy) both(source, key string) []level {
+	out := []level{{source, p.layer(key)}}
+	if own := p.layer(key + ":by_team"); len(own) > 0 {
+		out = append(out, level{source + " (own rules)", own})
+	}
+	return out
+}
+
 type level struct {
 	source string
 	doc    map[string]any
@@ -104,7 +113,7 @@ type level struct {
 func (p *Policy) hierarchy(agentID int64, agent map[string]any) []level {
 	levels := []level{{"organization", p.layer("org")}}
 	teams := section(p.Bundle, "teams")
-	var chain []level
+	var chain [][]level
 	seen := map[string]bool{}
 	current := agent["team_id"]
 	for current != nil && len(chain) < 20 {
@@ -118,13 +127,13 @@ func (p *Policy) hierarchy(agentID int64, agent map[string]any) []level {
 		if !ok {
 			break
 		}
-		chain = append(chain, level{"team " + pyStr(t["name"]), p.layer("team:" + key)})
+		chain = append(chain, p.both("team "+pyStr(t["name"]), "team:"+key))
 		current = t["parent_id"]
 	}
 	for i := len(chain) - 1; i >= 0; i-- {
-		levels = append(levels, chain[i])
+		levels = append(levels, chain[i]...)
 	}
-	levels = append(levels, level{"agent " + pyStr(agent["name"]), p.layer(fmt.Sprintf("agent:%d", agentID))})
+	levels = append(levels, p.both("agent "+pyStr(agent["name"]), fmt.Sprintf("agent:%d", agentID))...)
 	return levels
 }
 

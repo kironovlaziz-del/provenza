@@ -67,8 +67,8 @@ def test_a_tampered_release_does_not_verify(change):
 def test_the_approval_holds():
     ap, call = V["approval"], V["call"]
     assert proof_holds(ap)
-    assert approvals.listed(V["releases"][2]["manifest"], ap)
-    assert not approvals.listed(V["releases"][0]["manifest"], ap)      # the approver signs from release 2 on
+    assert approvals.listed(SimpleNamespace(**V["releases"][2]), ap)
+    assert not approvals.listed(SimpleNamespace(**V["releases"][0]), ap)      # the approver signs from release 2 on
     st = ap["statement"]
     assert {k: st[k] for k in call} == call
 

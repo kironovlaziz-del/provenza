@@ -283,7 +283,7 @@ export default function AgentDetailPage() {
           </section>
 
           {/* ---- the task a person gave ---- */}
-          <AgentTask agentId={agentId} active={agent.status === "active"} />
+          <AgentTask agentId={agentId} active={agent.status === "active"} teamId={agent.team_id} />
 
           {/* ---- who added it, and who answers for it ---- */}
           <AgentAccountability agentId={agentId} teamId={agent.team_id} keyFingerprint={agent.key_fingerprint} retired={agent.status === "retired"} />

@@ -9,16 +9,17 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { confirmDialog } from "@/components/Dialog";
 import { useAuth } from "@/lib/auth";
-import { translateApiError } from "@/lib/errors";
+import { manages } from "@/lib/team_admin";
+import { errorMessage } from "@/lib/errors";
 import { endMandate, giveMandate, listMandates, type MandateT } from "@/lib/mandates_api";
 import { splitNames } from "@/lib/tool_names";
 
 const HOURS = [1, 8, 24, 72, 168];
 
-export function AgentTask({ agentId, active }: { agentId: number; active: boolean }) {
+export function AgentTask({ agentId, active, teamId }: { agentId: number; active: boolean; teamId?: number | null }) {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
-  const canGive = user?.role === "admin" || user?.role === "approver";
+  const canGive = user?.role === "admin" || user?.role === "approver" || manages(user, teamId);
   const [current, setCurrent] = useState<MandateT | null>(null);
   const [history, setHistory] = useState<MandateT[]>([]);
   const [draft, setDraft] = useState<{ task: string; tools: string; hours: number } | null>(null);
@@ -32,8 +33,7 @@ export function AgentTask({ agentId, active }: { agentId: number; active: boolea
 
   const fmt = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString(i18n.language) : "—");
   const fail = (err: unknown, fallback: string) => {
-    const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-    setError(translateApiError(detail, t, fallback));
+    setError(errorMessage(err, t, fallback));
   };
 
   async function give() {

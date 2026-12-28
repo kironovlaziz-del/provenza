@@ -65,9 +65,9 @@ const P = (href: string, label: string, extra: Partial<NavPage> = {}): NavPage =
 export const SECTIONS: NavSection[] = [
   {
     key: "inbox", labelKey: "nav.inbox", icon: "inbox", pages: [
-      P("/inbox", "inbox", { reviewOnly: true }),
-      P("/approvals", "approvals", { reviewOnly: true }),
-      P("/incidents", "incidents", { reviewOnly: true }),
+      P("/inbox", "inbox", { reviewOnly: true, teamAdmin: true }),
+      P("/approvals", "approvals", { reviewOnly: true, teamAdmin: true }),
+      P("/incidents", "incidents", { reviewOnly: true, teamAdmin: true }),
     ],
   },
   {
@@ -89,7 +89,7 @@ export const SECTIONS: NavSection[] = [
   },
   {
     key: "rules", labelKey: "nav.rules", icon: "policies", pages: [
-      P("/policy-hierarchy", "policy_hierarchy", { reviewOnly: true }),
+      P("/policy-hierarchy", "policy_hierarchy", { reviewOnly: true, teamAdmin: true }),
       P("/agent-policies", "agent_policies", { adminOnly: true }),
       P("/tool-registry", "tool_registry", { adminOnly: true }),
       P("/agent-breaker", "agent_breaker", { adminOnly: true }),

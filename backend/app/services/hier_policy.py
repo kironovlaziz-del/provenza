@@ -7,6 +7,10 @@ The policy hierarchy: organization -> team (-> its parent teams first) ->
 agent, each level a document of core/policy_doc.py, combined so that lower
 levels can only tighten.
 
+A team and an agent can have a second level right after the administrators'
+one: the rules the team set for itself (`by_team`, services/team_admins.py).
+It is one more level like any other, so it only tightens too.
+
 Where it applies:
   * gateway (gateway_service): limits, models, providers - for the
     calling agent, on top of the gateway settings (which take part as the
@@ -18,7 +22,7 @@ Where it applies:
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 
 from fastapi import status
 from sqlalchemy import select
@@ -35,6 +39,7 @@ from app.models.team import Team
 SCOPES = ("org", "team", "agent")
 GATEWAY_SOURCE = "gateway settings"
 ORG_SOURCE = "organization"
+BY_TEAM = " (own rules)"
 
 
 def _now() -> datetime:
@@ -57,12 +62,13 @@ def parse(yaml_text: Optional[str], document: Optional[Dict[str, Any]]) -> Tuple
         raise doc_error(e)
 
 
-def layer_out(layer: Optional[PolicyLayer], scope: str, target_id: Optional[int]) -> Dict[str, Any]:
+def layer_out(layer: Optional[PolicyLayer], scope: str, target_id: Optional[int],
+              by_team: bool = False) -> Dict[str, Any]:
     if layer is None:
-        return {"scope": scope, "team_id": target_id if scope == "team" else None,
+        return {"scope": scope, "by_team": by_team, "team_id": target_id if scope == "team" else None,
                 "agent_id": target_id if scope == "agent" else None, "document": {}, "yaml": "", "revision": 0,
                 "updated_at": None, "updated_by": None}
-    return {"scope": layer.scope, "team_id": layer.team_id, "agent_id": layer.agent_id,
+    return {"scope": layer.scope, "by_team": layer.by_team, "team_id": layer.team_id, "agent_id": layer.agent_id,
             "document": layer.document or {}, "yaml": layer.source_yaml or policy_doc.to_yaml(layer.document or {}),
             "revision": layer.revision,
             "updated_at": layer.updated_at.isoformat() if layer.updated_at else None, "updated_by": layer.updated_by}
@@ -85,8 +91,9 @@ async def _target(db: AsyncSession, org_id: int, scope: str, target_id: Optional
     return row
 
 
-def _where(org_id: int, scope: str, target_id: Optional[int]):
-    q = select(PolicyLayer).where(PolicyLayer.org_id == org_id, PolicyLayer.scope == scope)
+def _where(org_id: int, scope: str, target_id: Optional[int], by_team: bool):
+    q = select(PolicyLayer).where(PolicyLayer.org_id == org_id, PolicyLayer.scope == scope,
+                                  PolicyLayer.by_team == by_team)
     if scope == "team":
         q = q.where(PolicyLayer.team_id == target_id)
     elif scope == "agent":
@@ -95,9 +102,11 @@ def _where(org_id: int, scope: str, target_id: Optional[int]):
 
 
 async def get_layer(db: AsyncSession, org_id: int, scope: str, target_id: Optional[int],
-                    lock: bool = False) -> Optional[PolicyLayer]:
+                    lock: bool = False, by_team: bool = False) -> Optional[PolicyLayer]:
     await _target(db, org_id, scope, target_id)
-    q = _where(org_id, scope, target_id)
+    if by_team and scope == "org":
+        raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "policy.bad_scope")
+    q = _where(org_id, scope, target_id, by_team)
     if lock:
         q = q.with_for_update().execution_options(populate_existing=True)
     return (await db.execute(q)).scalar_one_or_none()
@@ -105,12 +114,12 @@ async def get_layer(db: AsyncSession, org_id: int, scope: str, target_id: Option
 
 async def save_layer(db: AsyncSession, org_id: int, user_id: int, scope: str, target_id: Optional[int],
                      yaml_text: Optional[str], document: Optional[Dict[str, Any]],
-                     expected_revision: Optional[int]) -> Tuple[PolicyLayer, Dict[str, Any]]:
+                     expected_revision: Optional[int], by_team: bool = False) -> Tuple[PolicyLayer, Dict[str, Any]]:
     """Write a level. expected_revision: the revision the editor started from
     (0 for a level that did not exist) - a concurrent change is refused
     rather than silently overwritten. Returns (layer, document before)."""
     doc, source = parse(yaml_text, document)
-    layer = await get_layer(db, org_id, scope, target_id, lock=True)
+    layer = await get_layer(db, org_id, scope, target_id, lock=True, by_team=by_team)
     current = layer.revision if layer else 0
     if expected_revision is not None and expected_revision != current:
         raise api_error(status.HTTP_409_CONFLICT, "policy.stale", current=current)
@@ -118,8 +127,8 @@ async def save_layer(db: AsyncSession, org_id: int, user_id: int, scope: str, ta
     now = _now()
     if layer is None:
         layer = PolicyLayer(org_id=org_id, scope=scope, team_id=target_id if scope == "team" else None,
-                            agent_id=target_id if scope == "agent" else None, document=doc, source_yaml=source,
-                            revision=1, updated_by=user_id, created_at=now, updated_at=now)
+                            agent_id=target_id if scope == "agent" else None, by_team=by_team,
+                            document=doc, source_yaml=source, revision=1, updated_by=user_id, created_at=now, updated_at=now)
         try:
             async with db.begin_nested():  # added inside: begin_nested() flushes first
                 db.add(layer)
@@ -156,23 +165,32 @@ async def _team_chain(db: AsyncSession, org_id: int, team_id: Optional[int]) -> 
     return list(reversed(out))
 
 
+def _both(source: str, scope: str, target: int, doc_of) -> List[Dict[str, Any]]:
+    """The administrators' level and, when it has rules, the team's own."""
+    out = [{"source": source, "scope": scope, "id": target, "document": doc_of(scope, target)}]
+    own = doc_of(scope, target, True)
+    if own:
+        out.append({"source": source + BY_TEAM, "scope": scope, "id": target, "by_team": True, "document": own})
+    return out
+
+
 async def chain(db: AsyncSession, org_id: int, *, team_id: Optional[int] = None, agent: Optional[Agent] = None,
-                gateway: bool = True, draft: Optional[Tuple[str, Optional[int], Dict[str, Any]]] = None,
+                gateway: bool = True, draft: Optional[Tuple[str, Optional[int], bool, Dict[str, Any]]] = None,
                 signed=None) -> List[Dict[str, Any]]:
     """The levels that govern an agent (or a team's agents), topmost first:
     [{"source", "scope", "id", "document"}]. `draft` (scope, target id,
-    document) replaces that level's stored document - for previews.
+    by_team, document) replaces that level's stored document - for previews.
     `signed` (app/pvp/signed_policy.py): the levels and teams of the signed
     policy instead of the working copy."""
     if signed is not None:
         return signed_chain(signed, team_id=team_id, agent=agent, gateway=gateway)
-    rows = {(r.scope, r.team_id if r.scope == "team" else r.agent_id): r for r in (await db.execute(
+    rows = {(r.scope, r.team_id if r.scope == "team" else r.agent_id, r.by_team): r for r in (await db.execute(
         select(PolicyLayer).where(PolicyLayer.org_id == org_id))).scalars()}
 
-    def doc_of(scope: str, target: Optional[int]) -> Dict[str, Any]:
-        if draft is not None and draft[0] == scope and draft[1] == target:
-            return draft[2]
-        r = rows.get((scope, target))
+    def doc_of(scope: str, target: Optional[int], by_team: bool = False) -> Dict[str, Any]:
+        if draft is not None and draft[:3] == (scope, target, by_team):
+            return draft[3]
+        r = rows.get((scope, target, by_team))
         return dict(r.document or {}) if r else {}
 
     levels: List[Dict[str, Any]] = []
@@ -185,10 +203,9 @@ async def chain(db: AsyncSession, org_id: int, *, team_id: Optional[int] = None,
     if agent is not None:
         team_id = agent.team_id
     for t in await _team_chain(db, org_id, team_id):
-        levels.append({"source": f"team {t.name}", "scope": "team", "id": t.id, "document": doc_of("team", t.id)})
+        levels += _both(f"team {t.name}", "team", t.id, doc_of)
     if agent is not None:
-        levels.append({"source": f"agent {agent.name}", "scope": "agent", "id": agent.id,
-                       "document": doc_of("agent", agent.id)})
+        levels += _both(f"agent {agent.name}", "agent", agent.id, doc_of)
     return levels
 
 
@@ -211,11 +228,9 @@ def signed_chain(signed, *, team_id: Optional[int] = None, agent=None, gateway: 
         teams.append((current, t))
         current = t.get("parent_id")
     for tid, t in reversed(teams):
-        levels.append({"source": f"team {t['name']}", "scope": "team", "id": tid,
-                       "document": signed.layer("team", tid)})
+        levels += _both(f"team {t['name']}", "team", tid, signed.layer)
     if agent is not None:
-        levels.append({"source": f"agent {agent.name}", "scope": "agent", "id": agent.id,
-                       "document": signed.layer("agent", agent.id)})
+        levels += _both(f"agent {agent.name}", "agent", agent.id, signed.layer)
     return levels
 
 
@@ -272,7 +287,8 @@ async def engine_policies(db: AsyncSession, agent: Agent, signed=None) -> Tuple[
 
 
 async def preview(db: AsyncSession, org_id: int, scope: str, target_id: Optional[int],
-                  yaml_text: Optional[str], document: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+                  yaml_text: Optional[str], document: Optional[Dict[str, Any]],
+                  by_team: bool = False) -> Dict[str, Any]:
     """What the level would be and what it would make the effective policy,
     without saving. Errors come back in the answer, not as an HTTP error, so
     the editor can show them next to the text."""
@@ -282,28 +298,43 @@ async def preview(db: AsyncSession, org_id: int, scope: str, target_id: Optional
     except PolicyDocError as e:
         return {"ok": False, "error": {"code": e.code, "path": e.path, "detail": e.detail}}
     levels = await chain(db, org_id, team_id=target_id if scope == "team" else None,
-                         agent=target if scope == "agent" else None, draft=(scope, target_id, doc))
+                         agent=target if scope == "agent" else None, draft=(scope, target_id, by_team, doc))
     return {"ok": True, "document": doc, "yaml": policy_doc.to_yaml(doc), "levels": levels,
             "effective": combine(levels)}
 
 
-async def overview(db: AsyncSession, org_id: int) -> Dict[str, Any]:
-    """Which levels have rules: for the page's tree."""
+async def with_parents(db: AsyncSession, org_id: int, teams: Iterable[int]) -> FrozenSet[int]:
+    """These teams and every team above them: whose rules reach their agents."""
+    return frozenset([t.id for i in teams for t in await _team_chain(db, org_id, i)])
+
+
+async def overview(db: AsyncSession, org_id: int, only: Optional[FrozenSet[int]] = None) -> Dict[str, Any]:
+    """Which levels have rules: for the page's tree. `only`: the levels that
+    reach the agents of these teams, not every team's."""
     rows = list((await db.execute(select(PolicyLayer).where(PolicyLayer.org_id == org_id))).scalars())
     teams = list((await db.execute(select(Team).where(Team.org_id == org_id).order_by(Team.name))).scalars())
-    agent_ids = [r.agent_id for r in rows if r.scope == "agent"]
+    if only is not None:
+        seen = await with_parents(db, org_id, only)
+        teams = [t for t in teams if t.id in seen]
+        mine = set((await db.execute(select(Agent.id).where(Agent.org_id == org_id, Agent.team_id.in_(only)))).scalars())
+        rows = [r for r in rows if r.scope != "agent" or r.agent_id in mine]
+    agent_ids = {r.agent_id for r in rows if r.scope == "agent"}
     names = dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))).all()) \
         if agent_ids else {}
 
     def count(doc: Dict[str, Any]) -> int:
         return sum(len(v) for k, v in (doc or {}).items() if isinstance(v, dict))
 
+    def rules(scope: str, target: int) -> Dict[str, int]:
+        """The administrators' rules at this level and the team's own."""
+        here = {r.by_team: count(r.document) for r in rows
+                if r.scope == scope and (r.team_id if scope == "team" else r.agent_id) == target}
+        return {"rules": here.get(False, 0), "own_rules": here.get(True, 0)}
+
     return {
         "org": next(({"rules": count(r.document), "revision": r.revision} for r in rows if r.scope == "org"),
                     {"rules": 0, "revision": 0}),
-        "teams": [{"id": t.id, "name": t.name, "parent_id": t.parent_id,
-                   "rules": next((count(r.document) for r in rows if r.scope == "team" and r.team_id == t.id), 0)}
-                  for t in teams],
-        "agents": [{"id": r.agent_id, "name": names.get(r.agent_id), "rules": count(r.document)}
-                   for r in rows if r.scope == "agent" and count(r.document)],
+        "teams": [{"id": t.id, "name": t.name, "parent_id": t.parent_id, **rules("team", t.id)} for t in teams],
+        "agents": [{"id": i, "name": names.get(i), **n} for i in sorted(agent_ids)
+                   if any((n := rules("agent", i)).values())],
     }

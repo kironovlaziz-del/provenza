@@ -198,7 +198,7 @@ async def test_overview_lists_levels_with_rules(client, admin_token):
     ov = (await client.get(f"{L}/overview", headers=auth_headers(admin_token))).json()
     assert ov["org"]["rules"] == 1
     assert next(x for x in ov["teams"] if x["id"] == t["id"])["rules"] == 2
-    assert ov["agents"] == [{"id": agent["id"], "name": "ov-bot", "rules": 1}]
+    assert ov["agents"] == [{"id": agent["id"], "name": "ov-bot", "rules": 1, "own_rules": 0}]
 
 
 async def test_rules_that_only_fit_one_place(client, admin_token, approver_token):

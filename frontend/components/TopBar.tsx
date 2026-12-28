@@ -133,9 +133,13 @@ export function TopBar() {
   // the Inbox count and the stop line: refreshed on each page and every minute
   const refresh = useCallback(() => {
     if (reviewer || role === TEAM_ADMIN) killOverview().then(setStops).catch(() => {});
-    if (!reviewer) return;
+    if (!reviewer && role !== TEAM_ADMIN) return;
     listPendingApprovals().then((l) => setPending(l.length)).catch(() => {});
     if (!simple) return;
+    if (role === TEAM_ADMIN) {      // the agents' of their teams; the platform's are not theirs
+      listAgentIncidents({ unresolved_only: true, my_teams: true, limit: 1 }).then((p) => setIncidents(p.total)).catch(() => {});
+      return;
+    }
     // the same incidents the Inbox lists as open: the platform's not resolved, the agents' unresolved
     Promise.allSettled([
       listIncidentsPage(0, 100).then((p) => p.items.filter((i) => i.status !== "resolved").length),
@@ -224,7 +228,7 @@ export function TopBar() {
               <span className="appbar-stop-text">{t(role === "admin" ? "nav.stop_all" : "nav.stop")}</span>
             </Link>
           )}
-          {simple && reviewer && (
+          {simple && (reviewer || role === TEAM_ADMIN) && (
             <Link href="/inbox" className={`appbar-icon appbar-bell${pageMatches("/inbox", pathname) ? " active" : ""}`}
               title={t("nav.simple.waiting", { count: waiting })} aria-label={t("nav.simple.waiting", { count: waiting })}>
               <Icon name="bell" size={17} />

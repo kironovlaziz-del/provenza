@@ -134,6 +134,17 @@ func TestApproval(t *testing.T) {
 	if _, err := VerifyApproval(proof, m3, c); err != nil {
 		t.Fatal(err)
 	}
+	// who administers teams is listed with them, and approves for their agents only
+	limited := clone(t, m3)
+	who := canonText(proof["statement"].(map[string]any)["user_id"])
+	limited["signers"].(map[string]any)[who].(map[string]any)["teams"] = []any{json.Number("10"), json.Number("11")}
+	for team, ok := range map[any]bool{json.Number("11"): true, json.Number("12"): false, nil: false} {
+		in := c
+		in.TeamID = team
+		if _, err := VerifyApproval(proof, limited, in); (err == nil) != ok {
+			t.Fatalf("team %v: %v", team, err)
+		}
+	}
 	m1 := releases(v)[0]["manifest"].(map[string]any)
 	if _, err := VerifyApproval(proof, m1, c); err == nil {
 		t.Fatal("an approver missing from the manifest approved")

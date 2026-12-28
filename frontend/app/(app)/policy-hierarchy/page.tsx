@@ -3,7 +3,8 @@
 // Policy hierarchy: organization -> team (-> sub-team) -> agent. Each level
 // is edited as a form or as YAML; the effective policy next to it shows
 // where every value comes from and what a lower level tried but could not
-// loosen.
+// loosen. A team and an agent can also have the team's own rules, kept by who
+// administers the team (lib/team_admin.ts) beside the administrators' ones.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,8 +24,10 @@ import {
   ArgumentRulesEditor, argRowFromRule, argRuleFromRow, argRuleText, rowsRoundTrip, type ArgRow,
 } from "@/components/ArgumentRulesEditor";
 import { Tabs } from "@/components/Tabs";
+import { manages, navRole, TEAM_ADMIN } from "@/lib/team_admin";
 
-type Sel = { scope: Scope; id: number | null; label: string };
+// own: the rules the team keeps for itself, not the administrators'
+type Sel = { scope: Scope; id: number | null; label: string; own?: boolean };
 type FormState = {
   description: string; rpm: string; maxTokens: string; depth: string; models: string; providers: string;
   toolsAllow: string; toolsDeny: string; toolsApproval: string; args: ArgRow[];
@@ -127,10 +130,22 @@ export default function PolicyHierarchyPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const teamAdmin = navRole(user) === TEAM_ADMIN;
   const [ov, setOv] = useState<OverviewT | null>(null);
-  const [agents, setAgents] = useState<Agent[]>([]);
+  const [allAgents, setAllAgents] = useState<Agent[]>([]);
   const [view, setView] = useState<"levels" | "packs">("levels");
-  const [sel, setSel] = useState<Sel>({ scope: "org", id: null, label: "" });
+  const [picked, setPicked] = useState<Sel | null>(null);
+  const agents = teamAdmin ? allAgents.filter((a) => manages(user, a.team_id)) : allAgents;
+  // who administers a team starts with it, not with what they only read
+  const first = teamAdmin ? ov?.teams.find((x) => manages(user, x.id)) : undefined;
+  const sel: Sel = picked ?? (first ? { scope: "team", id: first.id, label: `${t("ph.team")} ${first.name}` }
+    : { scope: "org", id: null, label: "" });
+  const { scope, id } = sel;
+  // a person administering the level's team writes its own rules only, and gets those first
+  const teamId = scope === "team" ? id : scope === "agent" ? allAgents.find((a) => a.id === id)?.team_id : null;
+  const ownHere = !isAdmin && manages(user, teamId);
+  const own = sel.own ?? ownHere;
+  const canEdit = isAdmin || (own && ownHere);
   const [layer, setLayer] = useState<LayerT | null>(null);
   const [tab, setTab] = useState<"form" | "yaml">("form");
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -151,26 +166,26 @@ export default function PolicyHierarchyPage() {
     if (new URLSearchParams(window.location.search).get("tab") === "packs") setView("packs");
     listAgents().then((res) => {
       const list = res as Agent[];
-      setAgents(list);
+      setAllAgents(list);
       // opened from an agent's page: /policy-hierarchy?agent=ID
       const id = Number(new URLSearchParams(window.location.search).get("agent"));
       const a = list.find((x) => x.id === id);
-      if (a) setSel({ scope: "agent", id: a.id, label: `${t("ph.agent")} ${a.name}` });
-    }).catch(() => setAgents([]));
+      if (a) setPicked({ scope: "agent", id: a.id, label: `${t("ph.agent")} ${a.name}` });
+    }).catch(() => setAllAgents([]));
   }, [loadOverview, t]);
 
-  const load = useCallback((s: Sel) => {
+  const load = useCallback(() => {
     setError(null);
     setNotice(null);
-    getLayer(s.scope, s.id).then((l) => {
+    getLayer(scope, id, own).then((l) => {
       setLayer(l);
       setForm(formFromDoc(l.document));
       setYamlText(l.yaml);
       setDirty(false);
       if (formCannotShow(l.document)) setTab("yaml");
     }).catch((err) => setError(apiError(err, t, t("ph.load_failed"))));
-  }, [t]);
-  useEffect(() => { load(sel); }, [sel, load]);
+  }, [t, scope, id, own]);
+  useEffect(() => { load(); }, [load]);
 
   const body = useMemo(() => (tab === "yaml" ? { yaml: yamlText } : { document: docFromForm(form) }), [tab, yamlText, form]);
 
@@ -180,16 +195,16 @@ export default function PolicyHierarchyPage() {
     timer.current = setTimeout(() => {
       const mine = ++seq.current;
       // only the answer to the latest draft is shown
-      previewLayer(sel.scope, sel.id, body).then((p) => { if (mine === seq.current) setPreview(p); })
+      previewLayer(scope, id, body, own).then((p) => { if (mine === seq.current) setPreview(p); })
         .catch(() => undefined);
     }, 400);
     return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [body, sel]);
+  }, [body, scope, id, own]);
 
   async function pick(s: Sel) {
     if (dirty && !await confirmDialog(t("ph.discard_changes"))) return;
     setPreview(null);
-    setSel(s);
+    setPicked(s);
   }
 
   async function switchTab(next: "form" | "yaml") {
@@ -199,11 +214,11 @@ export default function PolicyHierarchyPage() {
         if (!dirty && layer) {
           setYamlText(layer.yaml);  // nothing edited: the stored text, comments included
         } else {
-          const p = await previewLayer(sel.scope, sel.id, { document: docFromForm(form) });
+          const p = await previewLayer(sel.scope, sel.id, { document: docFromForm(form) }, own);
           if (p.ok) setYamlText(p.yaml ?? "");
         }
       } else {
-        const p = await previewLayer(sel.scope, sel.id, { yaml: yamlText });
+        const p = await previewLayer(sel.scope, sel.id, { yaml: yamlText }, own);
         if (!p.ok) { setError(t("ph.fix_yaml_first")); return; }
         if (formCannotShow(p.document ?? {})) { setError(t("ph.yaml_only")); return; }
         setForm(formFromDoc(p.document ?? {}));
@@ -222,7 +237,7 @@ export default function PolicyHierarchyPage() {
     setError(null);
     setNotice(null);
     try {
-      const l = await saveLayer(sel.scope, sel.id, clear ? { document: {} } : body, layer.revision);
+      const l = await saveLayer(sel.scope, sel.id, clear ? { document: {} } : body, layer.revision, own);
       setLayer(l);
       setForm(formFromDoc(l.document));
       setYamlText(l.yaml);
@@ -236,9 +251,13 @@ export default function PolicyHierarchyPage() {
     }
   }
 
+  const ownRules = (scope === "team" ? ov?.teams : ov?.agents)?.find((x) => x.id === id)?.own_rules ?? 0;
+  // where there are none and nobody to write them, nothing is said about them
+  const twoSets = sel.scope !== "org" && (own || ownHere || ownRules > 0);
+
   const f = (k: Exclude<keyof FormState, "args">) => ({
     value: form[k],
-    disabled: !isAdmin,
+    disabled: !canEdit,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
       setForm({ ...form, [k]: e.target.value });
       setDirty(true);
@@ -248,7 +267,10 @@ export default function PolicyHierarchyPage() {
   // teams as a tree
   const teamRows = useMemo(() => {
     const out: { id: number; name: string; rules: number; level: number }[] = [];
-    const teams = ov?.teams ?? [];
+    // of a team above that is not shown, the ones below stand on their own
+    const all = ov?.teams ?? [];
+    const teams = all.map((x) => ({ ...x, rules: x.rules + (x.own_rules ?? 0),
+      parent_id: all.some((y) => y.id === x.parent_id) ? x.parent_id : null }));
     const walk = (pid: number | null, level: number) => {
       for (const x of teams.filter((y) => y.parent_id === pid).sort((a, b) => a.name.localeCompare(b.name))) {
         out.push({ ...x, level });
@@ -267,10 +289,10 @@ export default function PolicyHierarchyPage() {
       <PageHeader title={t("ph.title")} />
       <div className="content agent-page">
         <p className="hint-text u-mb-16">{t("ph.intro")}</p>
-        <SignedPolicyPanel />
-        <Tabs current={view} onChange={(k) => setView(k as "levels" | "packs")}
-          tabs={[{ key: "levels", label: t("ph.tab_levels") }, { key: "packs", label: t("ph.tab_packs") }]} />
-        {view === "packs" && <RulePacks overview={ov} agents={agents} onChanged={() => { loadOverview(); load(sel); }} />}
+        {teamAdmin ? <p className="hint-text u-mb-16">{t("ph.own_intro")}</p> : <SignedPolicyPanel />}
+        {!teamAdmin && <Tabs current={view} onChange={(k) => setView(k as "levels" | "packs")}
+          tabs={[{ key: "levels", label: t("ph.tab_levels") }, { key: "packs", label: t("ph.tab_packs") }]} />}
+        {view === "packs" && !teamAdmin && <RulePacks overview={ov} agents={agents} onChanged={() => { loadOverview(); load(); }} />}
         {view === "levels" && error && <p className="error-text ag-banner">{error}</p>}
         {view === "levels" && notice && <p className="hint-text ag-banner">{notice}</p>}
 
@@ -295,7 +317,7 @@ export default function PolicyHierarchyPage() {
               {agentLevels.map((x) => (
                 <button key={x.id} className={`ph-node${isSel("agent", x.id) ? " active" : ""}`}
                   onClick={() => pick({ scope: "agent", id: x.id, label: `${t("ph.agent")} ${x.name}` })}>
-                  <span>{x.name}</span><span className="pill pill-neutral">{x.rules}</span>
+                  <span>{x.name}</span><span className="pill pill-neutral">{x.rules + (x.own_rules ?? 0)}</span>
                 </button>
               ))}
               <select aria-label={t("ph.agent_level_for")} value=""
@@ -321,8 +343,21 @@ export default function PolicyHierarchyPage() {
               </div>
               <div className="panel-body ag-stack">
                 <p className="hint-text ag-small">{t(`ph.scope_hint_${sel.scope}`)}</p>
+                {twoSets && (
+                  <div className="ag-stack" style={{ gap: 6 }}>
+                    <div className="ag-actions" role="group" aria-label={t("ph.whose_rules")}>
+                      {[false, true].map((x) => (
+                        <button key={String(x)} type="button" className={`btn btn-sm${own === x ? " btn-primary" : ""}`}
+                          aria-pressed={own === x} onClick={() => { if (own !== x) void pick({ ...sel, own: x }); }}>
+                          {t(x ? "ph.own_rules" : "ph.admin_rules")}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="hint-text ag-small">{t(own ? "ph.own_rules_hint" : "ph.admin_rules_hint")}</p>
+                  </div>
+                )}
                 {tab === "yaml" ? (
-                  <textarea className="mono ag-wrap" rows={18} style={{ fontSize: 12 }} value={yamlText} disabled={!isAdmin}
+                  <textarea className="mono ag-wrap" rows={18} style={{ fontSize: 12 }} value={yamlText} disabled={!canEdit}
                     spellCheck={false} placeholder={"limits:\n  max_tokens: 2000\ntools:\n  deny: [\"shell.*\"]"}
                     onChange={(e) => { setYamlText(e.target.value); setDirty(true); }} />
                 ) : (
@@ -342,7 +377,7 @@ export default function PolicyHierarchyPage() {
                       <div className="field"><label>{t("ph.f.tools_require_approval")}</label><input className="mono" placeholder="email.send" {...f("toolsApproval")} /></div>
                     </div>
                     <div className="ph-args">
-                      <ArgumentRulesEditor rows={form.args} disabled={!isAdmin}
+                      <ArgumentRulesEditor rows={form.args} disabled={!canEdit}
                         onChange={(args) => { setForm({ ...form, args }); setDirty(true); }} />
                       {incompleteArgs(form) && <p className="error-text ag-small">{t("ph.args_incomplete")}</p>}
                     </div>
@@ -355,7 +390,7 @@ export default function PolicyHierarchyPage() {
                     {preview.error.detail ? `: ${preview.error.detail}` : ""}
                   </p>
                 )}
-                {isAdmin && (
+                {canEdit && (
                   <div className="ag-actions">
                     <button className="btn btn-primary"
                       disabled={busy || !dirty || (preview !== null && !preview.ok) || (tab === "form" && incompleteArgs(form))}

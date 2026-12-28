@@ -19,6 +19,7 @@ import { useAuth } from "@/lib/auth";
 import { apiErrorMessage } from "@/lib/inventory_api";
 import { useConsoleMode } from "@/lib/console_mode";
 import { homeFor, isReviewer } from "@/lib/navigation";
+import { navRole, TEAM_ADMIN } from "@/lib/team_admin";
 import {
   fetchDashboardStats, listIncidentsPage, listShadowSightings, updateShadowSighting, type DashboardStats,
 } from "@/lib/api";
@@ -35,8 +36,10 @@ export default function InboxPage() {
   const { user } = useAuth();
   const router = useRouter();
   const role = user?.role;
-  const decider = role === "admin" || role === "approver";
-  const reviewer = isReviewer(role);
+  const decider = role === "admin" || role === "approver" || navRole(user) === TEAM_ADMIN;
+  // who administers a team: the held calls and incidents of its agents, and nothing of the organization
+  const teamAdmin = navRole(user) === TEAM_ADMIN;
+  const reviewer = isReviewer(role) || teamAdmin;
   const [mode] = useConsoleMode();
 
   const [filter, setFilter] = useState<Filter>("all");
@@ -60,14 +63,16 @@ export default function InboxPage() {
     // each list on its own: one that fails does not hide the others
     const fail = (e: unknown) => setLoadError(apiErrorMessage(e, t("common.load_failed")));
     setLoadError(null);
-    Promise.allSettled([
+    Promise.allSettled(teamAdmin ? [
+      listAgentIncidents({ unresolved_only: true, my_teams: true, limit: 50 }).then((p) => setAgentIncidents(p.items)).catch(fail),
+    ] : [
       listIncidentsPage(0, 100).then((p) => setIncidents(p.items.filter((i) => i.status !== "resolved"))).catch(fail),
       listAgentIncidents({ unresolved_only: true, limit: 50 }).then((p) => setAgentIncidents(p.items)).catch(fail),
       listShadowSightings("new").then(setSightings).catch(fail),
       listFoundAgents("new", 0, 50).then((p) => setFound(p.items)).catch(fail),
       fetchDashboardStats(7).then(setStats).catch(fail),
     ]).finally(() => setLoaded(true));
-  }, [t]);
+  }, [t, teamAdmin]);
 
   useEffect(() => {
     if (reviewer) refresh();
@@ -93,7 +98,7 @@ export default function InboxPage() {
     { key: "all", label: t("inbox.all"), n: total },
     { key: "approvals", label: t("inbox.approvals"), n: approvals ?? 0 },
     { key: "incidents", label: t("inbox.incidents"), n: incidentCount },
-    { key: "new_ai", label: t("inbox.new_ai"), n: newAiCount },
+    ...(teamAdmin ? [] : [{ key: "new_ai" as const, label: t("inbox.new_ai"), n: newAiCount }]),
   ];
 
   if (role && !reviewer) return null; // on its way to the start page
@@ -102,7 +107,7 @@ export default function InboxPage() {
     <>
       <PageHeader title={t("inbox.title")} />
       <div className="content">
-        <p className="hint-text u-mb-16">{t("inbox.hint")}</p>
+        <p className="hint-text u-mb-16">{t(teamAdmin ? "inbox.hint_team" : "inbox.hint")}</p>
         <LoadError message={loadError} onRetry={refresh} />
         {role === "admin" && <SetupChecklist />}
 
@@ -115,7 +120,7 @@ export default function InboxPage() {
           ))}
         </div>
 
-        <div className="inbox-grid">
+        <div className="inbox-grid" style={teamAdmin ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
           <div className="inbox-main">
             {show("approvals") && (
               <section className="inbox-section">
@@ -155,7 +160,7 @@ export default function InboxPage() {
               </section>
             )}
 
-            {show("new_ai") && (
+            {!teamAdmin && show("new_ai") && (
               <section className="panel inbox-section">
                 <div className="panel-header">
                   <h2>{t("inbox.new_ai_title")} ({newAiCount})</h2>
@@ -200,7 +205,7 @@ export default function InboxPage() {
             )}
           </div>
 
-          <aside className="inbox-side">
+          {!teamAdmin && <aside className="inbox-side">
             <section className="panel">
               <div className="panel-header"><h2>{t("inbox.summary")}</h2></div>
               <div className="panel-body">
@@ -239,7 +244,7 @@ export default function InboxPage() {
                 <Link href="/help">{t("inbox.link_help")}</Link>
               </div>
             </section>
-          </aside>
+          </aside>}
         </div>
       </div>
     </>

@@ -660,13 +660,20 @@ func (p *Proxy) judge(chk *checkResult, actionType, tool string, input any, inpu
 	if dec.Result == policy.PendingApproval && chk.Approval != nil {
 		_, err := trust.VerifyApproval(chk.Approval, rel.Manifest, trust.Call{AgentID: chk.AgentID,
 			ChainID: chk.ChainID, ActionType: actionType, ToolName: tool, InputSHA256: inputSHA,
-			StateSHA256: chk.StateSHA})
+			StateSHA256: chk.StateSHA, TeamID: signedTeam(rel.Bundle, agentID)})
 		if err == nil {
 			return policy.Allowed, "approved by a person", ref
 		}
 		p.log.Warn("provenza proxy: an approval did not verify", "check", short(chk.CheckID), "err", err)
 	}
 	return dec.Result, dec.Reason, ref
+}
+
+// signedTeam: the agent's team in the signed policy, nil when it has none.
+func signedTeam(bundle map[string]any, agentID int64) any {
+	agents, _ := bundle["agents"].(map[string]any)
+	agent, _ := agents[strconv.FormatInt(agentID, 10)].(map[string]any)
+	return agent["team_id"]
 }
 
 // signedRoute: the route as the signed policy states it - where the request

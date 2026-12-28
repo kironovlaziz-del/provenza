@@ -127,6 +127,8 @@ export async function listAgentIncidents(params?: {
   severity?: string;
   agent_id?: number;
   unresolved_only?: boolean;
+  /** only of the agents in the teams the person administers */
+  my_teams?: boolean;
   skip?: number;
   limit?: number;
 }) {

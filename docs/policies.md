@@ -43,6 +43,21 @@ organization does not allow — has no effect. The editor
 lists such entries under *No effect* and names the stricter level. Every
 value of the effective policy shows the level it comes from.
 
+## A team's own rules
+
+Where people administer teams (a [module](modules.md) names them; Provenza
+comes with none), each team and agent has two sets of rules: the
+administrators' and the team's own. They are two levels, one after the other,
+so both apply and neither can undo what the other forbids. Who administers the
+team writes the second set for its agents and only reads the first, the levels
+above it and the organization's. An administrator can change or clear both.
+
+The editor shows the two sets where a team has rules of its own. A refusal
+names them: `Blocked by policy 'team support (own rules) policy'`. The signed
+policy carries them too (`policy_layers`, `team:7:by_team`). An egress proxy
+that judges calls by the signed policy applies them from this version on;
+with an older one, the server does.
+
 ## Where it applies
 
 | | levels | fields |
@@ -174,7 +189,7 @@ change.
 | | |
 |---|---|
 | `GET /policy-layers/overview` | which levels have rules |
-| `GET /policy-layers?scope=org\|team\|agent&target_id=` | one level |
+| `GET /policy-layers?scope=org\|team\|agent&target_id=` | one level; `by_team=true`: the team's own rules at it, here and in the two below |
 | `PUT /policy-layers` `{scope, target_id, yaml \| document, revision}` | save (admin) |
 | `POST /policy-layers/preview` | a draft and the effective policy it gives |
 | `GET /policy-layers/effective?agent_id=` / `?team_id=` | the combined policy with sources |
