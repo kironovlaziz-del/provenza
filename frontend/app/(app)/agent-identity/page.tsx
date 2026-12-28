@@ -207,11 +207,11 @@ export default function AgentIdentityPage() {
             "Each agent authenticates with its own key (header X-Agent-Key). A key works only on agent endpoints, only for its own agent, and never opens admin pages. Actions run on behalf of the agent's owner, an active administrator. An agent without one is stopped and its key revoked until an admin names a new owner.",
           )}
         </p>
-        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}><div className="panel-body" style={{ color: "#ef4444" }}>{error}</div></div>}
+        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 
         {issued && (
-          <div className="panel" style={{ marginBottom: 20, borderColor: "#f59e0b" }}>
+          <div className="panel" style={{ marginBottom: 20, borderColor: "var(--risk-medium)" }}>
             <div className="panel-body">
               <strong>{t("identity.new_key_for", "New key for")} {issued.name}</strong>
               <p className="hint-text" style={{ fontSize: 12, margin: "4px 0 8px" }}>
@@ -219,7 +219,7 @@ export default function AgentIdentityPage() {
                 {issued.until ? ` ${t("identity.old_valid_until", "The previous key works until")} ${fmt(issued.until)}.` : ""}
               </p>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <code className="mono" style={{ fontSize: 13, wordBreak: "break-all", padding: "6px 8px", border: "1px solid var(--border, #ddd)", borderRadius: 6 }}>
+                <code className="mono" style={{ fontSize: 13, wordBreak: "break-all", padding: "6px 8px", border: "1px solid var(--border, #ddd)", borderRadius: "var(--radius)" }}>
                   {issued.key}
                 </code>
                 <button className="btn btn-sm" onClick={() => { navigator.clipboard?.writeText(issued.key); setCopied(true); }}>
@@ -232,8 +232,8 @@ export default function AgentIdentityPage() {
         )}
 
         {(!data.settings.require_agent_key || data.settings.allow_direct_registration) && (
-          <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}>
-            <div className="panel-body" style={{ color: "#ef4444", fontSize: 13 }}>
+          <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}>
+            <div className="panel-body" style={{ color: "var(--risk-critical)", fontSize: 13 }}>
               ⚠ {t("identity.relaxed_warning", "Agent identity is relaxed in this organization:")}{" "}
               {[
                 !data.settings.require_agent_key ? t("identity.relaxed_session", "user sessions can act in an agent's name") : null,
@@ -280,10 +280,10 @@ export default function AgentIdentityPage() {
                   <tr key={a.agent_id}>
                     <td>
                       {a.name} <StatusPill status={a.status} />
-                      {!a.has_public_key && <div className="hint-text" style={{ fontSize: 11 }}>{t("identity.no_signing_key", "no signing key")}</div>}
+                      {!a.has_public_key && <div className="hint-text" style={{ fontSize: 12 }}>{t("identity.no_signing_key", "no signing key")}</div>}
                     </td>
                     <td style={{ fontSize: 12 }}>
-                      {a.owner_active ? a.owner : <span style={{ color: "#ef4444" }}>{t("identity.no_active_owner", "no active owner - stopped until an admin names one")}</span>}
+                      {a.owner_active ? a.owner : <span style={{ color: "var(--risk-critical)" }}>{t("identity.no_active_owner", "no active owner - stopped until an admin names one")}</span>}
                       {a.owner_active && (
                         <div style={{ marginTop: 4 }}>
                           <span className={`pill ${a.owner_signed_at ? "pill-low" : "pill-neutral"}`}>
@@ -305,7 +305,7 @@ export default function AgentIdentityPage() {
                                   if (id === user?.id) await signOwner(a.agent_id).catch(() => undefined);
                                 }, t("identity.owner_changed", "Owner changed"));
                             }}
-                            style={{ fontSize: 12, padding: "2px 4px", width: "auto" }}>
+                            style={{ width: "auto" }}>
                             <option value="" disabled>{t("identity.change_owner", "Change owner")}</option>
                             {admins.map((u) => <option key={u.id} value={String(u.id)}>{u.email}</option>)}
                           </select>
@@ -318,9 +318,9 @@ export default function AgentIdentityPage() {
                       ) : (
                         <span className="pill pill-low">{t("identity.active", "active")}</span>
                       )}
-                      {a.key_rotated_at && <div className="hint-text" style={{ fontSize: 11 }}>{t("identity.rotated", "rotated")} {fmt(a.key_rotated_at)}</div>}
+                      {a.key_rotated_at && <div className="hint-text" style={{ fontSize: 12 }}>{t("identity.rotated", "rotated")} {fmt(a.key_rotated_at)}</div>}
                       {a.previous_key_valid_until && (
-                        <div className="hint-text" style={{ fontSize: 11 }}>{t("identity.old_valid_until", "The previous key works until")} {fmt(a.previous_key_valid_until)}</div>
+                        <div className="hint-text" style={{ fontSize: 12 }}>{t("identity.old_valid_until", "The previous key works until")} {fmt(a.previous_key_valid_until)}</div>
                       )}
                     </td>
                     <td style={{ fontSize: 12 }}>{fmt(a.key_last_used_at)}</td>
@@ -330,7 +330,7 @@ export default function AgentIdentityPage() {
                           <span className={`pill ${egress[a.agent_id].verdict === "confined" ? "pill-low" : "pill-critical"}`}>
                             {t(`identity.egress_${egress[a.agent_id].verdict}`, egress[a.agent_id].verdict)}
                           </span>
-                          <div className="hint-text" style={{ fontSize: 11 }}>{fmt(egress[a.agent_id].reported_at)}</div>
+                          <div className="hint-text" style={{ fontSize: 12 }}>{fmt(egress[a.agent_id].reported_at)}</div>
                         </>
                       ) : (
                         <span className="hint-text">{t("identity.egress_unchecked", "not checked")}</span>

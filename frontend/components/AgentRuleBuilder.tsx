@@ -17,11 +17,11 @@ interface Row {
 }
 
 // what each rule does, in plain words (translated)
-const RULE_META: { kind: RuleKind; icon: string }[] = [
-  { kind: "deny_tools", icon: "🚫" },
-  { kind: "require_approval_tools", icon: "⏸️" },
-  { kind: "allow_only_tools", icon: "✅" },
-  { kind: "deny_action_types", icon: "⛔" },
+const RULE_META: { kind: RuleKind }[] = [
+  { kind: "deny_tools" },
+  { kind: "require_approval_tools" },
+  { kind: "allow_only_tools" },
+  { kind: "deny_action_types" },
 ];
 
 // ---- ASI02: argument rules (components/ArgumentRulesEditor.tsx) ----
@@ -102,11 +102,10 @@ export function AgentRuleBuilder({
       )}
 
       {rows.map((row, i) => {
-        const meta = RULE_META.find((m) => m.kind === row.kind)!;
         return (
-          <div key={i} style={{ border: "1px solid var(--border,#e5e7eb)", borderRadius: 8, padding: 12, marginBottom: 10 }}>
+          <div key={i} style={{ border: "1px solid var(--border,#e5e7eb)", borderRadius: "var(--radius)", padding: 12, marginBottom: 10 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-              <strong style={{ fontSize: 14 }}>{meta.icon} {t(`rulebuilder.kind_${row.kind}`)}</strong>
+              <strong style={{ fontSize: 14 }}>{t(`rulebuilder.kind_${row.kind}`)}</strong>
               <button type="button" className="btn btn-sm" onClick={() => removeRow(i)} style={{ padding: "2px 8px" }}
                       aria-label={t("rulebuilder.remove", "Remove")}>✕</button>
             </div>
@@ -125,7 +124,7 @@ export function AgentRuleBuilder({
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
         {RULE_META.filter((m) => !usedKinds.has(m.kind)).map((m) => (
           <button key={m.kind} type="button" className="btn btn-sm" onClick={() => addRow(m.kind)}>
-            + {m.icon} {t(`rulebuilder.kind_${m.kind}`)}
+            + {t(`rulebuilder.kind_${m.kind}`)}
           </button>
         ))}
       </div>
@@ -135,11 +134,11 @@ export function AgentRuleBuilder({
         {taskFrom === null ? (
           <button type="button" className="btn btn-sm"
                   onClick={() => setTaskFrom({ patterns: "", roles: ["admin"], emails: "", effect: "deny" })}>
-            + 👤 {t("rulebuilder.kind_task_from")}
+            + {t("rulebuilder.kind_task_from")}
           </button>
         ) : (
-          <fieldset style={{ border: "1px solid var(--border,#e5e7eb)", borderRadius: 8, padding: 12 }}>
-            <legend style={{ fontSize: 14, fontWeight: 600 }}>👤 {t("rulebuilder.kind_task_from")}</legend>
+          <fieldset style={{ border: "1px solid var(--border,#e5e7eb)", borderRadius: "var(--radius)", padding: 12 }}>
+            <legend style={{ fontSize: 14, fontWeight: 600 }}>{t("rulebuilder.kind_task_from")}</legend>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button type="button" className="btn btn-sm" onClick={() => setTaskFrom(null)} style={{ padding: "2px 8px" }}
                       aria-label={t("rulebuilder.remove", "Remove")}>✕</button>

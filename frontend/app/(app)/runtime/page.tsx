@@ -902,12 +902,12 @@ export default function RuntimePage() {
                         <strong>{s.name}</strong>
                         {revoked && <div><span className="pill pill-critical">{t("rt.sensors.revoked")}</span></div>}
                         {!revoked && !s.enabled && <div><span className="pill pill-neutral">{t("rt.disabled")}</span></div>}
-                        <div className="hint-text mono" style={{ fontSize: 11 }}>{s.key_prefix}…</div>
+                        <div className="hint-text mono" style={{ fontSize: 12 }}>{s.key_prefix}…</div>
                       </td>
                       <td data-label={t("rt.sensors.host")} className="mono ag-small">{s.hostname ?? "—"}</td>
                       <td data-label={t("rt.sensors.version")} className="ag-small">
                         {s.version ?? "—"}
-                        {s.kernel && <div className="hint-text" style={{ fontSize: 11 }}>{s.kernel}</div>}
+                        {s.kernel && <div className="hint-text" style={{ fontSize: 12 }}>{s.kernel}</div>}
                       </td>
                       <td data-label={t("rt.sensors.enforcing")}>
                         {s.enforcing === null ? <span className="hint-text">—</span> : (
@@ -919,10 +919,10 @@ export default function RuntimePage() {
                       <td data-label={t("rt.sensors.hooks")} className="ag-small">
                         {s.hooks && s.hooks.length > 0 ? s.hooks.length : "—"}
                         {s.warnings && s.warnings.length > 0 && (
-                          <div className="hint-text" style={{ fontSize: 11 }} title={s.warnings.join("\n")}>⚠ {s.warnings.length}</div>
+                          <div className="hint-text" style={{ fontSize: 12 }} title={s.warnings.join("\n")}>⚠ {s.warnings.length}</div>
                         )}
                         {s.errors && s.errors.length > 0 && (
-                          <div className="hint-text" style={{ fontSize: 11, color: "var(--danger, #c0392b)" }} title={s.errors.join("\n")}>✕ {s.errors.length}</div>
+                          <div className="hint-text" style={{ fontSize: 12, color: "var(--danger, #c0392b)" }} title={s.errors.join("\n")}>✕ {s.errors.length}</div>
                         )}
                       </td>
                       <td data-label={t("rt.sensors.last_seen")} className="ag-period">
@@ -954,7 +954,7 @@ export default function RuntimePage() {
                         <td colSpan={7} style={{ padding: "14px 20px 18px 52px" }}>
                           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                             <div>
-                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
+                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
                                 {t("rt.sensors.hooks_list")}
                               </div>
                               {s.hooks && s.hooks.length > 0
@@ -965,7 +965,7 @@ export default function RuntimePage() {
                             </div>
 
                             <div>
-                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
+                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
                                 ⚠ {t("rt.sensors.warnings_list")}
                               </div>
                               {s.warnings && s.warnings.length > 0
@@ -976,7 +976,7 @@ export default function RuntimePage() {
                             </div>
 
                             <div>
-                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55, color: s.errors && s.errors.length > 0 ? "var(--danger, #c0392b)" : undefined }}>
+                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55, color: s.errors && s.errors.length > 0 ? "var(--danger, #c0392b)" : undefined }}>
                                 ✕ {t("rt.sensors.errors_list")}
                               </div>
                               {s.errors && s.errors.length > 0
@@ -987,7 +987,7 @@ export default function RuntimePage() {
                             </div>
 
                             <div>
-                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
+                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
                                 {t("rt.sensors.runtime_section")}
                               </div>
                               <div style={{ display: "flex", gap: 18, flexWrap: "wrap", fontSize: 12 }}>
@@ -1026,7 +1026,7 @@ export default function RuntimePage() {
                             </div>
 
                             <div>
-                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
+                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
                                 {t("rt.sensors.workloads_snapshot")}
                               </div>
                               {sensorWorkloads[s.id] === undefined || sensorWorkloads[s.id] === null ? (
@@ -1072,7 +1072,7 @@ export default function RuntimePage() {
                             </div>
 
                             <div>
-                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
+                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
                                 {t("rt.sensors.commands_section")}
                               </div>
 
@@ -1132,14 +1132,14 @@ export default function RuntimePage() {
                                               </button>
                                             )}
                                             {c.error && (
-                                              <span style={{ color: "var(--danger, #c0392b)", fontSize: 11 }}>{c.error}</span>
+                                              <span style={{ color: "var(--danger, #c0392b)", fontSize: 12 }}>{c.error}</span>
                                             )}
                                           </td>
                                         </tr>
                                         {showCommandResult[c.id] && c.result && (
                                           <tr>
                                             <td colSpan={5} style={{ padding: "4px 8px" }}>
-                                              <pre className="mono" style={{ fontSize: 11, lineHeight: 1.5, maxHeight: 320, overflow: "auto", margin: 0, padding: 8 }}>
+                                              <pre className="mono" style={{ fontSize: 12, lineHeight: 1.5, maxHeight: 320, overflow: "auto", margin: 0, padding: 8 }}>
                                                 {JSON.stringify(c.result, null, 2)}
                                               </pre>
                                             </td>
@@ -1153,7 +1153,7 @@ export default function RuntimePage() {
                             </div>
 
                             <div>
-                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
+                              <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.6, opacity: 0.55 }}>
                                 {t("rt.sensors.activity_section")}
                               </div>
                               <SensorActivity sensor={s} />
@@ -1298,7 +1298,7 @@ export default function RuntimePage() {
                       <td data-label={t("rt.patterns")} className="mono ag-small">
                         {w.cgroup_patterns.map((p) => <div key={p}>{p}</div>)}
                         {w.run_as_users.length > 0 && (
-                          <div className="hint-text" style={{ fontSize: 11 }}>{t("rt.as_users", { list: w.run_as_users.join(", ") })}</div>
+                          <div className="hint-text" style={{ fontSize: 12 }}>{t("rt.as_users", { list: w.run_as_users.join(", ") })}</div>
                         )}
                       </td>
                       <td data-label={t("rt.allow")} className="mono ag-small">
@@ -1310,7 +1310,7 @@ export default function RuntimePage() {
                           </div>
                         ))}
                         {w.ingress_allow.length > 0 && (
-                          <div className="hint-text" style={{ fontSize: 11 }}>
+                          <div className="hint-text" style={{ fontSize: 12 }}>
                             {t("rt.ingress_summary", { count: w.ingress_allow.length })}
                           </div>
                         )}
@@ -1378,7 +1378,7 @@ export default function RuntimePage() {
                     <td data-label={t("rt.destination")} className="mono ag-small">{dest(v)}</td>
                     <td data-label={t("rt.process")} className="ag-small">
                       <span className="mono">{v.comm ?? "?"}</span>
-                      {v.cgroup && <div className="hint-text mono" style={{ fontSize: 11, wordBreak: "break-all" }}>{v.cgroup}</div>}
+                      {v.cgroup && <div className="hint-text mono" style={{ fontSize: 12, wordBreak: "break-all" }}>{v.cgroup}</div>}
                     </td>
                     <td data-label={t("rt.count")}>{v.count}</td>
                   </tr>

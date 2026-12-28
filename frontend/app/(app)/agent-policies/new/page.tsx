@@ -105,7 +105,7 @@ export default function NewAgentPolicyPage() {
               {/* mode toggle */}
               <div className="field">
                 <label>{t("agent_policies.rules")}</label>
-                <div style={{ display: "inline-flex", gap: 4, marginBottom: 12, border: "1px solid var(--border)", borderRadius: 8, padding: 3 }}>
+                <div style={{ display: "inline-flex", gap: 4, marginBottom: 12, border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: 3 }}>
                   <button type="button" onClick={() => switchMode("visual")}
                     className="btn btn-sm" style={{ background: mode === "visual" ? "var(--bg-app)" : "transparent" }}>
                     {t("rulebuilder.mode_visual")}

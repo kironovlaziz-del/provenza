@@ -52,6 +52,8 @@ export function SetupChecklist({ always = false }: { always?: boolean } = {}) {
   const alert = needsDashboard(coverage?.summary);
   if (complete && !always && !alert) return null;
   const left = items.filter((i) => !i.done && !i.optional).length;
+  // one main button: the next step; the others wait their turn
+  const next = (items.find((i) => !i.done && !i.optional) ?? items.find((i) => !i.done))?.key;
 
   function fold(next: boolean) {
     setFolded(next);
@@ -84,7 +86,7 @@ export function SetupChecklist({ always = false }: { always?: boolean } = {}) {
                         {!i.done && <div className="hint-text">{t(`setup.${i.key}_hint`)}</div>}
                       </td>
                       <td className="u-nowrap" style={{ textAlign: "right" }}>
-                        {!i.done && <Link className="btn btn-sm btn-primary" href={i.href}>{t("setup.go")}</Link>}
+                        {!i.done && <Link className={`btn btn-sm${i.key === next ? " btn-primary" : ""}`} href={i.href}>{t("setup.go")}</Link>}
                       </td>
                     </tr>
                   ))}
@@ -129,7 +131,7 @@ function Coverage({ items, summary }: { items: CoverageItem[]; summary: Coverage
                     )}
                   </td>
                   <td className="u-nowrap" style={{ textAlign: "right" }}>
-                    {i.state !== "ok" && <Link className="btn btn-sm btn-primary" href={i.href}>{t("setup.go")}</Link>}
+                    {i.state !== "ok" && <Link className="btn btn-sm" href={i.href}>{t("setup.go")}</Link>}
                   </td>
                 </tr>
               );

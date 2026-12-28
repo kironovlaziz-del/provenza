@@ -16,20 +16,38 @@
   --accent: #2451d9;
   --accent-dim: #e9eefb;
   --accent-hover: #1c3fb0;
+  /* a button's fill (white text on it) and the accent as text: both at least
+     4.5:1 in each theme */
+  --accent-fill: #2451d9;
+  --accent-text: #2451d9;
+  --danger-fill: #b82f29;
 
-  --risk-low: #2f9e63;
+  --risk-low: #1f7a4a;
   --risk-low-bg: #e7f6ee;
-  --risk-medium: #a9760a;
+  --risk-medium: #865c05;
   --risk-medium-bg: #fbf1dc;
-  --risk-high: #c1541a;
+  --risk-high: #a94612;
   --risk-high-bg: #fbe9df;
-  --risk-critical: #c1352f;
+  --risk-critical: #b82f29;
   --risk-critical-bg: #fbe4e2;
 
-  --status-neutral: #676b76;
+  --status-neutral: #5d616c;
   --status-neutral-bg: #ececee;
 
-  --radius: 4px;
+  --radius: 6px;
+
+  /* text sizes: labels and pills, secondary text, body */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  /* the page's widest line; every page uses the same */
+  --page-w: 1680px;
+  --tab-on: #ffffff;
+
+  /* names some components use for the same colours */
+  --danger: var(--risk-critical);
+  --ok: var(--risk-low);
+  --warn: var(--risk-medium);
 }
 
 * {
@@ -60,6 +78,12 @@ textarea {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+input,
+select,
+textarea {
+  font-size: var(--fs-sm);
 }
 
 .mono {
@@ -197,7 +221,7 @@ textarea {
 }
 
 .topbar h1 {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
   margin: 0;
 }
@@ -205,7 +229,7 @@ textarea {
 .content {
   padding: 24px;
   width: 100%;
-  max-width: 100%;
+  max-width: var(--page-w);
   box-sizing: border-box;
 }
 
@@ -232,7 +256,7 @@ textarea {
 }
 
 .panel-header h2 {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   margin: 0;
 }
@@ -256,15 +280,15 @@ textarea {
 }
 
 .stat-label {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .stat-value {
-  font-family: var(--font-geist-mono), monospace;
   font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
   margin-top: 6px;
 }
 
@@ -275,10 +299,8 @@ table {
 
 th {
   text-align: left;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   font-weight: 500;
   padding: 8px 18px;
   border-bottom: 1px solid var(--border);
@@ -316,10 +338,10 @@ tbody tr.clickable:hover {
 
 .pill {
   display: inline-block;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
   padding: 2px 8px;
-  border-radius: 3px;
+  border-radius: 4px;
   white-space: nowrap;
   line-height: 1.6;
 }
@@ -346,19 +368,23 @@ tbody tr.clickable:hover {
 }
 .pill-accent {
   background: var(--accent-dim);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-height: 34px;
   border: 1px solid var(--border-strong);
   background: var(--bg-panel);
   color: var(--text-primary);
-  padding: 7px 14px;
+  padding: 6px 14px;
   border-radius: var(--radius);
   font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
   cursor: pointer;
 }
 
@@ -372,8 +398,8 @@ tbody tr.clickable:hover {
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: #fff;
 }
 
@@ -383,8 +409,8 @@ tbody tr.clickable:hover {
 }
 
 .btn-danger {
-  background: var(--risk-critical);
-  border-color: var(--risk-critical);
+  background: var(--danger-fill);
+  border-color: var(--danger-fill);
   color: #fff;
 }
 
@@ -393,8 +419,9 @@ tbody tr.clickable:hover {
 }
 
 .btn-sm {
-  padding: 4px 10px;
-  font-size: 12px;
+  min-height: 30px;
+  padding: 4px 11px;
+  font-size: var(--fs-sm);
 }
 
 .field {
@@ -405,7 +432,7 @@ tbody tr.clickable:hover {
 }
 
 .field label {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 
@@ -462,14 +489,14 @@ tbody tr.clickable:hover {
 /* a name in an agent's rights that its gateways will not show it */
 .warn-text {
   color: var(--risk-medium);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   margin: 4px 0 0;
 }
 .tool-names-hint p { overflow-wrap: anywhere; }
 
 .hint-text {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   margin-top: 4px;
 }
 
@@ -478,22 +505,52 @@ tbody tr.clickable:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-sidebar);
+  padding: 32px 16px;
+  background: var(--bg-app);
+}
+
+.auth-column {
+  width: 100%;
+  max-width: 400px;
+}
+
+.auth-shell > .auth-card {
+  width: 100%;
+  max-width: 400px;
+}
+
+.auth-logo {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
 }
 
 .auth-card {
-  width: 360px;
   background: var(--bg-panel);
-  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-radius: 10px;
   padding: 28px;
 }
 
-.auth-brand {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
+.auth-foot {
+  margin-top: 16px;
+  display: grid;
+  gap: 12px;
 }
+
+/* the wordmark on a light page (the console's bar stays dark in both themes) */
+:root[data-theme="light"] .auth-logo { --logo-a: #0e7490; --logo-b: #47607f; }
+.lang-switcher-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.lang-switcher-row .lang-switcher-label { margin: 0; font-size: var(--fs-sm); }
+.lang-switcher-row .lang-switcher-light { width: auto; margin: 0; padding-top: 5px; padding-bottom: 5px; }
+
+.ext-banner { font-size: var(--fs-sm); color: var(--text-muted); }
+.ext-banner summary { display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; list-style: none; }
+.ext-banner summary::-webkit-details-marker { display: none; }
+.ext-banner summary:hover { color: var(--text-primary); }
+.ext-banner[open] { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-panel); }
+.ext-banner[open] summary { justify-content: flex-start; color: var(--text-primary); font-weight: 600; }
+.ext-banner p { margin: 8px 0; }
 
 .auth-title {
   font-size: 19px;
@@ -509,7 +566,7 @@ tbody tr.clickable:hover {
 }
 
 .auth-switch a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 
@@ -520,7 +577,7 @@ tbody tr.clickable:hover {
 }
 
 .breadcrumb a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 
@@ -722,7 +779,7 @@ tbody tr.clickable:hover {
 
 .field-error {
   color: var(--risk-critical);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   margin-top: 2px;
 }
 
@@ -761,7 +818,7 @@ tbody tr.clickable:hover {
 
 /* Hard override for the light variant when both classes are present */
 .lang-switcher.lang-switcher-light {
-  background: var(--bg-panel);
+  background-color: var(--bg-panel);
   color: var(--text-primary);
   border-color: var(--border-strong);
   font-family: inherit;
@@ -787,7 +844,7 @@ tbody tr.clickable:hover {
 /* Selected option — accent color, still readable */
 .lang-switcher.lang-switcher-light option:checked {
   background: var(--accent-dim);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Optional small label above the switcher */
@@ -1174,7 +1231,7 @@ tbody tr.clickable:hover {
   .audit-console .ac-head > span:last-child { display: none; }
   .audit-console .ac-row .ac-sum { grid-column: 2 / -1; color: var(--ac-muted); padding-bottom: 2px; }
 }
-.audit-console .ac-sum { color: var(--ac-text); opacity: 0.85; }
+.audit-console .ac-sum { color: var(--ac-text); }
 .audit-console .ac-act { font-weight: 600; }
 .audit-console .ac-good, .audit-console .ac-ok { color: var(--ac-good); }
 .audit-console .ac-bad { color: var(--ac-bad); }
@@ -1241,15 +1298,12 @@ tbody tr.clickable:hover {
 }
 
 /* ---------- Agent page (agents/[id]) ---------- */
-.agent-page { max-width: 1200px; }
 .agent-page .ag-label {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   margin-bottom: 6px;
 }
-.agent-page .ag-small { font-size: 12px; margin: 0; }
+.agent-page .ag-small { font-size: var(--fs-sm); margin: 0; }
 .agent-page .ag-stack { display: grid; gap: 16px; }
 .agent-page .ag-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .agent-page .ag-hero {
@@ -1265,8 +1319,8 @@ tbody tr.clickable:hover {
 .agent-page .ag-hero-badges { display: flex; gap: 6px; flex-wrap: wrap; }
 .agent-page .ag-desc { margin: 10px 0 0; color: var(--text-muted); font-size: 13px; }
 .agent-page .ag-facts { display: flex; gap: 28px; margin: 0; }
-.agent-page .ag-facts dt { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.agent-page .ag-facts dd { margin: 4px 0 0; font-family: var(--font-geist-mono), monospace; font-size: 15px; }
+.agent-page .ag-facts dt { font-size: var(--fs-xs); color: var(--text-muted); }
+.agent-page .ag-facts dd { margin: 4px 0 0; font-size: 15px; font-variant-numeric: tabular-nums; }
 .agent-page .ag-banner { margin: 0 0 16px; }
 .agent-page .ag-grid {
   display: grid;
@@ -1276,6 +1330,7 @@ tbody tr.clickable:hover {
 }
 .agent-page .ag-grid > .panel { min-width: 0; }
 .agent-page .ag-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-page .ag-chips .pill { font-family: var(--font-geist-mono), monospace; font-weight: 400; }
 .agent-page .ag-code {
   display: block;
   font-family: var(--font-geist-mono), monospace;
@@ -1294,7 +1349,7 @@ tbody tr.clickable:hover {
   border-radius: var(--radius);
   background: var(--risk-critical-bg);
 }
-.agent-page .ag-details summary { cursor: pointer; font-size: 12px; color: var(--accent); margin-bottom: 6px; }
+.agent-page .ag-details summary { cursor: pointer; font-size: 12px; color: var(--accent-text); margin-bottom: 6px; }
 .agent-page .ag-section { margin-bottom: 16px; }
 .agent-page .ag-table-wrap { overflow-x: auto; }
 .agent-page .ag-table-wrap td { vertical-align: top; }
@@ -1354,7 +1409,7 @@ tbody tr.clickable:hover {
 }
 .agent-page .ks-level:hover { border-color: var(--border-strong); }
 .agent-page .ks-level.active { border-color: var(--risk-critical); box-shadow: inset 0 0 0 1px var(--risk-critical); }
-.agent-page .ks-level .ks-step { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.agent-page .ks-level .ks-step { font-size: var(--fs-xs); color: var(--text-muted); }
 .agent-page .ks-level .ks-what { font-size: 12px; color: var(--text-muted); }
 .agent-page .ks-event {
   display: grid; gap: 6px; padding: 12px 14px; margin-bottom: 10px;
@@ -1362,7 +1417,7 @@ tbody tr.clickable:hover {
 }
 .agent-page .ks-event-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .agent-page .ks-event-head .ag-row-actions { margin-left: auto; min-width: 0; }
-.agent-page .ag-edit-tools { align-self: flex-start; }
+.agent-page .ag-edit-tools { align-self: flex-start; justify-self: start; }
 .agent-page .ag-tools-edit { flex: 1; min-width: 0; }
 .agent-page .ag-tools-edit input { width: 100%; }
 .agent-page .ag-tools-actions { display: flex; gap: 8px; margin-top: 8px; }
@@ -1407,17 +1462,21 @@ tbody tr.clickable:hover {
   --border-strong: #4a4e5a;
   --accent: #3987e5;
   --accent-dim: #1e2a4a;
-  --accent-hover: #5a9cf0;
+  --accent-hover: #2460b3;
+  --accent-fill: #2a6fcb;
+  --accent-text: #6aa9ff;
+  --danger-fill: #cf3a33;
   --risk-low: #3fb950;
   --risk-low-bg: rgba(63, 185, 80, 0.14);
   --risk-medium: #d29922;
   --risk-medium-bg: rgba(210, 153, 34, 0.14);
   --risk-high: #f0883e;
   --risk-high-bg: rgba(240, 136, 62, 0.14);
-  --risk-critical: #f85149;
+  --risk-critical: #ff6b61;
   --risk-critical-bg: rgba(248, 81, 73, 0.14);
   --status-neutral: #98a2b3;
   --status-neutral-bg: rgba(152, 162, 179, 0.14);
+  --tab-on: #343741;
 }
 
 /* Form controls and generic surfaces in dark mode: many pages set them by
@@ -1436,7 +1495,7 @@ tbody tr.clickable:hover {
 :root:not([data-theme="light"]) tr:hover td { background-color: rgba(255, 255, 255, 0.02); }
 :root:not([data-theme="light"]) code,
 :root:not([data-theme="light"]) pre { background-color: #16171c; color: #c9d1d9; border-color: var(--border); }
-:root:not([data-theme="light"]) a:not(.sidebar-link):not(.btn):not(.sidebar-icon-link):not(.appbar-tab):not(.appbar-icon):not(.appbar-stop):not(.appbar-protect):not(.appbar-brand):not(.appbar-menu-link):not(.hub-card) { color: #6aa9ff; }
+:root:not([data-theme="light"]) a:not(.sidebar-link):not(.btn):not(.sidebar-icon-link):not(.appbar-tab):not(.appbar-icon):not(.appbar-stop):not(.appbar-protect):not(.appbar-brand):not(.appbar-menu-link):not(.hub-card):not(.section-tab) { color: #6aa9ff; }
 :root:not([data-theme="light"]) ::-webkit-scrollbar { width: 10px; height: 10px; }
 :root:not([data-theme="light"]) ::-webkit-scrollbar-thumb { background: #3a3d47; border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
 :root:not([data-theme="light"]) ::-webkit-scrollbar-track { background: transparent; }
@@ -1511,21 +1570,29 @@ button.sidebar-section:hover { background: var(--bg-sidebar-hover); color: var(-
 .sidebar.narrow .sidebar-footer { padding: 10px 6px; }
 /* ==== end provenza-ui ==== */
 
-/* Tabs (components/Tabs.tsx) */
+/* Tabs inside a page (components/Tabs.tsx). The section's pages are the
+   underlined tabs under the title; these are one group of buttons, so the two
+   levels do not look alike. */
 .tabs {
   display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-app);
+  border: 1px solid var(--border);
+  border-radius: 8px;
   margin-bottom: 16px;
   overflow-x: auto;
 }
 .tab {
   background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 8px 14px;
+  border: 0;
+  border-radius: 5px;
+  padding: 6px 14px;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
   color: var(--text-muted);
   cursor: pointer;
   white-space: nowrap;
@@ -1537,13 +1604,14 @@ button.sidebar-section:hover { background: var(--bg-sidebar-hover); color: var(-
   color: var(--text-primary);
 }
 .tab-active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--tab-on);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
+.panel-header .tabs { margin-bottom: 0; }
 .tab-badge {
   background: var(--accent-dim);
-  color: var(--accent);
+  color: var(--accent-text);
   border-radius: 10px;
   padding: 0 7px;
   font-size: 12px;
@@ -1626,7 +1694,7 @@ button.sidebar-section:hover { background: var(--bg-sidebar-hover); color: var(-
   color: var(--text-primary);
 }
 .section-tab.active {
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom-color: var(--accent);
   font-weight: 600;
 }
@@ -1835,7 +1903,7 @@ button.section-tab {
   color: var(--text-inverse-muted); text-decoration: none; font-size: 14px; font-weight: 500; white-space: nowrap; }
 .appbar-tab:hover { color: var(--text-inverse); background: var(--bg-sidebar-hover); }
 .appbar-tab.active { color: #fff; background: var(--bg-sidebar-active); }
-.appbar-badge { background: var(--risk-critical, #c1352f); color: #fff; border-radius: 10px; padding: 0 6px;
+.appbar-badge { background: var(--danger-fill); color: #fff; border-radius: 10px; padding: 0 6px;
   font-size: 11px; line-height: 17px; font-weight: 600; }
 .appbar-space { flex: 1; }
 .appbar-search { display: inline-flex; align-items: center; gap: 8px; background: var(--bg-sidebar-hover);
@@ -1998,7 +2066,7 @@ a.btn, a.btn:hover { text-decoration: none; }
 }
 
 /* Shadow AI: who visited a sighting */
-.link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-text); cursor: pointer; text-align: left; }
 .link-button:hover { text-decoration: underline; }
 tr.sub-row > td { background: var(--bg-app); }
 .sighting-people { padding: 4px 0; max-width: 760px; }
@@ -2029,7 +2097,7 @@ tr.sub-row > td { background: var(--bg-app); }
 .wizard-tool:hover { border-color: var(--accent); }
 .wizard-tool input { width: auto; margin: 0; }
 .wizard-tool .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; }
-.wizard-more > summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.wizard-more > summary { cursor: pointer; color: var(--accent-text); font-size: 13px; }
 
 /* ---------------------------------------------------------------- shadow AI: what works */
 .shadow-sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -2039,3 +2107,71 @@ tr.sub-row > td { background: var(--bg-app); }
 .shadow-source-text { flex: 1; min-width: 0; }
 .shadow-source-text small { display: block; color: var(--text-muted); font-size: 12.5px; line-height: 1.45; margin-top: 2px; }
 .shadow-sources .btn { flex: none; }
+
+/* ---------------------------------------------------------------- one look for controls
+   :where() keeps these at zero weight: a class or a style of its own wins. */
+:where(.content, .dialog) :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"]), select, textarea) {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  background-color: var(--bg-panel);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  max-width: 100%;
+}
+:where(.content, .dialog) :where(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: var(--accent);
+}
+:where(a, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.content select:not([multiple]),
+.dialog select:not([multiple]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='none' stroke='%238a909c' stroke-width='1.5' d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 28px;
+}
+
+/* In a table's row an action repeats as many times as there are rows: the
+   button is quiet there. A form that opens in a row keeps its submit button. */
+td .btn-danger:not([type="submit"]) {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--risk-critical);
+}
+td .btn-danger:not([type="submit"]):hover {
+  background: var(--risk-critical-bg);
+  border-color: var(--risk-critical);
+  opacity: 1;
+}
+
+td button.btn-primary:not([type="submit"]) {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--accent-text);
+}
+td button.btn-primary:not([type="submit"]):hover {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+}
+@media (min-width: 1000px) {
+  td > .u-btn-row { flex-wrap: nowrap; }
+}
+
+/* reading width for the text that explains a page or a panel */
+.content > .hint-text,
+.panel-body > .hint-text { max-width: 900px; }
+.content > .hint-text { margin-top: 0; margin-bottom: 16px; }
+
+/* on a wide screen the title's buttons and "More" end where the page ends */
+.topbar,
+.section-tabs { padding-right: max(24px, calc(100% - var(--page-w) + 24px)); }
+@media (max-width: 760px) {
+  .topbar { height: auto; min-height: 56px; flex-wrap: wrap; gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+  .topbar > div { flex-wrap: wrap; }
+}

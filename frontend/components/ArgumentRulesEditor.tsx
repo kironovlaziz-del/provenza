@@ -113,14 +113,14 @@ export function ArgumentRulesEditor({ rows, onChange, disabled = false }: {
 
   return (
     <div>
-      <strong style={{ fontSize: 14 }}>🎯 {t("rulebuilder.args_title", "Argument constraints")}</strong>
+      <strong style={{ fontSize: 14 }}>{t("rulebuilder.args_title", "Argument constraints")}</strong>
       <p className="hint-text" style={{ fontSize: 12, margin: "4px 0 10px" }}>
         {t("rulebuilder.args_hint",
           "Limit WHAT a tool may be called with. A missing argument counts as a violation; for lists every element must comply.")}
       </p>
 
       {rows.map((row, i) => (
-        <div key={i} style={{ border: "1px solid var(--border,#e5e7eb)", borderRadius: 8, padding: 12, marginBottom: 10 }}>
+        <div key={i} style={{ border: "1px solid var(--border,#e5e7eb)", borderRadius: "var(--radius)", padding: 12, marginBottom: 10 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
             <div className="field" style={{ margin: 0 }}>
               <label>{t("rulebuilder.args_tool", "Tool")}</label>
@@ -169,7 +169,7 @@ export function ArgumentRulesEditor({ rows, onChange, disabled = false }: {
       {!disabled && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           <button type="button" className="btn btn-sm" onClick={() => onChange([...rows, { ...EMPTY_ARG_ROW }])}>
-            + 🎯 {t("rulebuilder.args_add", "Add constraint")}
+            + {t("rulebuilder.args_add", "Add constraint")}
           </button>
           {ARG_PRESETS.map((p) => (
             <button key={p.key} type="button" className="btn btn-sm" onClick={() => onChange([...rows, { ...p.row }])}>

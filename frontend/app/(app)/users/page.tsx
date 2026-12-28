@@ -259,15 +259,7 @@ export default function UsersPage() {
                           onChange={(e) =>
                             handleRoleChange(u.id, e.target.value as UserRole)
                           }
-                          style={{
-                            border: "1px solid var(--border-strong)",
-                            borderRadius: 4,
-                            padding: "4px 8px",
-                            background: "var(--bg-panel)",
-                            fontSize: 13,
-                            width: "100%",
-                            minWidth: 110,
-                          }}
+                          style={{ width: "100%", minWidth: 110 }}
                         >
                           {ROLES.map((r) => (
                             <option key={r} value={r}>

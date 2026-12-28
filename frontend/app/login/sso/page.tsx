@@ -8,12 +8,15 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/lib/auth";
 import { translateApiError } from "@/lib/errors";
+import { applyTheme, loadTheme } from "@/lib/theme";
 
 export default function SsoLandingPage() {
   const { completeSso } = useAuth();
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const done = useRef(false);
+
+  useEffect(() => { applyTheme(loadTheme()); }, []);
 
   useEffect(() => {
     if (done.current) return;

@@ -41,7 +41,7 @@ function Signals({ ev }: { ev: NonNullable<FoundAgentT["evidence"]> }) {
     ev.env_keys?.length ? t("found.sig_env", { keys: ev.env_keys.join(", ") }) : null,
   ].filter(Boolean);
   return (
-    <div style={{ fontSize: 11, marginTop: 4 }}>
+    <div style={{ fontSize: 12, marginTop: 4 }}>
       {ev.confidence && (
         <span className={`pill ${ev.confidence === "high" ? "pill-medium" : "pill-neutral"}`} style={{ marginRight: 6 }}
           title={t(`found.confidence_why_${ev.confidence}`)}>
@@ -160,7 +160,7 @@ export default function AgentsFoundPage() {
                   <tr key={f.id}>
                     <td data-label={t("found.col_agent")}>
                       <div style={{ fontWeight: 600 }}>{f.name}</div>
-                      <div className="hint-text" style={{ fontSize: 11 }}>
+                      <div className="hint-text" style={{ fontSize: 12 }}>
                         {[f.vendor, t(`found.category_${f.category}`, f.category)].filter(Boolean).join(" · ")}
                         {f.evidence?.process_name ? ` · ${f.evidence.process_name}` : ""}
                       </div>
@@ -168,7 +168,7 @@ export default function AgentsFoundPage() {
                     </td>
                     <td data-label={t("found.col_device")}>
                       <Link href={`/devices?focus=${f.device_id}`} className="mono" style={{ fontSize: 12 }}>{f.device_host}</Link>
-                      {f.device_user && <div className="hint-text" style={{ fontSize: 11 }}>{f.device_user}</div>}
+                      {f.device_user && <div className="hint-text" style={{ fontSize: 12 }}>{f.device_user}</div>}
                     </td>
                     <td data-label={t("found.col_risk")}>
                       <span className={`pill ${riskPill(f.risk_score)}`}>
@@ -177,7 +177,7 @@ export default function AgentsFoundPage() {
                     </td>
                     <td data-label={t("found.col_seen")} style={{ fontSize: 12 }}>
                       <div title={new Date(f.last_seen_at).toLocaleString(i18n.language)}>{ago(f.last_seen_at, i18n.language)}</div>
-                      <div className="hint-text" style={{ fontSize: 11 }}>
+                      <div className="hint-text" style={{ fontSize: 12 }}>
                         {t("found.first_seen", { when: new Date(f.first_seen_at).toLocaleDateString(i18n.language) })}
                         {f.seen_count > 1 ? ` · ×${f.seen_count}` : ""}
                       </div>
@@ -185,7 +185,7 @@ export default function AgentsFoundPage() {
                     <td data-label={t("found.col_status")}>
                       <span className={`pill ${STATUS_PILL[f.status]}`}>{t(`found.status_${f.status}`)}</span>
                       {f.registered_agent && (
-                        <div style={{ fontSize: 11, marginTop: 4 }}>
+                        <div style={{ fontSize: 12, marginTop: 4 }}>
                           <Link href={`/agents/${f.registered_agent.id}`}>{f.registered_agent.name}</Link>
                         </div>
                       )}

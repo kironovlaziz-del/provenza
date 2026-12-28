@@ -255,7 +255,7 @@ export default function DomainCatalogPage() {
                           disabled={busyId === entry.id}
                           onClick={() => handleStatusChange(entry, "blocked")}
                           title={t("domain_catalog.action_block")}
-                          style={{ padding: "3px 10px", fontSize: 12, color: "#dc2626", borderColor: "#dc2626" }}
+                          style={{ padding: "3px 10px", fontSize: 12, color: "var(--risk-critical)", borderColor: "var(--risk-critical)" }}
                         >
                           {t("domain_catalog.action_block")}
                         </button>
@@ -266,7 +266,7 @@ export default function DomainCatalogPage() {
                           disabled={busyId === entry.id}
                           onClick={() => handleStatusChange(entry, "allowed")}
                           title={t("domain_catalog.action_allow")}
-                          style={{ padding: "3px 10px", fontSize: 12, color: "#2f9e63", borderColor: "#2f9e63" }}
+                          style={{ padding: "3px 10px", fontSize: 12, color: "var(--risk-low)", borderColor: "var(--risk-low)" }}
                         >
                           {t("domain_catalog.action_allow")}
                         </button>

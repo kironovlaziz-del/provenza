@@ -146,7 +146,7 @@ export function TrendChart({
 
   const axisProps = {
     stroke: "var(--text-muted)",
-    fontSize: 11,
+    fontSize: 12,
     tickLine: false,
     axisLine: false,
   } as const;

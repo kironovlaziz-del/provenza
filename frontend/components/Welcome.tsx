@@ -340,7 +340,7 @@ export function Welcome() {
               <span className="wl-eyebrow" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                 <span className="wl-dot" />{t("welcome.feed_title")}
               </span>
-              <span style={{ fontSize: 11, color: "var(--wl-dim)" }}>{t("welcome.feed_example")}</span>
+              <span style={{ fontSize: 12, color: "var(--wl-dim)" }}>{t("welcome.feed_example")}</span>
             </div>
             <div className="wl-feed">
               <div className="wl-feed-track">

@@ -135,7 +135,7 @@ export function SignedPolicyPanel() {
         )}
 
         {d && (
-          <div className="u-mb-12" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 12 }}>
+          <div className="u-mb-12" style={{ border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: 12 }}>
             <div style={{ fontSize: 13, marginBottom: 6 }}>
               <strong>{t("release.draft", { n: d.number, defaultValue: `Release #${d.number} waits for signatures` })}</strong>{" "}
               <span className="hint-text">

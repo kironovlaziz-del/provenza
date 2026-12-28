@@ -1740,7 +1740,7 @@
     "legend_verified": "Tasdiqlangan delegatsiya",
     "legend_violated_edge": "Buzilgan zanjir",
     "legend_tripped": "avtomatik to'xtatgich tomonidan to'xtatilgan",
-    "sig_verify": "🔐 Imzoni shu brauzerda tekshirish",
+    "sig_verify": "Imzoni shu brauzerda tekshirish",
     "sig_verifying": "Tekshirilmoqda…",
     "sig_load_failed": "Imzo dalillarini yuklab bo'lmadi.",
     "sig_verified": "✓ Imzo haqiqiy — brauzeringizda tekshirildi",

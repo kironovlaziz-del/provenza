@@ -115,12 +115,12 @@ export default function AgentBehaviorPage() {
             "Each agent is compared with its own recent behaviour: new tools, bursts of activity, runs of denials, unusual hours (OWASP ASI10). In enforce mode a strongly deviating agent is quarantined until an admin releases it.",
           )}
         </p>
-        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}><div className="panel-body" style={{ color: "#ef4444" }}>{error}</div></div>}
+        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 
         {/* ---- quarantine ---- */}
         <div className="panel" style={{ marginBottom: 20 }}>
-          <div className="panel-header"><h2>🔒 {t("behavior.quarantine_title", "Quarantined agents")} ({quarantined.length})</h2></div>
+          <div className="panel-header"><h2>{t("behavior.quarantine_title", "Quarantined agents")} ({quarantined.length})</h2></div>
           <div className="panel-body">
             {quarantined.length === 0 ? (
               <p className="hint-text" style={{ margin: 0 }}>{t("behavior.quarantine_empty", "No agent is quarantined.")}</p>
@@ -133,7 +133,7 @@ export default function AgentBehaviorPage() {
                       <div className="hint-text" style={{ fontSize: 12 }}>
                         {why(a)}{a.quarantine.at ? ` · ${fmt(a.quarantine.at)}` : ""}
                         {a.quarantine.refusals.slice(0, 3).map((r) => (
-                          <div key={r.check_id} className="mono" style={{ fontSize: 11 }}>{r.tool ?? "—"}: {r.reason}</div>
+                          <div key={r.check_id} className="mono" style={{ fontSize: 12 }}>{r.tool ?? "—"}: {r.reason}</div>
                         ))}
                       </div>
                     )}
@@ -177,7 +177,7 @@ export default function AgentBehaviorPage() {
                   {data.anomalies.map((x) => (
                     <tr key={x.id}>
                       <td style={{ fontSize: 12 }}>{fmt(x.detected_at)}</td>
-                      <td>{x.agent_name}{x.tool_name ? <span className="hint-text mono" style={{ fontSize: 11 }}> · {x.tool_name}</span> : null}</td>
+                      <td>{x.agent_name}{x.tool_name ? <span className="hint-text mono" style={{ fontSize: 12 }}> · {x.tool_name}</span> : null}</td>
                       <td style={{ fontSize: 12 }}>
                         {Object.keys(x.signals).map((s) => (
                           <div key={s}>{t(`behavior.signal_${s}`, s)}</div>
@@ -319,7 +319,7 @@ export default function AgentBehaviorPage() {
                         </>
                       )}
                     </td>
-                    <td className="mono" style={{ fontSize: 11 }}>{a.baseline?.top_tools.join(", ") || "—"}</td>
+                    <td className="mono" style={{ fontSize: 12 }}>{a.baseline?.top_tools.join(", ") || "—"}</td>
                     {isAdmin && (
                       <td>
                         <button className="btn btn-sm" disabled={busy} onClick={() => run(() => refreshBaseline(a.agent_id), t("behavior.saved", "Saved"))}>

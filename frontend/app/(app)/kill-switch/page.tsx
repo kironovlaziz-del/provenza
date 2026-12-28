@@ -323,7 +323,7 @@ export default function KillSwitchPage() {
                     <tr key={ev.id}>
                       <td data-label={t("ks.when")} className="ag-period">
                         {fmt(ev.created_at)}
-                        <div className="hint-text" style={{ fontSize: 11 }}>{ev.created_by_email ?? "—"}</div>
+                        <div className="hint-text" style={{ fontSize: 12 }}>{ev.created_by_email ?? "—"}</div>
                         <div style={{ marginTop: 4 }}><SignedMark event={ev} /></div>
                       </td>
                       <td data-label={t("ks.what_col")}>

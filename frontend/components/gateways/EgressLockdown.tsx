@@ -97,7 +97,7 @@ export function EgressLockdown() {
                     {copied === f.name ? t("agents.copied") : t("agents.copy")}
                   </button>
                 </div>
-                <pre className="u-mono" style={{ fontSize: 11, whiteSpace: "pre", overflowX: "auto", maxHeight: 360 }}>{f.content}</pre>
+                <pre className="u-mono" style={{ fontSize: 12, whiteSpace: "pre", overflowX: "auto", maxHeight: 360 }}>{f.content}</pre>
               </div>
             ))}
             <div className="field">

@@ -1,14 +1,12 @@
 "use client";
 
-import { ExtensionBanner } from "@/components/ExtensionBanner";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { AuthShell } from "@/components/AuthShell";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/lib/auth";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { translateApiError } from "@/lib/errors";
 import { getAuthConfig, ssoInfo, ssoStartUrl } from "@/lib/api";
-import { Logo } from "@/components/Logo";
 import { BlockedSignIn } from "@/components/BlockedSignIn";
 
 const LAST_ORG_KEY = "ai_ct_last_org";
@@ -79,10 +77,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="auth-shell">
-      <div className="auth-card">
-        <div className="auth-brand" style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}><Logo size="lg" center /></div>
-        <LanguageSwitcher variant="light" />
+    <AuthShell>
         <h1 className="auth-title">{t("auth.login_title")}</h1>
         {session?.status === "blocked" ? (
           <BlockedSignIn />
@@ -173,13 +168,11 @@ export default function LoginPage() {
           </button>
         </form>
         )}
-        <ExtensionBanner />
         {signupEnabled && (
           <p className="auth-switch">
             {t("auth.no_account")} <Link href="/register">{t("auth.register_link")}</Link>
           </p>
         )}
-      </div>
-    </div>
+    </AuthShell>
   );
 }

@@ -25,7 +25,7 @@ function buildTree(chain: DelegationChainDetail): TreeNode {
   return root;
 }
 
-const VERDICT_ICON: Record<string, string> = { denied: "❌", pending_approval: "⏳" };
+const VERDICT_ICON: Record<string, string> = { denied: "✗", pending_approval: "…" };
 
 function expiryBadge(iso: string | null | undefined, expiredLabel: string, expiringLabel: string) {
   if (!iso) return null;
@@ -33,10 +33,10 @@ function expiryBadge(iso: string | null | undefined, expiredLabel: string, expir
   const mins = (exp - Date.now()) / 60000;
   let color = "#64748b";
   let prefix = "";
-  if (mins < 0) { color = "#ef4444"; prefix = expiredLabel + " · "; }
-  else if (mins < 5) { color = "#f59e0b"; prefix = expiringLabel + " · "; }
+  if (mins < 0) { color = "var(--risk-critical)"; prefix = expiredLabel + " · "; }
+  else if (mins < 5) { color = "var(--risk-medium)"; prefix = expiringLabel + " · "; }
   return (
-    <div style={{ fontSize: 11, color, marginTop: 3 }}>
+    <div style={{ fontSize: 12, color, marginTop: 3 }}>
       ⏱ {prefix}{new Date(iso).toLocaleString()}
     </div>
   );
@@ -97,7 +97,7 @@ export default function ChainDetailPage() {
         <div
           style={{
             border: "1px solid var(--border,#e5e7eb)",
-            borderRadius: 8,
+            borderRadius: "var(--radius)",
             padding: "10px 14px",
             background: "var(--bg-panel,#fff)",
             display: "inline-block",
@@ -105,12 +105,12 @@ export default function ChainDetailPage() {
             maxWidth: "100%",
           }}
         >
-          <div style={{ fontWeight: 600 }}>🤖 {nameOf(node.agentId)}</div>
+          <div style={{ fontWeight: 600 }}>{nameOf(node.agentId)}</div>
           {node.task && <div className="hint-text" style={{ fontSize: 12 }}>{node.task}</div>}
           {expiryBadge(node.hop?.expires_at, t("chains.expired", "expired") as string, t("chains.expiring", "expiring") as string)}
           {acts.map((a) => (
             <div key={a.id} style={{ fontSize: 12, marginTop: 4 }}>
-              {VERDICT_ICON[a.policy_check_result || ""] || "✅"}{" "}
+              {VERDICT_ICON[a.policy_check_result || ""] || "✓"}{" "}
               <span className="mono">{a.tool_name}</span>
               {a.policy_check_result === "denied" && a.reason && (
                 <span style={{ color: "var(--risk-critical,#c1352f)" }}> — {a.reason}</span>
@@ -118,7 +118,7 @@ export default function ChainDetailPage() {
             </div>
           ))}
           {denied.length > 0 && (
-            <div style={{ fontSize: 11, color: "var(--risk-critical,#c1352f)", marginTop: 4 }}>
+            <div style={{ fontSize: 12, color: "var(--risk-critical,#c1352f)", marginTop: 4 }}>
               {t("chains.blocked_note")}
             </div>
           )}
@@ -160,9 +160,9 @@ export default function ChainDetailPage() {
         </div>
 
         {chain.status === "tripped" && (
-          <div className="panel" style={{ marginBottom: 20, borderColor: "#f59e0b" }}>
-            <div className="panel-body" style={{ color: "#d97706" }}>
-              ⚡ {t("chains.tripped_banner")}{" "}
+          <div className="panel" style={{ marginBottom: 20, borderColor: "var(--risk-medium)" }}>
+            <div className="panel-body" style={{ color: "var(--risk-medium)" }}>
+              {t("chains.tripped_banner")}{" "}
               <Link href="/agent-breaker">{t("chains.open_breaker")}</Link>
             </div>
           </div>

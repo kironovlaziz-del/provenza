@@ -1740,7 +1740,7 @@
     "legend_verified": "Verified delegation",
     "legend_violated_edge": "Violated chain",
     "legend_tripped": "halted by circuit breaker",
-    "sig_verify": "🔐 Verify signature in this browser",
+    "sig_verify": "Verify signature in this browser",
     "sig_verifying": "Verifying…",
     "sig_load_failed": "Could not load the signature evidence.",
     "sig_verified": "✓ Signature valid — checked in your browser",

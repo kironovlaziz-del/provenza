@@ -96,14 +96,14 @@ export default function EncryptionKeysPage() {
             "Connection keys, raw prompts and directory passwords are encrypted. With BYOK the organization gets its own data key, wrapped by a key you control - the server master key, your HashiCorp Vault or your AWS KMS. Revoke it on your side and Provenza can no longer read the data within 5 minutes; shred it here and nobody can.",
           )}
         </p>
-        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}><div className="panel-body" style={{ color: "#ef4444" }}>{error}</div></div>}
+        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 
         {/* ---- status ---- */}
         <div className="panel" style={{ marginBottom: 20 }}>
           <div className="panel-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <h2>
-              {data.enabled ? `🔐 ${t("byok.enabled", "Organization key active")}` : t("byok.disabled", "Server key (BYOK off)")}
+              {data.enabled ? t("byok.enabled", "Organization key active") : t("byok.disabled", "Server key (BYOK off)")}
             </h2>
             {isAdmin && active && (
               <div style={{ display: "flex", gap: 8 }}>
@@ -144,8 +144,8 @@ export default function EncryptionKeysPage() {
                     </td>
                     <td>{d.total}</td>
                     <td>{d.active_key}</td>
-                    <td style={d.older_keys ? { color: "#f59e0b" } : undefined}>{d.older_keys}</td>
-                    <td style={data.enabled && d.server_key ? { color: "#f59e0b" } : undefined}>{d.server_key}</td>
+                    <td style={d.older_keys ? { color: "var(--risk-medium)" } : undefined}>{d.older_keys}</td>
+                    <td style={data.enabled && d.server_key ? { color: "var(--risk-medium)" } : undefined}>{d.server_key}</td>
                   </tr>
                 ))}
               </tbody>
@@ -172,17 +172,17 @@ export default function EncryptionKeysPage() {
                 <tbody>
                   {data.keys.map((k) => (
                     <tr key={k.id}>
-                      <td>v{k.version}<div className="hint-text" style={{ fontSize: 11 }}>{fmt(k.created_at)}</div></td>
+                      <td>v{k.version}<div className="hint-text" style={{ fontSize: 12 }}>{fmt(k.created_at)}</div></td>
                       <td>
                         {t(`byok.provider_${k.provider}`, k.provider)}
-                        <div className="hint-text mono" style={{ fontSize: 11 }}>
+                        <div className="hint-text mono" style={{ fontSize: 12 }}>
                           {Object.entries(k.config).map(([a, b]) => `${a}=${b}`).join(" · ")}
                           {k.has_secret ? " · 🔒" : ""}
                         </div>
                       </td>
                       <td><span className={`pill ${STATUS_PILL[k.status]}`}>{t(`byok.status_${k.status}`, k.status)}</span></td>
                       <td style={{ fontSize: 12 }}>
-                        {k.last_check_ok == null ? "—" : k.last_check_ok ? `✔ ${fmt(k.last_check_at)}` : <span style={{ color: "#ef4444" }}>✖ {k.last_error}</span>}
+                        {k.last_check_ok == null ? "—" : k.last_check_ok ? `✔ ${fmt(k.last_check_at)}` : <span style={{ color: "var(--risk-critical)" }}>✖ {k.last_error}</span>}
                       </td>
                     </tr>
                   ))}
@@ -260,7 +260,7 @@ export default function EncryptionKeysPage() {
                       <td><span className={`pill ${JOB_PILL[j.status]}`}>{t(`byok.job_${j.status}`, j.status)}</span></td>
                       <td style={{ fontSize: 12 }}>
                         {j.done}/{j.total}{j.failed ? ` · ${t("byok.failed_rows", "failed")} ${j.failed}` : ""}
-                        {j.error && <div className="hint-text mono" style={{ fontSize: 11 }}>{j.error}</div>}
+                        {j.error && <div className="hint-text mono" style={{ fontSize: 12 }}>{j.error}</div>}
                       </td>
                       <td>
                         {isAdmin && j.status === "failed" && (
@@ -279,8 +279,8 @@ export default function EncryptionKeysPage() {
 
         {/* ---- shred ---- */}
         {isAdmin && data.keys.some((k) => k.status !== "shredded") && (
-          <div className="panel" style={{ borderColor: "#ef4444" }}>
-            <div className="panel-header"><h2 style={{ color: "#ef4444" }}>{t("byok.shred_title", "Crypto-shredding")}</h2></div>
+          <div className="panel" style={{ borderColor: "var(--risk-critical)" }}>
+            <div className="panel-header"><h2 style={{ color: "var(--risk-critical)" }}>{t("byok.shred_title", "Crypto-shredding")}</h2></div>
             <div className="panel-body">
               <p className="hint-text" style={{ marginTop: 0 }}>
                 {t("byok.shred_hint", "Wipes every wrapped data key of the organization. Everything encrypted with them - connection keys, raw prompts, directory passwords - becomes unreadable for good. Values still on the server key are not affected. This cannot be undone.")}

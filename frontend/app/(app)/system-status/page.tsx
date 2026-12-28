@@ -17,7 +17,7 @@ function Row({ ok, title, detail, fix }: { ok: boolean; title: string; detail: R
       <div style={{ flex: 1 }}>
         <strong>{title}</strong>
         <div className="hint-text" style={{ fontSize: 13 }}>{detail}</div>
-        {!ok && fix && <pre className="mono" style={{ fontSize: 12, padding: 8, marginTop: 6, borderRadius: 4, whiteSpace: "pre-wrap" }}>{fix}</pre>}
+        {!ok && fix && <pre className="mono" style={{ fontSize: 12, padding: 8, marginTop: 6, borderRadius: "var(--radius)", whiteSpace: "pre-wrap" }}>{fix}</pre>}
       </div>
     </div>
   );

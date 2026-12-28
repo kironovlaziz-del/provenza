@@ -205,8 +205,8 @@ export default function InventorySystemPage() {
         </Link>
 
         {error && (
-          <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}>
-            <div className="panel-body" style={{ color: "#ef4444" }}>{error}</div>
+          <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}>
+            <div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div>
           </div>
         )}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
@@ -313,10 +313,10 @@ export default function InventorySystemPage() {
                           key={sig}
                           style={{
                             padding: "8px 12px",
-                            borderRadius: 6,
+                            borderRadius: "var(--radius)",
                             fontSize: 13,
                             background: "rgba(245,158,11,0.12)",
-                            color: "#d97706",
+                            color: "var(--risk-medium)",
                           }}
                         >
                           ● {t(`inventory.metrics.signals.${sig}`, sig)}
@@ -554,7 +554,7 @@ export default function InventorySystemPage() {
             {isAdmin && (
               <>
                 {inputsChanged && s.confirmed_risk_tier && (
-                  <p style={{ color: "#d97706", fontSize: 13 }}>
+                  <p style={{ color: "var(--risk-medium)", fontSize: 13 }}>
                     {t("inventory.detail.inputs_reset_warning", "Saving will reset the current human confirmation.")}
                   </p>
                 )}
@@ -736,7 +736,7 @@ export default function InventorySystemPage() {
           </div>
           <div className="panel-body">
             {s.data_protection_notes.length > 0 && (
-              <div style={{ marginBottom: 12, color: "#d97706", fontSize: 13 }}>
+              <div style={{ marginBottom: 12, color: "var(--risk-medium)", fontSize: 13 }}>
                 {s.data_protection_notes.map((n, i) => (
                   <div key={i}>● {n}</div>
                 ))}

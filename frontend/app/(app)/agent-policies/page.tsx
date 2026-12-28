@@ -67,7 +67,7 @@ export default function AgentPoliciesPage() {
                   <td>{p.agent_id ? (agentNames[p.agent_id] || `agent#${p.agent_id}`) : t("agent_policies.all_agents")}</td>
                   <td className="mono" style={{ fontSize: 12 }}>{summarize(p.rules)}</td>
                   <td>{p.priority}</td>
-                  <td>{p.enabled ? "✅" : "—"}</td>
+                  <td>{p.enabled ? <span className="pill pill-low">✓</span> : "—"}</td>
                 </tr>
               ))}
             </tbody>

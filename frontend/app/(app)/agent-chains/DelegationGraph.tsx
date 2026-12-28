@@ -462,7 +462,7 @@ function EdgeInspector({ edge, onClose }: { edge: GraphEdgeT; onClose: () => voi
       )}
       {edge.chain_status === "tripped" && (
         <div style={{ color: "#f59e0b", fontWeight: 600, marginTop: 6 }}>
-          ⚡ Halted by the circuit breaker —{" "}
+          Halted by the circuit breaker —{" "}
           <a href="/agent-breaker" style={{ color: "#fbbf24" }}>review</a>
         </div>
       )}

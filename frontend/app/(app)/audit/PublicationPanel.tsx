@@ -161,7 +161,7 @@ export function PublicationPanel({ isAdmin, rev }: { isAdmin: boolean; rev?: unk
                 </div>
                 <div className="field" style={{ margin: 0 }}>
                   <label htmlFor="pub-rekor-pem">{t("audit.pub_rekor_pem")}</label>
-                  <textarea id="pub-rekor-pem" className="mono" rows={4} style={{ fontSize: 11 }} value={customPem}
+                  <textarea id="pub-rekor-pem" className="mono" rows={4} style={{ fontSize: 12 }} value={customPem}
                     placeholder="-----BEGIN PUBLIC KEY-----" onChange={(e) => setCustomPem(e.target.value)} />
                   <p className="hint-text">{t("audit.pub_rekor_pem_hint")}</p>
                 </div>

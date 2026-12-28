@@ -3,6 +3,7 @@
 import { Form } from "@/components/Form";
 import React, { useEffect, useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Tabs } from "@/components/Tabs";
 import { PageHeader } from "@/components/PageHeader";
 import { LogImport } from "@/components/LogImport";
 import { ShadowSources } from "@/components/ShadowSources";
@@ -28,7 +29,7 @@ function PortSignalLine({ s }: { s: ShadowSighting }) {
   const sig = portSignal(s.display_meta as Record<string, unknown> | null);
   if (!sig) return null;
   return (
-    <div style={{ fontSize: 11, marginTop: 4 }}>
+    <div style={{ fontSize: 12, marginTop: 4 }}>
       <span
         className={`pill ${sig.confirmed ? "pill-medium" : "pill-neutral"}`}
         style={{ marginRight: 6 }}
@@ -213,33 +214,33 @@ export default function ShadowAIPage() {
     summary["registered"] || sightings.filter((s) => s.status === "registered").length;
 
   const renderSourceBadge = (source: string) => {
-    const style = { fontSize: "11px" } as const;
+    const style = { fontSize: 12 } as const;
     switch (source) {
       case "browser_extension":
-        return <span className="mono" style={style}>🌐 {t("shadow_ai.source_extension")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_extension")}</span>;
       case "endpoint_agent":
-        return <span className="mono" style={style}>🖥️ {t("shadow_ai.source_agent")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_agent")}</span>;
       case "network_proxy":
-        return <span className="mono" style={style}>⚡ {t("shadow_ai.source_proxy")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_proxy")}</span>;
       // The three event types the Go endpoint agent's collectors send
       // directly (see telemetry_service.py) - previously fell through to
       // the "Manual" default, which mislabeled every local-signal finding.
       case "process_detected":
-        return <span className="mono" style={style}>🔍 {t("shadow_ai.source_process")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_process")}</span>;
       case "network_conn":
-        return <span className="mono" style={style}>🔌 {t("shadow_ai.source_network")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_network")}</span>;
       case "local_model_found":
-        return <span className="mono" style={style}>📦 {t("shadow_ai.source_model_file")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_model_file")}</span>;
       // a visit to an AI site, reported by the browser extension or the endpoint agent
       case "domain_visit":
-        return <span className="mono" style={style}>🌐 {t("shadow_ai.source_domain_visit")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_domain_visit")}</span>;
       // DNS or proxy log lines (Import logs, or a log forwarder with a Gateway key)
       case "dns_log":
-        return <span className="mono" style={style}>🧾 {t("shadow_ai.source_dns_log")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_dns_log")}</span>;
       case "proxy_log":
-        return <span className="mono" style={style}>🧾 {t("shadow_ai.source_proxy_log")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_proxy_log")}</span>;
       default:
-        return <span className="mono" style={style}>📝 {t("shadow_ai.source_manual")}</span>;
+        return <span className="mono" style={style}>{t("shadow_ai.source_manual")}</span>;
     }
   };
 
@@ -274,7 +275,7 @@ export default function ShadowAIPage() {
             <div className="stat-label" style={{ minHeight: 28, display: "flex", alignItems: "flex-start" }}>
               {t("shadow_ai.stat_new")}
             </div>
-            <div className="stat-value" style={{ color: "var(--accent, #2451d9)" }}>
+            <div className="stat-value" style={{ color: "var(--accent-text)" }}>
               {countNew}
             </div>
           </div>
@@ -390,51 +391,8 @@ export default function ShadowAIPage() {
               padding: "12px 18px",
             }}
           >
-            {/* Segmented Tabs */}
-            <div
-              style={{
-                display: "inline-flex",
-                background: "var(--bg-app, #f5f6f8)",
-                padding: "3px",
-                borderRadius: "8px",
-                border: "1px solid var(--border)",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setActiveTab("active")}
-                style={{
-                  border: "none",
-                  padding: "6px 14px",
-                  borderRadius: "6px",
-                  fontSize: "12px",
-                  fontWeight: 500,
-                  cursor: "pointer",
-                  background: activeTab === "active" ? "var(--bg-panel, #ffffff)" : "transparent",
-                  color: activeTab === "active" ? "var(--text-primary)" : "var(--text-muted)",
-                  boxShadow: activeTab === "active" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
-                }}
-              >
-                {t("shadow_ai.tab_active")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("resolved")}
-                style={{
-                  border: "none",
-                  padding: "6px 14px",
-                  borderRadius: "6px",
-                  fontSize: "12px",
-                  fontWeight: 500,
-                  cursor: "pointer",
-                  background: activeTab === "resolved" ? "var(--bg-panel, #ffffff)" : "transparent",
-                  color: activeTab === "resolved" ? "var(--text-primary)" : "var(--text-muted)",
-                  boxShadow: activeTab === "resolved" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
-                }}
-              >
-                {t("shadow_ai.tab_resolved")}
-              </button>
-            </div>
+            <Tabs tabs={[{ key: "active", label: t("shadow_ai.tab_active") }, { key: "resolved", label: t("shadow_ai.tab_resolved") }]}
+              current={activeTab} onChange={(k) => setActiveTab(k as "active" | "resolved")} />
 
             {/* Filter Inputs (Auto-wraps smoothly on mobile) */}
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -446,7 +404,7 @@ export default function ShadowAIPage() {
                 style={{
                   padding: "6px 10px",
                   fontSize: "12px",
-                  borderRadius: "6px",
+                  borderRadius: "var(--radius)",
                   border: "1px solid var(--border)",
                   minWidth: 180,
                 }}
@@ -457,7 +415,7 @@ export default function ShadowAIPage() {
                 style={{
                   padding: "6px 10px",
                   fontSize: "12px",
-                  borderRadius: "6px",
+                  borderRadius: "var(--radius)",
                   border: "1px solid var(--border)",
                 }}
               >
@@ -512,7 +470,7 @@ export default function ShadowAIPage() {
                         if (meta) {
                           return (
                             <>
-                              <div className="text-muted" style={{ fontSize: "11px", marginTop: 2 }}>
+                              <div className="text-muted" style={{ fontSize: 12, marginTop: 2 }}>
                                 {meta}
                               </div>
                               <PortSignalLine s={s} />
@@ -523,7 +481,7 @@ export default function ShadowAIPage() {
                         // real domain, never the internal "local:..." key.
                         if (s.domain && s.domain !== s.tool_name && !s.domain.startsWith("local:")) {
                           return (
-                            <div className="mono text-muted" style={{ fontSize: "11px", marginTop: 2 }}>
+                            <div className="mono text-muted" style={{ fontSize: 12, marginTop: 2 }}>
                               {s.domain}
                             </div>
                           );
@@ -531,7 +489,7 @@ export default function ShadowAIPage() {
                         return null;
                       })()}
                       {(s.seen_count ?? 1) > 1 && (
-                        <div style={{ fontSize: "11px", marginTop: 2, color: "var(--accent, #2451d9)" }}>
+                        <div style={{ fontSize: 12, marginTop: 2, color: "var(--accent-text)" }}>
                           {t("shadow_ai.seen_times", { count: s.seen_count })}
                         </div>
                       )}
@@ -539,7 +497,7 @@ export default function ShadowAIPage() {
                         <div
                           className="hint-text"
                           style={{
-                            fontSize: "11px",
+                            fontSize: 12,
                             maxWidth: 360,
                             overflow: "hidden",
                             textOverflow: "ellipsis",
@@ -564,7 +522,7 @@ export default function ShadowAIPage() {
                             <span>{t("shadow_ai.people", { count: s.people })}</span>
                           )}
                           {(s.unidentified_browsers ?? 0) > 0 && (
-                            <div className="hint-text" style={{ fontSize: "11px" }}>
+                            <div className="hint-text" style={{ fontSize: 12 }}>
                               {t("shadow_ai.unnamed_browsers", { count: s.unidentified_browsers ?? 0 })}
                             </div>
                           )}
@@ -574,7 +532,7 @@ export default function ShadowAIPage() {
                     <td>
                       <StatusPill status={s.status} />
                     </td>
-                    <td className="mono" style={{ fontSize: "11px", whiteSpace: "nowrap" }}>
+                    <td className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
                       {new Date(s.created_at).toLocaleString(i18n.language, {
                         year: "numeric",
                         month: "numeric",
@@ -597,7 +555,7 @@ export default function ShadowAIPage() {
                             className="btn btn-sm"
                             disabled={busyId === s.id}
                             onClick={() => handleSetStatus(s.id, "reviewing")}
-                            style={{ padding: "4px 8px", fontSize: "11px" }}
+                            style={{ padding: "4px 8px", fontSize: 12 }}
                           >
                             {t("shadow_ai.action_take")}
                           </button>
@@ -607,7 +565,7 @@ export default function ShadowAIPage() {
                             className="btn btn-sm btn-primary"
                             disabled={busyId === s.id}
                             onClick={() => setRegisterTarget(s)}
-                            style={{ padding: "4px 8px", fontSize: "11px" }}
+                            style={{ padding: "4px 8px", fontSize: 12 }}
                           >
                             {t("shadow_ai.action_register")}
                           </button>
@@ -617,7 +575,7 @@ export default function ShadowAIPage() {
                             className="btn btn-sm"
                             disabled={busyId === s.id}
                             onClick={() => handleSetStatus(s.id, "dismissed")}
-                            style={{ padding: "4px 7px", fontSize: "11px" }}
+                            style={{ padding: "4px 7px", fontSize: 12 }}
                           >
                             {t("shadow_ai.action_dismiss")}
                           </button>
@@ -649,7 +607,7 @@ export default function ShadowAIPage() {
                                       <td className="u-break">{p.user}</td>
                                       <td>{p.visits}</td>
                                       <td>{p.blocked || "—"}</td>
-                                      <td className="mono" style={{ fontSize: "11px" }}>
+                                      <td className="mono" style={{ fontSize: 12 }}>
                                         {p.last_seen_at ? new Date(p.last_seen_at).toLocaleString(i18n.language) : "—"}
                                       </td>
                                     </tr>

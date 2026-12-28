@@ -88,7 +88,7 @@ const incompleteArgs = (f: FormState) => f.args.some((r) => argRuleFromRow(r) ==
 
 function Source({ s }: { s: string }) {
   const cls = s.startsWith("agent") ? "pill-accent" : s.startsWith("team") ? "pill-medium" : "pill-neutral";
-  return <span className={`pill ${cls}`} style={{ fontSize: 10 }}>{s}</span>;
+  return <span className={`pill ${cls}`} style={{ fontSize: 12 }}>{s}</span>;
 }
 
 function EffectiveValue({ kind, v }: { kind: string; v?: FieldValue }) {
