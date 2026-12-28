@@ -80,7 +80,7 @@ export default function RetentionPage() {
         <p className="hint-text" style={{ marginTop: 0 }}>
           {t("retention.hint", "How long agent telemetry is kept. The LLM gateway keeps no prompt or answer at all, and the audit log is never deleted. Retention runs every 5 minutes.")}
         </p>
-        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}><div className="panel-body" style={{ color: "#ef4444" }}>{error}</div></div>}
+        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 
         <div className="panel" style={{ marginBottom: 20 }}>

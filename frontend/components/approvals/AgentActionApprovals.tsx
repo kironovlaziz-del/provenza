@@ -33,7 +33,7 @@ function Fact({ label, children, bad }: { label: string; children: React.ReactNo
   return (
     <div style={{ display: "flex", gap: 8, fontSize: 13, marginBottom: 4 }}>
       <span className="hint-text" style={{ minWidth: 150 }}>{label}</span>
-      <span style={{ color: bad ? "#ef4444" : undefined, fontWeight: bad ? 600 : undefined }}>{children}</span>
+      <span style={{ color: bad ? "var(--risk-critical)" : undefined, fontWeight: bad ? 600 : undefined }}>{children}</span>
     </div>
   );
 }
@@ -86,8 +86,8 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
   return (
     <div style={{ padding: "12px 4px" }}>
       {/* ---- verified by the server ---- */}
-      <div style={{ border: "1px solid #22c55e55", borderRadius: 8, padding: 12, marginBottom: 12 }}>
-        <div style={{ fontWeight: 700, fontSize: 13, color: "#16a34a", marginBottom: 8 }}>
+      <div style={{ border: "1px solid #22c55e55", borderRadius: "var(--radius)", padding: 12, marginBottom: 12 }}>
+        <div style={{ fontWeight: 700, fontSize: 13, color: "var(--risk-low)", marginBottom: 8 }}>
           ✓ {t("agent_approvals.verified_title", "Verified by Provenza")}
         </div>
         <div className="hint-text" style={{ fontSize: 12, marginBottom: 6 }}>
@@ -95,12 +95,12 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
         </div>
         <pre
           className="mono"
-          style={{ fontSize: 12, background: "rgba(100,116,139,0.1)", padding: 10, borderRadius: 6, overflowX: "auto", margin: "0 0 8px" }}
+          style={{ fontSize: 12, background: "rgba(100,116,139,0.1)", padding: 10, borderRadius: "var(--radius)", overflowX: "auto", margin: "0 0 8px" }}
         >
           {JSON.stringify(p.action.input, null, 2)}
         </pre>
         <Fact label={t("agent_approvals.tool", "Tool")}><span className="mono">{p.action.tool_name}</span></Fact>
-        <Fact label="SHA-256"><span className="mono" style={{ fontSize: 11 }}>{v.input_sha256}</span></Fact>
+        <Fact label="SHA-256"><span className="mono" style={{ fontSize: 12 }}>{v.input_sha256}</span></Fact>
         {p.state && (
           <div style={{ margin: "8px 0" }}>
             <div className="hint-text" style={{ fontSize: 12, marginBottom: 6 }}>
@@ -112,7 +112,7 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
               <pre
                 className="mono"
                 data-testid="approval-state"
-                style={{ fontSize: 12, background: "rgba(100,116,139,0.1)", padding: 10, borderRadius: 6, overflowX: "auto", margin: "0 0 6px" }}
+                style={{ fontSize: 12, background: "rgba(100,116,139,0.1)", padding: 10, borderRadius: "var(--radius)", overflowX: "auto", margin: "0 0 6px" }}
               >
                 {JSON.stringify(p.state.values, null, 2)}
               </pre>
@@ -120,7 +120,7 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
               <div className="hint-text" style={{ fontSize: 12 }}>{t("agent_approvals.state_erased", "The values were erased by retention.")}</div>
             )}
             <Fact label={t("agent_approvals.state_sha", "State SHA-256")}>
-              <span className="mono" style={{ fontSize: 11 }}>{p.state.sha256}</span>
+              <span className="mono" style={{ fontSize: 12 }}>{p.state.sha256}</span>
             </Fact>
             <div className="hint-text" style={{ fontSize: 12 }}>
               {t(
@@ -164,8 +164,8 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
 
       {/* ---- what agents claimed ---- */}
       {p.unverified_statements.length > 0 && (
-        <div style={{ border: "1px dashed #f59e0b88", borderRadius: 8, padding: 12, marginBottom: 12 }}>
-          <div style={{ fontWeight: 700, fontSize: 13, color: "#d97706", marginBottom: 4 }}>
+        <div style={{ border: "1px dashed #f59e0b88", borderRadius: "var(--radius)", padding: 12, marginBottom: 12 }}>
+          <div style={{ fontWeight: 700, fontSize: 13, color: "var(--risk-medium)", marginBottom: 4 }}>
             ⚠ {t("agent_approvals.unverified_title", "Written by agents — not verified")}
           </div>
           <div className="hint-text" style={{ fontSize: 12, marginBottom: 8 }}>
@@ -189,20 +189,20 @@ function Review({ id, onDone, readOnly }: { id: number; onDone: () => void; read
         </div>
       ) : (
         <>
-      {error && <div style={{ color: "#ef4444", fontSize: 13, marginBottom: 8 }}>{error}</div>}
-      {rv.blocked_reason && <div style={{ color: "#d97706", fontSize: 13, marginBottom: 8 }}>{rv.blocked_reason}</div>}
+      {error && <div style={{ color: "var(--risk-critical)", fontSize: 13, marginBottom: 8 }}>{error}</div>}
+      {rv.blocked_reason && <div style={{ color: "var(--risk-medium)", fontSize: 13, marginBottom: 8 }}>{rv.blocked_reason}</div>}
       {rv.self_approval && (
-        <div style={{ color: "#d97706", fontSize: 13, marginBottom: 8 }}>
+        <div style={{ color: "var(--risk-medium)", fontSize: 13, marginBottom: 8 }}>
           {t("agent_approvals.self_approval", "You own this agent and no other reviewer exists — your decision will be recorded as self-approval.")}
         </div>
       )}
       {rv.can_decide && !certified && (
-        <div style={{ color: "#d97706", fontSize: 13, marginBottom: 8 }}>
+        <div style={{ color: "var(--risk-medium)", fontSize: 13, marginBottom: 8 }}>
           {t("agent_approvals.needs_passkey", "An approval is signed with your passkey-confirmed session. Confirm this sign-in with your passkey (the banner at the top), or add a passkey in My profile.")}
         </div>
       )}
       {rv.can_decide && certified && rv.in_signed_policy === false && (
-        <div style={{ color: "#d97706", fontSize: 13, marginBottom: 8 }}>{t("agent_approvals.not_in_signed_policy")}</div>
+        <div style={{ color: "var(--risk-medium)", fontSize: 13, marginBottom: 8 }}>{t("agent_approvals.not_in_signed_policy")}</div>
       )}
       {rv.requires_typed_confirmation && rv.can_decide && (
         <div className="field" style={{ maxWidth: 420 }}>
@@ -257,7 +257,7 @@ export function AgentActionApprovals({ onCount, readOnly, compact }: { onCount?:
   return (
     <>
         {!compact && <p className="hint-text u-mb-16">{t("agent_approvals.hint")}</p>}
-        {error && <div style={{ color: "#ef4444", marginBottom: 12 }}>{error}</div>}
+        {error && <div style={{ color: "var(--risk-critical)", marginBottom: 12 }}>{error}</div>}
         <div className="panel">
           <div className="panel-header"><h2>{t("agent_approvals.pending")} ({pending.length})</h2></div>
           <div className="panel-body">

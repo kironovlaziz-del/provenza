@@ -158,8 +158,8 @@ export default function ToolRegistryPage() {
         </p>
 
         {error && (
-          <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}>
-            <div className="panel-body" style={{ color: "#ef4444" }}>{error}</div>
+          <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}>
+            <div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div>
           </div>
         )}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
@@ -281,18 +281,18 @@ export default function ToolRegistryPage() {
                   <tr key={e.id}>
                     <td>
                       <strong className="mono">{e.pattern}</strong>
-                      <div className="hint-text" style={{ fontSize: 11 }}>
+                      <div className="hint-text" style={{ fontSize: 12 }}>
                         {t(`registry.kind_${e.kind}`, e.kind)}
                         {e.publisher ? ` · ${e.publisher}` : ""}
                         {e.discovered ? ` · ${t("registry.discovered", "discovered automatically")}` : ""}
                       </div>
                       {e.required_capabilities && e.required_capabilities.length > 0 && (
-                        <div className="hint-text mono" style={{ fontSize: 11 }}>
+                        <div className="hint-text mono" style={{ fontSize: 12 }}>
                           {t("registry.requires", "requires")}: {e.required_capabilities.join(", ")}
                         </div>
                       )}
                       {e.status === "drifted" && e.drift_details?.problems && (
-                        <div style={{ color: "#ef4444", fontSize: 12, marginTop: 4 }}>
+                        <div style={{ color: "var(--risk-critical)", fontSize: 12, marginTop: 4 }}>
                           ⚠ {e.drift_details.problems.join("; ")}
                         </div>
                       )}

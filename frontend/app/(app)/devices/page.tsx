@@ -103,11 +103,11 @@ export default function DevicesPage() {
                       <td>
                         <span aria-hidden="true" style={{ display: "inline-block", width: 12, transform: open === d.id ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▸</span>{" "}
                         <span className="mono" style={{ fontWeight: 600 }}>{d.host_id}</span>
-                        {d.last_user && <div className="hint-text" style={{ fontSize: 11, marginLeft: 16 }}>{d.last_user}</div>}
+                        {d.last_user && <div className="hint-text" style={{ fontSize: 12, marginLeft: 16 }}>{d.last_user}</div>}
                       </td>
                       <td>
                         {d.source.name}
-                        <div className="hint-text" style={{ fontSize: 11 }}>{t(`devices.source_${d.source.source_type}`, d.source.source_type)}</div>
+                        <div className="hint-text" style={{ fontSize: 12 }}>{t(`devices.source_${d.source.source_type}`, d.source.source_type)}</div>
                       </td>
                       <td>
                         {d.agents_found === 0 ? "—" : d.agents_found}

@@ -16,15 +16,6 @@ import {
 import type { DiscoveredService, ServiceConnection } from "@/lib/types";
 import { translateApiError } from "@/lib/errors";
 
-const SERVICE_ICONS: Record<string, string> = {
-  dns: "🌐",
-  dhcp: "📡",
-  active_directory: "🏛️",
-  ldap: "🏛️",
-  kerberos: "🔑",
-  firewall: "🧱",
-  unknown: "❓",
-};
 
 function statusClass(status: string): string {
   switch (status) {
@@ -179,7 +170,7 @@ export default function DiscoveryPage() {
           </div>
           <div className="stat">
             <div className="stat-label">{t("discovery.stat_discovered")}</div>
-            <div className="stat-value" style={{ color: "var(--accent, #2451d9)" }}>
+            <div className="stat-value" style={{ color: "var(--accent-text)" }}>
               {summary.discovered}
             </div>
           </div>
@@ -230,11 +221,10 @@ export default function DiscoveryPage() {
                   <tr>
                     <td>
                       <div style={{ fontWeight: 600 }}>
-                        {SERVICE_ICONS[svc.service_type] || "❓"}{" "}
                         {t(`discovery.type_${svc.service_type}`, svc.service_type)}
                       </div>
                       {svc.details && (svc.details as Record<string, unknown>).domain != null && (
-                        <div className="mono text-muted" style={{ fontSize: "11px", marginTop: 2 }}>
+                        <div className="mono text-muted" style={{ fontSize: 12, marginTop: 2 }}>
                           {String((svc.details as Record<string, unknown>).domain)}
                         </div>
                       )}
@@ -253,7 +243,7 @@ export default function DiscoveryPage() {
                       {svc.connect_error && (
                         <div
                           className="hint-text"
-                          style={{ fontSize: "11px", marginTop: 2, maxWidth: 280 }}
+                          style={{ fontSize: 12, marginTop: 2, maxWidth: 280 }}
                         >
                           {svc.connect_error}
                         </div>
@@ -265,7 +255,7 @@ export default function DiscoveryPage() {
                           <button
                             className="btn btn-sm"
                             onClick={() => toggleDetails(svc.id)}
-                            style={{ padding: "4px 8px", fontSize: "11px" }}
+                            style={{ padding: "4px 8px", fontSize: 12 }}
                           >
                             {t("discovery.details_btn")}
                           </button>
@@ -276,7 +266,7 @@ export default function DiscoveryPage() {
                               className="btn btn-sm btn-primary"
                               disabled={busyId === svc.id}
                               onClick={() => openConnect(svc)}
-                              style={{ padding: "4px 8px", fontSize: "11px" }}
+                              style={{ padding: "4px 8px", fontSize: 12 }}
                             >
                               {t("discovery.action_connect")}
                             </button>
@@ -286,7 +276,7 @@ export default function DiscoveryPage() {
                             className="btn btn-sm"
                             disabled={busyId === svc.id}
                             onClick={() => handleIgnore(svc.id)}
-                            style={{ padding: "4px 8px", fontSize: "11px" }}
+                            style={{ padding: "4px 8px", fontSize: 12 }}
                           >
                             {t("discovery.action_ignore")}
                           </button>
@@ -318,7 +308,7 @@ export default function DiscoveryPage() {
                                 <div><strong>{t("discovery.conn_person_count")}:</strong> {String(info.person_count)}{info.person_count_capped ? "+" : ""}</div>
                               )}
                               {info.reachable === true && (
-                                <div><strong>{t("discovery.conn_reachable")}:</strong> ✅</div>
+                                <div><strong>{t("discovery.conn_reachable")}:</strong> ✓</div>
                               )}
                               {conn.last_verified_at && (
                                 <div>
@@ -336,7 +326,7 @@ export default function DiscoveryPage() {
                                   className="btn btn-sm"
                                   disabled={busyId === svc.id}
                                   onClick={() => handleReverify(svc.id)}
-                                  style={{ padding: "4px 10px", fontSize: "11px" }}
+                                  style={{ padding: "4px 10px", fontSize: 12 }}
                                 >
                                   {busyId === svc.id
                                     ? t("common.loading")

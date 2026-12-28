@@ -453,7 +453,7 @@ export default function AgentDetailPage() {
                 <div className="field">
                   <label htmlFor="ag-new-pq">{t("agents.pq_public_key")}</label>
                   <textarea id="ag-new-pq" className="mono" rows={3} value={newPqKey} onChange={(e) => setNewPqKey(e.target.value)}
-                    placeholder={t("agents.pq_public_key_placeholder")} style={{ fontSize: 11, wordBreak: "break-all" }} />
+                    placeholder={t("agents.pq_public_key_placeholder")} style={{ fontSize: 12, wordBreak: "break-all" }} />
                   <p className="hint-text">{t("agents.pq_public_key_replace_hint")}</p>
                 </div>
                 {keyError && <p className="error-text">{keyError}</p>}

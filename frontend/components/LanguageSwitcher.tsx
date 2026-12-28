@@ -28,9 +28,9 @@ export function LanguageSwitcher({ variant = "sidebar" }: { variant?: "sidebar" 
   // Light variant (login/register) gets a label so it's obvious what the
   // dropdown does.
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div className="lang-switcher-row">
       <label className="lang-switcher-label" htmlFor="lang-switcher-select">
-        🌐 {i18n.t("language.switch")}
+        {i18n.t("language.switch")}
       </label>
       {select}
     </div>

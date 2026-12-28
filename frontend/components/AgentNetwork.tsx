@@ -49,7 +49,7 @@ function AttachPicker({ hosts, busy, onAttach, onClose }: {
   const units = host.units.filter((u) => !needle || unitLabel(u).toLowerCase().includes(needle)
     || u.cgroup.toLowerCase().includes(needle));
   return (
-    <div className="ag-stack" style={{ border: "1px solid var(--border)", borderRadius: 6, padding: 10 }}>
+    <div className="ag-stack" style={{ border: "1px solid var(--border)", borderRadius: "var(--radius)", padding: 10 }}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         {hosts.length > 1 && (
           <select className="input" aria-label={t("agent_net.host")} value={host.sensor_id}

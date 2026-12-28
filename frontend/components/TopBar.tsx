@@ -18,26 +18,13 @@ import { api, listIncidentsPage } from "@/lib/api";
 import { listAgentIncidents } from "@/lib/agent_api";
 import { listPendingApprovals } from "@/lib/approvals_api";
 import { useConsoleMode } from "@/lib/console_mode";
+import { THEME_KEY, applyTheme, loadTheme } from "@/lib/theme";
 import { protectionState, type CoverageSummary } from "@/lib/coverage";
 import { killOverview, type KillOverviewT } from "@/lib/kill_switch_api";
 import { Icon } from "./Icon";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { Logo } from "./Logo";
 
-const THEME_KEY = "pvz.theme";
-
-function loadTheme(): "dark" | "light" {
-  try {
-    const raw = window.localStorage.getItem(THEME_KEY);
-    return raw ? (JSON.parse(raw) === "light" ? "light" : "dark") : "dark";
-  } catch {
-    return "dark";
-  }
-}
-
-export function applyTheme(theme: "dark" | "light") {
-  document.documentElement.setAttribute("data-theme", theme);
-}
 
 /** Every page this role may open, for search. */
 function searchHits(sections: NavSection[], q: string, t: (k: string) => string) {

@@ -187,7 +187,7 @@ export default function NewAgentPage() {
                   <label>{t("attest.enroll_title")}</label>
                   <p className="hint-text">{t("attest.enroll_hint", { policy: issued.attestation.policy ?? "—", audience: issued.attestation.audience ?? "—" })}</p>
                   {issued.attestation.audience && (
-                    <pre className="mono" style={{ fontSize: 11, whiteSpace: "pre", overflowX: "auto" }}>{podSpecSnippet(issued.attestation.audience)}</pre>
+                    <pre className="mono" style={{ fontSize: 12, whiteSpace: "pre", overflowX: "auto" }}>{podSpecSnippet(issued.attestation.audience)}</pre>
                   )}
                   <code className="mono" style={{ fontSize: 12 }}>{attestCommand(issued.attestation.validity_minutes ?? 60)}</code>
                 </div>
@@ -393,7 +393,7 @@ export default function NewAgentPage() {
                       value={pqPublicKey}
                       onChange={(e) => setPqPublicKey(e.target.value)}
                       placeholder={t("agents.pq_public_key_placeholder")}
-                      style={{ marginTop: 6, fontSize: 11, wordBreak: "break-all" }}
+                      style={{ marginTop: 6, fontSize: 12, wordBreak: "break-all" }}
                     />
                     <p className="hint-text">{t("agents.pq_public_key_hint")}</p>
                   </>

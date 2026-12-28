@@ -91,7 +91,7 @@ export function TsaPanel({ isAdmin, rev }: { isAdmin: boolean; rev?: unknown }) 
             </div>
             <div className="field">
               <label htmlFor="tsa-pem">{t("audit.tsa_pem")}</label>
-              <textarea id="tsa-pem" className="mono" rows={5} style={{ fontSize: 11 }} value={pem}
+              <textarea id="tsa-pem" className="mono" rows={5} style={{ fontSize: 12 }} value={pem}
                 placeholder="-----BEGIN CERTIFICATE-----" onChange={(e) => setPem(e.target.value)} />
               <p className="hint-text">{t("audit.tsa_pem_hint")}</p>
             </div>

@@ -219,7 +219,7 @@ export default function ConnectAgentPage() {
                   <label>{t("attest.enroll_title")}</label>
                   <p className="hint-text">{t("attest.enroll_hint", { policy: issued.attestation.policy ?? "—", audience: issued.attestation.audience ?? "—" })}</p>
                   {issued.attestation.audience && (
-                    <pre className="mono" style={{ fontSize: 11, whiteSpace: "pre", overflowX: "auto" }}>{podSpecSnippet(issued.attestation.audience)}</pre>
+                    <pre className="mono" style={{ fontSize: 12, whiteSpace: "pre", overflowX: "auto" }}>{podSpecSnippet(issued.attestation.audience)}</pre>
                   )}
                   <code className="mono" style={{ fontSize: 12 }}>{attestCommand(issued.attestation.validity_minutes ?? 60)}</code>
                 </div>

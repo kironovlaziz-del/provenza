@@ -254,7 +254,7 @@ export default function AttestationPage() {
                   ))}
                   {form.jwksMode === "paste" && (
                     <>
-                      <textarea className="mono" rows={5} value={form.jwks} style={{ fontSize: 11 }}
+                      <textarea className="mono" rows={5} value={form.jwks} style={{ fontSize: 12 }}
                         placeholder={form.id ? t("attest.jwks_keep") : '{"keys": [...]}'}
                         onChange={(e) => setForm({ ...form, jwks: e.target.value })} />
                       <p className="hint-text">{t("attest.jwks_paste_hint")} <code className="mono">kubectl get --raw /openid/v1/jwks</code></p>
@@ -322,8 +322,8 @@ export default function AttestationPage() {
                     <tr>
                       <td data-label={t("attest.policy")}>
                         <strong>{p.name}</strong>
-                        <div className="hint-text mono" style={{ fontSize: 11 }}>{p.issuer}</div>
-                        <div className="hint-text" style={{ fontSize: 11 }}>
+                        <div className="hint-text mono" style={{ fontSize: 12 }}>{p.issuer}</div>
+                        <div className="hint-text" style={{ fontSize: 12 }}>
                           aud <code className="mono">{p.audience}</code> ·{" "}
                           {p.jwks_keys.length ? t("attest.keys_pasted", { count: p.jwks_keys.length }) : p.jwks_url ? t("attest.keys_url") : t("attest.keys_discovery")}
                         </div>
@@ -394,7 +394,7 @@ agent.attest(attest.github_actions("${p.audience}"))   # or gcp_metadata / azure
                           <div className="ag-stack">
                             <div className="field">
                               <label htmlFor={`tok-${p.id}`}>{t("attest.test_token")}</label>
-                              <textarea id={`tok-${p.id}`} className="mono ag-wrap" rows={4} style={{ fontSize: 11 }} value={testToken}
+                              <textarea id={`tok-${p.id}`} className="mono ag-wrap" rows={4} style={{ fontSize: 12 }} value={testToken}
                                 onChange={(e) => setTestToken(e.target.value)} placeholder="eyJhbGciOi…" />
                               <p className="hint-text">{t("attest.test_hint")}</p>
                             </div>
@@ -444,7 +444,7 @@ agent.attest(attest.github_actions("${p.audience}"))   # or gcp_metadata / azure
                     <td data-label={t("attest.when")} className="ag-period">{fmt(r.created_at)}</td>
                     <td data-label={t("attest.agent")}>
                       <Link href={`/agents/${r.agent_id}`}>{r.agent_name ?? `#${r.agent_id}`}</Link>
-                      {r.policy && <div className="hint-text" style={{ fontSize: 11 }}>{r.policy}</div>}
+                      {r.policy && <div className="hint-text" style={{ fontSize: 12 }}>{r.policy}</div>}
                     </td>
                     <td data-label={t("attest.result")}>
                       <span className={`pill ${r.ok ? "pill-low" : "pill-critical"}`}>{r.ok ? t("attest.passed") : t("attest.failed_pill")}</span>

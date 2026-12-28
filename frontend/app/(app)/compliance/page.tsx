@@ -36,7 +36,7 @@ function EvidenceChips({ items }: { items: Evidence[] }) {
             <span className="hint-text">{e.label}:</span> <strong>{String(e.value ?? "—")}</strong>
           </>
         );
-        const style: React.CSSProperties = { fontSize: 11, padding: "2px 8px", borderRadius: 10, border: "1px solid var(--border, #334155)" };
+        const style: React.CSSProperties = { fontSize: 12, padding: "2px 8px", borderRadius: "var(--radius)", border: "1px solid var(--border, #334155)" };
         return e.link ? (
           e.link.startsWith("/") ? (
             <Link key={i} href={e.link} style={style}>{body}</Link>
@@ -94,11 +94,11 @@ function AttestForm({
       </div>
       <textarea rows={2} maxLength={4000} style={{ width: "100%", marginTop: 6 }}
         placeholder={t("compliance.att_note", "What was checked, by whom, where the evidence is")} value={note} onChange={(e) => setNote(e.target.value)} />
-      {badUrl && <div style={{ color: "#ef4444", fontSize: 12 }}>{t("compliance.att_bad_url", "Use an https:// link or a path in Provenza")}</div>}
+      {badUrl && <div style={{ color: "var(--risk-critical)", fontSize: 12 }}>{t("compliance.att_bad_url", "Use an https:// link or a path in Provenza")}</div>}
       <button className="btn btn-primary btn-sm" disabled={busy || badUrl || days < 1 || days > 1825} onClick={submit}>
         {t("compliance.att_save", "Record attestation")}
       </button>
-      <span className="hint-text" style={{ fontSize: 11, marginLeft: 8 }}>
+      <span className="hint-text" style={{ fontSize: 12, marginLeft: 8 }}>
         {t("compliance.att_valid", "Valid for")} {days} {t("compliance.days", "days")} · {t("compliance.att_audit", "recorded in the audit log")}
       </span>
     </div>
@@ -170,7 +170,7 @@ function FrameworkPicker({ editable, onSaved }: { editable: boolean; onSaved: (e
                   onChange={(e) => setPicked(e.target.checked ? ids.filter((x) => x === f || picked.includes(x)) : picked.filter((x) => x !== f))} />
                 <span>
                   {choice.available[f].name}
-                  <div className="hint-text" style={{ fontSize: 11 }}>{choice.available[f].ref}</div>
+                  <div className="hint-text" style={{ fontSize: 12 }}>{choice.available[f].ref}</div>
                 </span>
               </label>
             ))}
@@ -266,7 +266,7 @@ export default function CompliancePage() {
             "Requirements of the EU AI Act, GDPR, ISO/IEC 42001, NIST AI RMF, the OWASP Agentic and LLM Top 10, MITRE ATLAS, and of NIS2 and DORA as they apply to AI systems, checked against what Provenza actually knows. What only a person can confirm (documents, procedures) is attested here, with a link to the evidence. A pointer for orientation, not legal advice.",
           )}
         </p>
-        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}><div className="panel-body" style={{ color: "#ef4444" }}>{error}</div></div>}
+        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 
         <FrameworkPicker editable={canAttest} onSaved={(err) => {
@@ -285,10 +285,10 @@ export default function CompliancePage() {
               <div className="panel-body">
                 <div style={{ fontWeight: 600 }}>{s.name}</div>
                 <div style={{ fontSize: 28, fontWeight: 700 }}>{s.score == null ? "—" : `${s.score}%`}</div>
-                <div style={{ height: 6, borderRadius: 3, background: "rgba(148,163,184,0.25)", overflow: "hidden", margin: "4px 0 6px" }}>
-                  <div style={{ width: `${s.score ?? 0}%`, height: "100%", background: (s.score ?? 0) >= 80 ? "#22c55e" : (s.score ?? 0) >= 50 ? "#f59e0b" : "#ef4444" }} />
+                <div style={{ height: 6, borderRadius: "var(--radius)", background: "rgba(148,163,184,0.25)", overflow: "hidden", margin: "4px 0 6px" }}>
+                  <div style={{ width: `${s.score ?? 0}%`, height: "100%", background: (s.score ?? 0) >= 80 ? "#22c55e" : (s.score ?? 0) >= 50 ? "var(--risk-medium)" : "var(--risk-critical)" }} />
                 </div>
-                <div className="hint-text" style={{ fontSize: 11 }}>
+                <div className="hint-text" style={{ fontSize: 12 }}>
                   {STATUSES.filter((k) => s.counts[k]).map((k) => `${t(`compliance.status_${k}`, k)} ${s.counts[k]}`).join(" · ")}
                 </div>
               </div>
@@ -404,7 +404,7 @@ export default function CompliancePage() {
                       <td style={{ fontSize: 12 }}>
                         {Object.values(rp.summary).map((s) => `${s.name} ${s.score ?? "—"}%`).join(" · ")}
                       </td>
-                      <td className="mono hint-text" style={{ fontSize: 11 }}>{rp.sha256.slice(0, 12)}…</td>
+                      <td className="mono hint-text" style={{ fontSize: 12 }}>{rp.sha256.slice(0, 12)}…</td>
                       <td><Link href={`/compliance/report/${rp.id}`} className="btn btn-sm">{t("compliance.open", "Open")}</Link></td>
                     </tr>
                   ))}

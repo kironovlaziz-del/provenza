@@ -165,7 +165,7 @@ export default function AgentBreakerPage() {
     <tr key={c.id}>
       <td>
         <Link href={`/agent-chains/${c.id}`}>#{c.id}</Link>
-        <div className="hint-text" style={{ fontSize: 11 }}>{c.root_task || ""}</div>
+        <div className="hint-text" style={{ fontSize: 12 }}>{c.root_task || ""}</div>
       </td>
       <td>{c.root_agent_name ?? `#${c.root_agent_id}`}</td>
       <td>{fmt(c.breaker_tripped_at)}</td>
@@ -207,8 +207,8 @@ export default function AgentBreakerPage() {
         </p>
 
         {error && (
-          <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}>
-            <div className="panel-body" style={{ color: "#ef4444" }}>{error}</div>
+          <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}>
+            <div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div>
           </div>
         )}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
@@ -217,7 +217,7 @@ export default function AgentBreakerPage() {
         <div className="panel" style={{ marginBottom: 20 }}>
           <div className="panel-header">
             <h2>
-              ⚡ {t("breaker.halted_title", "Halted chains")} ({tripped.length})
+              {t("breaker.halted_title", "Halted chains")} ({tripped.length})
             </h2>
           </div>
           <div className="panel-body" style={{ overflowX: "auto" }}>
@@ -264,7 +264,7 @@ export default function AgentBreakerPage() {
               <strong>{t("breaker.enabled", "Circuit breaker enabled")}</strong>
             </label>
             {!org.enabled && (
-              <p style={{ color: "#ef4444", fontSize: 13 }}>
+              <p style={{ color: "var(--risk-critical)", fontSize: 13 }}>
                 {t("breaker.disabled_warning", "While disabled, failing agents are not stopped automatically.")}
               </p>
             )}

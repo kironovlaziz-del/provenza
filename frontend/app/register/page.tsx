@@ -1,14 +1,12 @@
 "use client";
 
-import { ExtensionBanner } from "@/components/ExtensionBanner";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { AuthShell } from "@/components/AuthShell";
 import { useTranslation } from "react-i18next";
 import { getAuthConfig, register } from "@/lib/api";
 import { translateApiError } from "@/lib/errors";
 import { useAuth } from "@/lib/auth";
-import { LanguageSwitcher } from "@/components/LanguageSwitcher";
-import { Logo } from "@/components/Logo";
 
 function slugify(name: string): string {
   return name
@@ -70,10 +68,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="auth-shell">
-      <div className="auth-card">
-        <div className="auth-brand" style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}><Logo size="lg" center /></div>
-        <LanguageSwitcher variant="light" />
+    <AuthShell>
         {signupEnabled === false ? (
           <>
             <h1 className="auth-title">{t("register.disabled_title")}</h1>
@@ -155,12 +150,10 @@ export default function RegisterPage() {
         </form>
         </>
         )}
-        <ExtensionBanner />
         <p className="auth-switch">
           {t("register.already_have")}{" "}
           <Link href="/login">{t("register.login_link")}</Link>
         </p>
-      </div>
-    </div>
+    </AuthShell>
   );
 }

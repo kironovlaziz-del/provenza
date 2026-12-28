@@ -144,11 +144,11 @@ export default function AgentsPage() {
                   <td>
                     <Link href={`/agents/${a.id}`} style={{ fontWeight: 600 }}>{a.name}</Link>
                     {a.owner_team && (
-                      <div className="hint-text" style={{ fontSize: 11 }}>{a.owner_team}</div>
+                      <div className="hint-text" style={{ fontSize: 12 }}>{a.owner_team}</div>
                     )}
                   </td>
                   <td>{a.agent_type || "—"}</td>
-                  <td className="mono" style={{ fontSize: 11 }}>
+                  <td className="mono" style={{ fontSize: 12 }}>
                     {(a.allowed_tools || []).join(", ") || "—"}
                   </td>
                   <td>{a.max_delegation_depth}</td>

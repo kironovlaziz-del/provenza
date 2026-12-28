@@ -25,7 +25,7 @@ export function TierPill({ tier, confirmed }: { tier?: string | null; confirmed?
   return (
     <span
       className={`pill ${TIER_CLASS[tier] ?? "pill-neutral"}`}
-      style={confirmed ? undefined : { border: "1px dashed currentColor", opacity: 0.85 }}
+      style={confirmed ? undefined : { border: "1px dashed currentColor" }}
       title={
         confirmed
           ? t("inventory.tier_confirmed", "Confirmed by a human")
@@ -58,7 +58,7 @@ export function AttentionList({ items, compact }: { items: string[]; compact?: b
           <span
             key={key}
             title={t(`inventory.attention.${key}`, key)}
-            style={{ color: SEVERE.has(key) ? "#ef4444" : "#f59e0b", fontWeight: 700 }}
+            style={{ color: SEVERE.has(key) ? "var(--risk-critical)" : "var(--risk-medium)", fontWeight: 700 }}
           >
             {SEVERE.has(key) ? "⚠" : "●"}
           </span>
@@ -73,10 +73,10 @@ export function AttentionList({ items, compact }: { items: string[]; compact?: b
           key={key}
           style={{
             padding: "8px 12px",
-            borderRadius: 6,
+            borderRadius: "var(--radius)",
             fontSize: 13,
             background: SEVERE.has(key) ? "rgba(239,68,68,0.12)" : "rgba(245,158,11,0.12)",
-            color: SEVERE.has(key) ? "#ef4444" : "#d97706",
+            color: SEVERE.has(key) ? "var(--risk-critical)" : "var(--risk-medium)",
           }}
         >
           {SEVERE.has(key) ? "⚠ " : "● "}

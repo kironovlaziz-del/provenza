@@ -93,7 +93,7 @@ export function LlmGateway() {
             "An OpenAI-compatible endpoint for agents. Point an agent's base URL here and use its own key: every call is a PVP action, decided like any other agent action - allowed models, agent policies, the policy hierarchy, the delegation chain (X-Provenza-Chain-Id header), quarantine and the circuit breaker - then providers and rate limits. Only metadata is recorded (model, outcome, tokens, time, a hash of the messages) - never the prompt or the answer.",
           )}
         </p>
-        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}><div className="panel-body" style={{ color: "#ef4444" }}>{error}</div></div>}
+        {error && <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}><div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div></div>}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
 
         <div className="panel" style={{ marginBottom: 20 }}>
@@ -101,7 +101,7 @@ export function LlmGateway() {
           <div className="panel-body">
             <div className="hint-text" style={{ fontSize: 12, marginBottom: 6 }}>{t("gateway.base_url", "Base URL")}</div>
             <code className="mono" style={{ fontSize: 13, wordBreak: "break-all" }}>{baseUrl}</code>
-            <pre className="mono" style={{ fontSize: 12, marginTop: 10, padding: 10, overflowX: "auto", border: "1px solid var(--border, #ddd)", borderRadius: 6 }}>{snippet}</pre>
+            <pre className="mono" style={{ fontSize: 12, marginTop: 10, padding: 10, overflowX: "auto", border: "1px solid var(--border, #ddd)", borderRadius: "var(--radius)" }}>{snippet}</pre>
             <div className="hint-text" style={{ fontSize: 12 }}>
               {t("gateway.connect_hint", "The key is the agent's key from Agent Identity (sent as Bearer or X-Agent-Key). Streaming is not supported yet.")}
             </div>
@@ -122,7 +122,7 @@ export function LlmGateway() {
           <div className="panel"><div className="panel-body">
             <div className="hint-text" style={{ fontSize: 12 }}>{t("gateway.tokens", "Tokens")} · 24h</div>
             <div style={{ fontSize: 18, fontWeight: 600 }}>{data.tokens_24h.prompt.toLocaleString()} / {data.tokens_24h.completion.toLocaleString()}</div>
-            <div className="hint-text" style={{ fontSize: 11 }}>{t("gateway.tokens_hint", "in / out")}</div>
+            <div className="hint-text" style={{ fontSize: 12 }}>{t("gateway.tokens_hint", "in / out")}</div>
           </div></div>
         </div>
 
@@ -150,12 +150,12 @@ export function LlmGateway() {
                       <td>{x.agent_name ?? "—"}</td>
                       <td className="mono" style={{ fontSize: 12 }}>
                         {x.model}
-                        {x.provider && <div className="hint-text" style={{ fontSize: 11 }}>{x.provider}</div>}
+                        {x.provider && <div className="hint-text" style={{ fontSize: 12 }}>{x.provider}</div>}
                       </td>
                       <td><span className={`pill ${STATUS_PILL[x.status] ?? "pill-neutral"}`}>{t(`gateway.status_${x.status}`, x.status)}</span></td>
                       <td style={{ fontSize: 12, maxWidth: 380 }}>
                         {x.reason && <div>{x.reason}</div>}
-                        <div className="hint-text" style={{ fontSize: 11 }}>
+                        <div className="hint-text" style={{ fontSize: 12 }}>
                           {x.latency_ms != null ? `${x.latency_ms} ms` : ""}
                           {x.prompt_tokens != null ? ` · ${x.prompt_tokens}/${x.completion_tokens ?? 0} tok` : ""}
                           {x.flags.length ? ` · ${x.flags.join(", ")}` : ""}

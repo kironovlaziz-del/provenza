@@ -31,7 +31,7 @@ const NO_FILTERS: InventoryFilters = { kind: "", stage: "", tier: "", review_sta
 const PAGE_SIZE = 10;
 
 function Stat({ label, value, tone }: { label: string; value: number; tone?: "warn" | "danger" }) {
-  const color = value > 0 && tone === "danger" ? "#ef4444" : value > 0 && tone === "warn" ? "#d97706" : undefined;
+  const color = value > 0 && tone === "danger" ? "var(--risk-critical)" : value > 0 && tone === "warn" ? "var(--risk-medium)" : undefined;
   return (
     <div style={{ minWidth: 120 }}>
       <div className="hint-text">{label}</div>
@@ -169,8 +169,8 @@ export default function InventoryPage() {
         </p>
 
         {error && (
-          <div className="panel" style={{ marginBottom: 16, borderColor: "#ef4444" }}>
-            <div className="panel-body" style={{ color: "#ef4444" }}>{error}</div>
+          <div className="panel" style={{ marginBottom: 16, borderColor: "var(--risk-critical)" }}>
+            <div className="panel-body" style={{ color: "var(--risk-critical)" }}>{error}</div>
           </div>
         )}
         {notice && <div className="hint-text" style={{ marginBottom: 16 }}>{notice}</div>}
@@ -379,7 +379,7 @@ export default function InventoryPage() {
                       <Link href={`/inventory/${s.id}`} onClick={(e) => e.stopPropagation()}>
                         <strong>{s.name}</strong>
                       </Link>
-                      <div className="hint-text" style={{ fontSize: 11 }}>
+                      <div className="hint-text" style={{ fontSize: 12 }}>
                         {domainLabel(s.domain)}
                         {s.source_key ? ` · ${s.source_key}` : ""}
                       </div>
