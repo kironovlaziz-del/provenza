@@ -2,7 +2,7 @@
 // person types into what the server stores, checked over generated input rather
 // than a few examples - a round trip that loses or changes something is the bug
 // these find.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { argRowFromRule, argRuleFromRow, ARG_OPS, type ArgRule } from "@/components/ArgumentRulesEditor";
 import { reveal } from "@/lib/hidden_text";

@@ -154,7 +154,7 @@ jobs:
   reproduce:
     name: Source rebuilt on macOS is the same
     needs: release
-    runs-on: macos-latest
+    runs-on: macos-26-intel   # Intel: GitHub is short of Apple silicon machines (actions/runner-images#15291)
     timeout-minutes: 10
     permissions:
       contents: read

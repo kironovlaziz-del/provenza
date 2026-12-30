@@ -168,7 +168,7 @@ jobs:
   source-archive-reproducible:
     name: Source archive (macOS rebuild is the same)
     needs: source-archive
-    runs-on: macos-latest
+    runs-on: macos-26-intel   # Intel: GitHub is short of Apple silicon machines (actions/runner-images#15291)
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -606,7 +606,8 @@ jobs:
       matrix:
         # the process listing, the connection probe and the service code of
         # each system, tested on that system
-        os: [windows-latest, macos-latest]
+        # Intel: GitHub is short of Apple silicon machines (actions/runner-images#15291)
+        os: [windows-latest, macos-26-intel]
 
     defaults:
       run:
