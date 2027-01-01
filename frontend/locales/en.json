@@ -3319,7 +3319,7 @@
       "holds_all": "refuses every request",
       "holds_agents": "refuses the requests of {{count}} agent(s)",
       "holds_none_here": "none of the stopped workloads runs on this host",
-      "holds_workloads": "{{count}} workload(s) cut off; processes killed: {{killed}}, frozen: {{frozen}}, not stopped: {{not_stopped}}",
+      "holds_workloads": "{{count}} workload(s) cut off; processes killed in {{killed}} of them, frozen in {{frozen}}, not stopped in {{not_stopped}}",
       "download": "Download the proof",
       "verify_hint": "Check it without this server: python3 tools/provenza_audit.py stop stop-{{id}}.json --fingerprint <audit key>",
       "proof_later": "The proof is ready once the next audit checkpoint covers the receipt (within 5 minutes)."

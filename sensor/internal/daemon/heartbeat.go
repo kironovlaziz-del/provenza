@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kironovlaziz-del/provenza/sensor/internal/bpfobj"
+	"github.com/kironovlaziz-del/provenza/sensor/internal/cgroups"
 	"github.com/kironovlaziz-del/provenza/sensor/internal/client"
 )
 
@@ -69,33 +70,52 @@ func (d *Daemon) heartbeatInterval() time.Duration {
 	return 30 * time.Second
 }
 
-func (d *Daemon) sendHeartbeat(ctx context.Context) {
-	host, _ := os.Hostname()
-
+// workloadReports: the policy's version, whether a workload is enforced, and
+// for each workload how many cgroups and processes are governed here. The
+// cgroup files are read after d.mu is released.
+func (d *Daemon) workloadReports() (ver string, enforcing bool, wls []client.WorkloadReport) {
 	d.mu.Lock()
-	ver := ""
-	enforcing := false
-	var wls []client.WorkloadReport
-	if d.policy != nil {
-		ver = d.policy.Version
-		for _, w := range d.policy.Workloads {
-			if w.Mode == "enforce" && !w.Isolated {
-				enforcing = true
-			}
-			// Count governed cgroups inline. countCgroupsFor also takes
-			// d.mu, and sync.Mutex is not reentrant - calling it here
-			// deadlocks the daemon on its own lock (the heartbeat goroutine
-			// holds d.mu and waits for itself, everything else queues behind).
-			cg := 0
-			for _, wid := range d.cgWid {
-				if wid == w.ID {
-					cg++
-				}
-			}
-			wls = append(wls, client.WorkloadReport{ID: w.ID, Cgroups: cg})
+	if d.policy == nil {
+		d.mu.Unlock()
+		return "", false, nil
+	}
+	ver = d.policy.Version
+	of := make(map[uint32]int, len(d.policy.Workloads))
+	for _, w := range d.policy.Workloads {
+		if w.Mode == "enforce" && !w.Isolated {
+			enforcing = true
+		}
+		of[w.ID] = len(wls)
+		wls = append(wls, client.WorkloadReport{ID: w.ID})
+	}
+	rels := make([][]string, len(wls))
+	for id, wid := range d.cgWid {
+		i, ok := of[wid]
+		if !ok {
+			continue
+		}
+		wls[i].Cgroups++
+		if rel, ok := d.cgRel[id]; ok {
+			rels[i] = append(rels[i], rel)
 		}
 	}
 	d.mu.Unlock()
+
+	for i := range wls {
+		for _, rel := range rels[i] { // a cgroup below another is a governed one of its own
+			pids, err := cgroups.Procs(d.cfg.CgroupRoot, rel)
+			if err == nil { // gone since, or a threaded one: nothing to count
+				wls[i].Processes += len(pids)
+			}
+		}
+	}
+	return ver, enforcing, wls
+}
+
+func (d *Daemon) sendHeartbeat(ctx context.Context) {
+	host, _ := os.Hostname()
+
+	ver, enforcing, wls := d.workloadReports()
 
 	// Attach DNS counters after releasing d.mu: dnsServers.stats takes its
 	// own lock, and holding d.mu while acquiring it would fix a lock order
