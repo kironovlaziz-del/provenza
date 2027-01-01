@@ -63,6 +63,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The Runtime page counts an agent's processes.** The egress sensor's workload table always said 0 processes; the sensor now reports how many run in the workload's cgroups.
+- **A stop receipt says what its numbers count**: "processes killed in 1 of them", the workloads whose processes were killed, not the number of processes.
 - **Behavior Monitor names why an agent was quarantined also when the reason is a module's**, instead of showing a behaviour score of 0.
 - **A passkey window that was closed is said in words**: "The passkey was not confirmed: its window was closed or the time ran out. Try again.", instead of "That did not work.", wherever something is signed.
 - An egress sensor or proxy that was registered and revoked again before a policy release named it is no longer shown as a policy change that needs signing: its key opens nothing, so there is nothing to sign. One that a signed release names still is, as revoked.

@@ -3319,7 +3319,7 @@
       "holds_all": "har bir so'rovni rad etadi",
       "holds_agents": "{{count}} ta agentning so'rovlarini rad etadi",
       "holds_none_here": "to'xtatilgan ish yuklamalarining hech biri bu xostda ishlamaydi",
-      "holds_workloads": "{{count}} ta ish yuklamasi uzildi; jarayonlar o'ldirildi: {{killed}}, muzlatildi: {{frozen}}, to'xtatilmadi: {{not_stopped}}",
+      "holds_workloads": "{{count}} ta ish yuklamasi uzildi; shulardan jarayonlari o'ldirilgani: {{killed}} ta, muzlatilgani: {{frozen}} ta, to'xtatilmagani: {{not_stopped}} ta",
       "download": "Isbotni yuklab olish",
       "verify_hint": "Uni bu serversiz tekshiring: python3 tools/provenza_audit.py stop stop-{{id}}.json --fingerprint <audit kaliti>",
       "proof_later": "Isbot keyingi audit nazorat nuqtasi kvitansiyani qamrab olganda tayyor bo'ladi (5 daqiqa ichida)."
