@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2027-01-01)
 
 - Approval vs state: `agent.tool({ name, state })`, and `state` in
   `call(..., { state })` (a function of the arguments, may be async, or the

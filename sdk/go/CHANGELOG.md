@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 (2027-01-01)
 
 - Approval vs state: `WithState(func(ctx, args) (any, error))` and
   `WithStateValue(v)` on `Call` and `Check`. The state is read right before

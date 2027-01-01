@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2027-01-01)
 
 - Approval vs state: `@agent.tool(state=fn)`, and `state=` on `call()` /
   `acall()` (a function of the arguments, or the state itself) and on
