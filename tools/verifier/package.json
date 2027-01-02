@@ -10,9 +10,9 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@noble/curves": "2.5.0",
-    "@noble/hashes": "2.5.0",
-    "@noble/post-quantum": "0.8.0"
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "@noble/post-quantum": "0.8.1"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
