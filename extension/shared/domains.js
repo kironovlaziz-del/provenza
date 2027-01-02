@@ -1,7 +1,7 @@
 // The AI services the extension watches.
 //
 // The list comes from the organization's Provenza server
-// (GET /shadow-ai/extension/catalog, refreshed hourly): every domain of the
+// (GET /shadow-ai/extension/catalog, refreshed every 15 minutes): every domain of the
 // organization's AI domain catalog with its decision - allowed, blocked or
 // unknown - plus the built-in AI services nobody classified yet. BUILTIN
 // below is only the first-run fallback, until the server has answered once.

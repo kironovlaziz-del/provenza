@@ -21,9 +21,26 @@ analysis. Domain visits are classified against the organization's **AI
 Domain Catalog** (allow, block or unknown), which decides what becomes a
 sighting or an incident.
 
-Sightings are deduplicated. They show human-readable detail (port, file,
-device) and a "seen N times" counter, and convert in one click into a
-sanctioned provider or a dismissal. Agents found on endpoints appear on
+One service is one sighting, whoever visits it and on whichever of its hosts
+(`www.`, `platform.`): the service is the most specific domain that the
+catalog or the built-in list knows. A local program is one sighting per
+machine. Sightings show human-readable detail (port, file, device), a "seen N
+times" counter and how many people use the service. What happens next depends
+on the decision:
+
+| Decision | Next visits | In the AI Domain Catalog |
+|---|---|---|
+| **Register** (administrator) | logged only | allowed |
+| **Block** (administrator) | closed by the browser extension; each attempt is counted, with an incident and a notification at most once a day per service | blocked |
+| **Dismiss** | counted in the same sighting, without a notification; **Reopen** brings it back | unchanged |
+
+A decision covers the service's older duplicates too. A blocked service is
+reported even if its sighting was dismissed. **Unblock** makes the service
+*unknown* again and returns the sighting to review. Agents' direct calls
+follow the catalog as well ([auto-instrumentation](integrations.md)); with a
+signed policy in force, they follow the signed release, so a Block reaches
+them when the next one is signed. A local program has no address, so it has
+no Block. Agents found on endpoints appear on
 **Agents Found** for review: register them as governed agents or ignore
 them. Every machine or browser that reports is listed on **Devices** with
 its user, OS and last activity.
@@ -382,10 +399,15 @@ organization's **AI Domain Catalog**:
 | **allowed** | opens normally | the visit, logged only |
 
 - **The list** comes from `GET /api/v1/shadow-ai/extension/catalog` (the
-  extension's ingestion key) when the extension starts and every hour: the
+  extension's ingestion key) when the extension starts and every 15 minutes: the
   organization's catalog plus the built-in AI services. A change in the
-  catalog reaches every browser within the hour. Until the server has
+  catalog reaches every browser within that time; a page that is already open closes
+  when it is reloaded. Until the server has
   answered once, a built-in list is used.
+- **What counts as a visit:** the first page of a service in half an hour, per
+  browser. Refreshes, more tabs and other pages of the same service in that
+  time are not new visits. Attempts to open a blocked service are counted the
+  same way.
 - **What is sent:** the host name (never a full URL: a path or a query can
   hold what was typed), the service's name and category, and a random id per
   browser install. Events wait in the browser when the server cannot be
@@ -459,7 +481,7 @@ then says *Managed by your organization*).
 With `userEmail`, every visit carries the person's address: a Shadow AI
 sighting then shows how many people use the service and, for reviewers and
 the oversight roles, who, how often and when last (other users see only the
-count). Without it, a browser is counted as "a browser without a name".
+count). Without it, the sighting says "1 browser, user unknown".
 
 The address comes **only** from policy, never from what a person types, and
 the server keeps nothing from an extension but a well-formed address. It is

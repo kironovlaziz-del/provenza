@@ -1,11 +1,11 @@
-// Provenza browser extension - background service worker (2.0).
+// Provenza browser extension - background service worker (2.2).
 //
-//   - keeps the organization's AI domain catalog (server, hourly) and acts on it:
+//   - keeps the organization's AI domain catalog (server, every 15 minutes) and acts on it:
 //       blocked  -> the page is replaced by blocked/blocked.html (a network rule)
 //       allowed / unknown -> the visit is reported; the secret-paste warning
 //                            runs on the page
 //   - reports visits to Provenza in batches (domain_visit events, host only -
-//     never a full URL), keeping unsent events across worker restarts and
+//     never a full URL), one per service in half an hour, keeping unsent events across worker restarts and
 //     retrying when the server cannot be reached
 //
 // Configuration, first found wins:
@@ -25,10 +25,11 @@ const PLACEHOLDER_CONFIG = {
 };
 
 const INGEST_PATH = "/api/v1/shadow-ai/ingest";
-const CATALOG_EVERY_MIN = 60;
+const CATALOG_EVERY_MIN = 15;
 const FLUSH_DELAY_MS = 5000;
 const BATCH_MAX = 25;
 const QUEUE_MAX = 500;
+const VISIT_WINDOW_MS = 30 * 60 * 1000;
 const CONTENT_SCRIPT_ID = "provenza-secret-warning";
 
 // ---------------------------------------------------------------- config
@@ -135,7 +136,12 @@ async function applyNow(domains) {
         type: "redirect",
         redirect: { extensionPath: "/blocked/blocked.html?d=" + encodeURIComponent(d.domain) }
       },
-      condition: { requestDomains: [d.domain], resourceTypes: ["main_frame"] }
+      condition: {
+        requestDomains: [d.domain],
+        // a service under it that the organization decided otherwise about
+        excludedRequestDomains: watched.map((w) => w.domain).filter((w) => w.endsWith("." + d.domain)),
+        resourceTypes: ["main_frame"]
+      }
     }))
   });
 
@@ -158,78 +164,105 @@ async function applyNow(domains) {
 
 // ---------------------------------------------------------------- reporting
 
-// The queue lives in session storage: a worker torn down before it flushed
-// (Manifest V3 does that often) does not lose what it had.
+// The queue and the visit windows live in local storage: a worker torn down
+// (Manifest V3 does that after half a minute), a closed browser or an update
+// loses nothing. Everything that changes them goes through exclusive(), one
+// change at a time: two pages loading at once would overwrite each other.
+let working = Promise.resolve();
+
+function exclusive(change) {
+  const done = working.then(change);
+  working = done.catch((err) => console.warn("[Provenza] could not save a visit:", err));
+  return done;
+}
+
 async function readQueue() {
-  const { queue } = await chrome.storage.session.get("queue");
+  const { queue } = await chrome.storage.local.get("queue");
   return Array.isArray(queue) ? queue : [];
 }
 
-async function writeQueue(queue) {
-  await chrome.storage.session.set({ queue: queue.slice(-QUEUE_MAX) });
-}
-
 let flushTimer = null;
+let flushing = null;
 
-async function enqueue(event) {
-  const queue = await readQueue();
-  queue.push(event);
-  await writeQueue(queue);
-  if (queue.length >= BATCH_MAX) flush();
-  else if (!flushTimer) flushTimer = setTimeout(flush, FLUSH_DELAY_MS);
+// One send at a time: a second one would send the same visits again.
+function flush() {
+  if (!flushing) {
+    flushing = sendQueue()
+      .catch((err) => console.warn("[Provenza] could not report:", err))
+      .finally(() => { flushing = null; });
+  }
+  return flushing;
 }
 
-async function flush() {
-  if (flushTimer) {
-    clearTimeout(flushTimer);
-    flushTimer = null;
-  }
-  const queue = await readQueue();
-  if (queue.length === 0) return;
-  const config = await getConfig();
-  if (!config.ingestionKey) return; // kept until the extension is configured
+async function sendQueue() {
+  clearTimeout(flushTimer);
+  flushTimer = null;
+  for (;;) {
+    const batch = (await readQueue()).slice(0, BATCH_MAX);
+    if (batch.length === 0) return;
+    const config = await getConfig();
+    if (!config.ingestionKey) return; // kept until the extension is configured
 
-  const batch = queue.slice(0, BATCH_MAX);
-  let response;
-  try {
-    response = await fetch(config.apiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Ingestion-Key": config.ingestionKey },
-      body: JSON.stringify({ events: batch })
-    });
-  } catch (err) {
-    return; // offline: kept, retried by the "flush" alarm
-  }
-  // sent, or refused for good (a wrong key, a malformed event): either way off
-  // the queue; only "try later" answers (429, 5xx) keep it
-  if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 429)) {
-    const rest = (await readQueue()).slice(batch.length);
-    await writeQueue(rest);
-    await chrome.storage.local.set({ lastReport: { at: new Date().toISOString(), status: response.status } });
-    if (rest.length) flush();
+    let response;
+    try {
+      response = await fetch(config.apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Ingestion-Key": config.ingestionKey },
+        body: JSON.stringify({ events: batch })
+      });
+    } catch (err) {
+      return; // offline: kept, retried by the "flush" alarm
+    }
+    // sent, or refused for good (a wrong key, a malformed event): either way off
+    // the queue; only "try later" answers (429, 5xx) keep it
+    const refused = response.status >= 400 && response.status < 500 && response.status !== 429;
+    if (!response.ok && !refused) return;
+    const done = new Set(batch.map((e) => e.event_id));
+    await exclusive(async () => chrome.storage.local.set({
+      queue: (await readQueue()).filter((e) => !done.has(e.event_id)),
+      lastReport: { at: new Date().toISOString(), status: response.status }
+    }));
   }
 }
 
 const RISK = { blocked: 0.9, unknown: 0.6, allowed: 0.2 };
 
+// A visit is counted once in VISIT_WINDOW_MS per service, whatever happens in
+// between: a refresh, a second tab, another page or subdomain of the service.
+// An attempt to open a blocked service, and another person's visit on the same
+// browser, have windows of their own.
 async function reportVisit(host, entry, blocked) {
-  enqueue({
-    event_id: crypto.randomUUID(),
-    event_type: "domain_visit",
-    agent_id: await getAgentId(),
-    user_id: (await getConfig()).userEmail || undefined,
-    domain: host,
-    risk_score: RISK[blocked ? "blocked" : entry.status] ?? 0.6,
-    action_taken: blocked ? "blocked" : "monitored",
-    // the host only: a path or a query of an AI tool's URL can hold content
-    payload: { tool_name: entry.name, category: entry.category },
-    timestamp: new Date().toISOString()
+  const agentId = await getAgentId();
+  const { userEmail } = await getConfig();
+  const queued = await exclusive(async () => {
+    const now = Date.now();
+    const { visits } = await chrome.storage.local.get("visits");
+    const open = {};
+    for (const [key, at] of Object.entries(visits || {})) {
+      if (at <= now && now - at < VISIT_WINDOW_MS) open[key] = at; // at > now: the clock was set back
+    }
+    const key = [entry.domain, blocked ? "blocked" : "opened", userEmail || ""].join(" ");
+    if (open[key]) return 0;
+    open[key] = now;
+    const queue = await readQueue();
+    queue.push({
+      event_id: crypto.randomUUID(),
+      event_type: "domain_visit",
+      agent_id: agentId,
+      user_id: userEmail || undefined,
+      domain: host,
+      risk_score: RISK[blocked ? "blocked" : entry.status] ?? 0.6,
+      action_taken: blocked ? "blocked" : "monitored",
+      // the host only: a path or a query of an AI tool's URL can hold content
+      payload: { tool_name: entry.name, category: entry.category },
+      timestamp: new Date(now).toISOString()
+    });
+    await chrome.storage.local.set({ queue: queue.slice(-QUEUE_MAX), visits: open });
+    return queue.length;
   });
+  if (queued >= BATCH_MAX) flush();
+  else if (queued && !flushTimer) flushTimer = setTimeout(flush, FLUSH_DELAY_MS);
 }
-
-// One visit is one event: tabs.onUpdated fires "complete" more than once per
-// navigation (subframes, history updates), so the last host per tab is kept.
-const lastReportedHostByTab = {};
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (changeInfo.status !== "complete" || !tab || !tab.url) return;
@@ -242,17 +275,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     return;
   }
   const entry = lookupDomain(host, (await getCatalog()).domains);
-  if (!entry) {
-    delete lastReportedHostByTab[tabId];
-    return;
-  }
-  if (lastReportedHostByTab[tabId] === host) return;
-  lastReportedHostByTab[tabId] = host;
-  reportVisit(host, entry, false);
-});
-
-chrome.tabs.onRemoved.addListener((tabId) => {
-  delete lastReportedHostByTab[tabId];
+  if (entry) await reportVisit(host, entry, false);
 });
 
 // ---------------------------------------------------------------- messages

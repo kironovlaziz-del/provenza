@@ -493,6 +493,12 @@ export async function registerShadowSighting(
   return data;
 }
 
+/** Close an AI service for everyone in the organization, or open it again. */
+export async function blockShadowSighting(id: number, block: boolean) {
+  const { data } = await api.post<ShadowSighting>(`/shadow-ai/${id}/${block ? "block" : "unblock"}`);
+  return data;
+}
+
 // ---- Notification Service ----
 export async function listNotificationChannels() {
   const { data } = await api.get<Page<NotificationChannel>>("/notification-channels/");

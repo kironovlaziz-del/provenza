@@ -86,7 +86,8 @@ export type ShadowSightingStatus =
   | "reviewing"
   | "confirmed_shadow"
   | "dismissed"
-  | "registered";
+  | "registered"
+  | "blocked";
 
 export interface ServiceConnection {
   id: number;
@@ -141,6 +142,9 @@ export interface ShadowSighting {
   /** A domain sighting: people who visited it, and browsers that did not say who. */
   people?: number | null;
   unidentified_browsers?: number | null;
+  /** An AI service: its domain in the AI Domain Catalog and the decision there. */
+  service?: string | null;
+  policy?: DomainPolicyStatus | null;
 }
 
 export interface SightingPeople {

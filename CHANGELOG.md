@@ -6,6 +6,24 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Block an AI service from its sighting** ([docs](docs/shadow-ai.md#how-data-arrives)): an administrator closes it for everyone with one button: the service becomes blocked in the AI Domain Catalog, with its subdomains. **Unblock** opens it again, and a dismissed sighting has **Reopen**.
+
+### Changed
+
+- **Register allows the service**: registering a sighting of an AI service marks it as allowed in the AI Domain Catalog.
+- **Dismiss lasts**: later visits are counted in the dismissed sighting, without a new one and without a notification; the same for local programs, ports and model files. A blocked service is still reported, now with an incident at most once a day while the attempts continue.
+- **Browser extension 2.2.0**: a visit counts once in half an hour per service, and the list of services is refreshed every 15 minutes instead of every hour. Download the extension again and replace the old one; older versions keep working, with their way of counting.
+
+### Fixed
+
+- A page refresh in an AI chat was reported as a new visit once the browser had paused the extension.
+- The extension lost visits when several tabs opened at once or the browser was closed, and could send the same ones twice.
+- `deepseek.com`, `www.deepseek.com` and `platform.deepseek.com` were separate sightings; one service is one sighting now.
+- "0 people + 1 without a name" says "1 browser, user unknown".
+- A built-in service under a domain the organization blocked was listed for the browsers as unknown; an allowed service under a blocked domain was closed.
+
 ## [0.9.0] - 2027-01-01
 
 ### Added

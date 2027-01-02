@@ -1,8 +1,8 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 
-from sqlalchemy import func, literal_column
+from sqlalchemy import func, literal_column, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,6 +123,18 @@ def _safe_payload(payload: Optional[dict]) -> Optional[dict]:
     return out
 
 
+# a service that stays blocked and is still visited: one incident a day, not one a visit
+BLOCKED_INCIDENT_EVERY = timedelta(days=1)
+
+
+def _incident_due(meta: Optional[dict], now: datetime) -> bool:
+    try:
+        last = datetime.fromisoformat((meta or {})["incident_at"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return now - last >= BLOCKED_INCIDENT_EVERY
+
+
 class TelemetryService:
     """
     Shadow AI Monitor ingestion pipeline for the real, already-deployed
@@ -179,6 +191,11 @@ class TelemetryService:
         devices = await self._upsert_devices(org_id, ingestion_source_id, events) if record_devices else {}
 
         for event in events:
+            # one batch of an organization at a time: two workers that see the
+            # same service first would each open a sighting for it. Taken for
+            # every event, because opening a sighting or an incident commits.
+            await self.db.execute(text("SELECT pg_advisory_xact_lock(hashtext('provenza.sightings'), :org)"),
+                                  {"org": int(org_id)})
             if event.event_type == HEARTBEAT_EVENT_TYPE:
                 continue  # the device was refreshed above; nothing else to record
             if event.event_type == AGENT_EVENT_TYPE and devices:
@@ -373,13 +390,19 @@ class TelemetryService:
         if match.policy_status == "allowed":
             return "allowed", 0, 0
 
-        existing = await self.shadow_ai.find_open_sighting_by_domain(org_id, domain)
+        blocked = match.policy_status == "blocked"
+        now = datetime.now(timezone.utc)
+        existing = await self.shadow_ai.find_service_sighting(org_id, match.service)
         if existing:
-            # Already flagged and still unresolved - the raw event is
-            # still logged above, but instead of a new sighting we bump
-            # the repeat counter so the UI shows it's ongoing.
-            await self.shadow_ai.record_repeat_sighting(existing)
-            return match.policy_status, 0, 0
+            # The raw event is logged above; the sighting counts the repeat,
+            # quietly - also when it was dismissed or registered: that decision
+            # stands. Only a blocked service is reported again, once a day.
+            await self.shadow_ai.record_repeat_sighting(existing, host=domain)
+            if not blocked or not _incident_due(existing.display_meta, now):
+                return match.policy_status, 0, 0
+            existing.display_meta = {**(existing.display_meta or {}), "incident_at": now.isoformat()}
+            await self._blocked_incident(org_id, event, domain, existing.id)
+            return "blocked", 0, 1
 
         # A payload-supplied tool_name (the extension already knows this
         # from its own domain catalog) beats the org catalog's hint,
@@ -388,7 +411,8 @@ class TelemetryService:
         payload_tool_name = payload.get("tool_name")
         display_meta = {
             "kind": "domain",
-            "domain": domain,
+            "domain": match.service,
+            "hosts": [domain],
             "category": payload.get("category") or match.category,
             "url": payload.get("url"),
             "agent_id": event.agent_id,
@@ -397,12 +421,14 @@ class TelemetryService:
         detected_via = payload.get("source") if payload.get("source") in _LOG_SOURCES else event.event_type
         if detected_via != event.event_type:
             display_meta["source"] = detected_via
+        if blocked:
+            display_meta["incident_at"] = now.isoformat()
         sighting = await self.shadow_ai.create_sighting(
             org_id,
             reported_by=None,
             data=ShadowSightingCreate(
-                tool_name=payload_tool_name or match.tool_name or domain,
-                domain=domain,
+                tool_name=payload_tool_name or match.tool_name or match.service,
+                domain=match.service,
                 detected_via=detected_via,
                 user_hint=event.user_id,
                 display_meta=display_meta,
@@ -413,29 +439,8 @@ class TelemetryService:
             ),
         )
 
-        if match.policy_status == "blocked":
-            incident = await self.incidents.create_incident(
-                org_id,
-                IncidentCreate(
-                    severity="high",
-                    category="shadow_ai",
-                    summary=(
-                        f"Blocked AI domain detected: {domain}"
-                        + (f" (user: {event.user_id})" if event.user_id else "")
-                    ),
-                    impact=(
-                        "Traffic to a domain explicitly marked 'blocked' in this "
-                        "organization's AI domain catalog was observed."
-                    ),
-                ),
-            )
-            self._queue(
-                "shadow_ai_blocked_domain",
-                f"Blocked AI domain detected: {_clean(domain)}",
-                f"Incident #{incident.id} was created automatically. "
-                f"Sighting #{sighting.id} in Shadow AI Monitor.",
-                {"sighting_id": sighting.id, "incident_id": incident.id},
-            )
+        if blocked:
+            await self._blocked_incident(org_id, event, domain, sighting.id)
             return "blocked", 1, 1
 
         self._queue(
@@ -446,6 +451,30 @@ class TelemetryService:
             {"sighting_id": sighting.id},
         )
         return "unknown", 1, 0
+
+    async def _blocked_incident(self, org_id: int, event: TelemetryEventIn, domain: str, sighting_id: int) -> None:
+        incident = await self.incidents.create_incident(
+            org_id,
+            IncidentCreate(
+                severity="high",
+                category="shadow_ai",
+                summary=(
+                    f"Blocked AI domain detected: {domain}"
+                    + (f" (user: {event.user_id})" if event.user_id else "")
+                ),
+                impact=(
+                    "Traffic to a domain explicitly marked 'blocked' in this "
+                    "organization's AI domain catalog was observed."
+                ),
+            ),
+        )
+        self._queue(
+            "shadow_ai_blocked_domain",
+            f"Blocked AI domain detected: {_clean(domain)}",
+            f"Incident #{incident.id} was created automatically. "
+            f"Sighting #{sighting_id} in Shadow AI Monitor.",
+            {"sighting_id": sighting_id, "incident_id": incident.id},
+        )
 
     @staticmethod
     def _local_signal_identity(event: TelemetryEventIn) -> Tuple[str, str]:
@@ -531,7 +560,7 @@ class TelemetryService:
         self._log_raw_event(org_id, ingestion_source_id, event, matched_policy_status=None)
 
         dedup_key, tool_name = self._local_signal_identity(event)
-        existing = await self.shadow_ai.find_open_sighting_by_domain(org_id, dedup_key)
+        existing = await self.shadow_ai.find_local_sighting(org_id, dedup_key)
         if existing:
             await self.shadow_ai.record_repeat_sighting(existing)
             return 0

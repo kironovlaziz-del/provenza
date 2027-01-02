@@ -304,8 +304,19 @@ file, DNS or proxy log, or manual), the employee hint if known, the status, and 
 
 - **Take on** it for review,
 - **Register** it as a sanctioned provider (turns it into a real
-  connection),
-- **Dismiss** it.
+  connection): an AI service becomes *allowed* in the AI Domain Catalog and
+  its visits are only logged,
+- **Block** it (administrators, AI services only): it becomes *blocked* in the
+  catalog, and browsers with the extension close it for everyone within 15
+  minutes. Every attempt is counted; an incident opens at most once a day.
+  **Unblock** opens it again,
+- **Dismiss** it: you know about it and do not want to see it. Its visits are
+  still counted, without notifications; **Reopen** it under **Resolved**.
+
+One service is one sighting, whatever its number of users: open the people
+under *Employee* to see who, how often and when last. Names appear when your
+organization gives the extension each person's e-mail
+([userEmail](docs/shadow-ai.md#who-uses-the-browser-useremail)).
 
 You can also **Report a sighting** manually.
 
@@ -496,8 +507,8 @@ docs/kill-switch.md.
 
 The extension (Chrome and Edge) reports visits to AI services and **closes
 the ones your AI Domain Catalog marks as blocked**, offering the allowed
-ones instead. It reloads the catalog every hour, so a decision made in
-**Settings (⚙) → AI Domain Catalog** reaches every browser within the hour. It
+ones instead. It reloads the catalog every 15 minutes, so a decision made in
+**Settings (⚙) → AI Domain Catalog** reaches every browser within that time. It
 also warns people before they paste a secret into an AI tool; that warning
 stays in the browser.
 

@@ -7,9 +7,11 @@ import { Tabs } from "@/components/Tabs";
 import { PageHeader } from "@/components/PageHeader";
 import { LogImport } from "@/components/LogImport";
 import { ShadowSources } from "@/components/ShadowSources";
+import { confirmDialog } from "@/components/Dialog";
 import { StatusPill } from "@/components/Pill";
 import { useAuth } from "@/lib/auth";
 import {
+  blockShadowSighting,
   createShadowSighting,
   getSightingPeople,
   listShadowSightings,
@@ -18,6 +20,7 @@ import {
   getShadowAISummary,
 } from "@/lib/api";
 import type { ShadowSighting, SightingPeople } from "@/lib/types";
+import { errorMessage } from "@/lib/errors";
 import { portSignal } from "@/lib/discovery_signals";
 
 // Renders the human-readable specifics the backend put in display_meta
@@ -101,6 +104,7 @@ export default function ShadowAIPage() {
   // Modal for registering provider
   const [registerTarget, setRegisterTarget] = useState<ShadowSighting | null>(null);
   const [providerType, setProviderType] = useState("custom");
+  const [actionError, setActionError] = useState<string | null>(null);
 
   function refresh() {
     setLoading(true);
@@ -164,31 +168,42 @@ export default function ShadowAIPage() {
   }
   const canRegister = user?.role === "admin";
 
-  async function handleSetStatus(id: number, status: string) {
+  async function act(id: number, action: () => Promise<unknown>) {
     setBusyId(id);
+    setActionError(null);
     try {
-      await updateShadowSighting(id, { status });
+      await action();
       refresh();
+    } catch (e) {
+      setActionError(errorMessage(e, t, t("shadow_ai.action_failed")));
     } finally {
       setBusyId(null);
     }
+  }
+
+  const handleSetStatus = (id: number, status: string) => act(id, () => updateShadowSighting(id, { status }));
+
+  async function handleBlock(s: ShadowSighting) {
+    const ok = await confirmDialog(t("shadow_ai.block_confirm", { name: s.tool_name, domain: s.service }), {
+      danger: true, confirmLabel: t("shadow_ai.action_block"),
+    });
+    if (ok) await act(s.id, () => blockShadowSighting(s.id, true));
   }
 
   async function handleRegisterConfirm() {
     if (!registerTarget) return;
-    setBusyId(registerTarget.id);
-    try {
-      await registerShadowSighting(registerTarget.id, { provider_type: providerType });
-      setRegisterTarget(null);
-      refresh();
-    } finally {
-      setBusyId(null);
-    }
+    await act(registerTarget.id, () => registerShadowSighting(registerTarget.id, { provider_type: providerType }));
+    setRegisterTarget(null);
   }
+
+  // "2 people", or "1 browser, user unknown" when no browser said who uses it
+  const peopleLabel = (s: ShadowSighting) => s.people
+    ? t("shadow_ai.people", { count: s.people })
+    : t("shadow_ai.only_browsers", { count: s.unidentified_browsers ?? 0 });
 
   const filteredSightings = useMemo(() => {
     return sightings.filter((s) => {
-      const isResolved = ["dismissed", "registered"].includes(s.status);
+      const isResolved = ["dismissed", "registered", "blocked"].includes(s.status);
       if (activeTab === "active" && isResolved) return false;
       if (activeTab === "resolved" && !isResolved) return false;
 
@@ -434,6 +449,8 @@ export default function ShadowAIPage() {
             </div>
           </div>
 
+          {actionError && <p className="error-text" role="alert" style={{ padding: "0 18px" }}>{actionError}</p>}
+
           {/* Table Container: fluid on desktop, smoothly scrollable on mobile */}
           <div style={{ width: "100%", overflowX: "auto" }}>
             <table style={{ width: "100%", minWidth: 640 }}>
@@ -516,12 +533,12 @@ export default function ShadowAIPage() {
                           {seesPeople ? (
                             <button type="button" className="link-button" aria-expanded={peopleOf === s.id}
                               onClick={() => togglePeople(s.id)}>
-                              {t("shadow_ai.people", { count: s.people })} {peopleOf === s.id ? "▴" : "▾"}
+                              {peopleLabel(s)} {peopleOf === s.id ? "▴" : "▾"}
                             </button>
                           ) : (
-                            <span>{t("shadow_ai.people", { count: s.people })}</span>
+                            <span>{peopleLabel(s)}</span>
                           )}
-                          {(s.unidentified_browsers ?? 0) > 0 && (
+                          {s.people > 0 && (s.unidentified_browsers ?? 0) > 0 && (
                             <div className="hint-text" style={{ fontSize: 12 }}>
                               {t("shadow_ai.unnamed_browsers", { count: s.unidentified_browsers ?? 0 })}
                             </div>
@@ -570,7 +587,37 @@ export default function ShadowAIPage() {
                             {t("shadow_ai.action_register")}
                           </button>
                         )}
-                        {canReview && s.status !== "dismissed" && s.status !== "registered" && (
+                        {canRegister && s.policy && s.policy !== "blocked" && s.status !== "registered" && (
+                          <button
+                            className="btn btn-sm btn-danger"
+                            disabled={busyId === s.id}
+                            onClick={() => handleBlock(s)}
+                            style={{ padding: "4px 8px", fontSize: 12 }}
+                          >
+                            {t("shadow_ai.action_block")}
+                          </button>
+                        )}
+                        {canRegister && s.policy === "blocked" && (
+                          <button
+                            className="btn btn-sm"
+                            disabled={busyId === s.id}
+                            onClick={() => act(s.id, () => blockShadowSighting(s.id, false))}
+                            style={{ padding: "4px 8px", fontSize: 12 }}
+                          >
+                            {t("shadow_ai.action_unblock")}
+                          </button>
+                        )}
+                        {canReview && s.status === "dismissed" && (
+                          <button
+                            className="btn btn-sm"
+                            disabled={busyId === s.id}
+                            onClick={() => handleSetStatus(s.id, "reviewing")}
+                            style={{ padding: "4px 7px", fontSize: 12 }}
+                          >
+                            {t("shadow_ai.action_reopen")}
+                          </button>
+                        )}
+                        {canReview && !["dismissed", "registered", "blocked"].includes(s.status) && (
                           <button
                             className="btn btn-sm"
                             disabled={busyId === s.id}
@@ -659,6 +706,11 @@ export default function ShadowAIPage() {
                   {t("shadow_ai.confirm_register_msg")}{" "}
                   <strong>{registerTarget.tool_name}</strong> {registerTarget.domain && `(${registerTarget.domain})`}
                 </p>
+                {registerTarget.policy && (
+                  <p className="hint-text" style={{ margin: "0 0 14px" }}>
+                    {t("shadow_ai.confirm_register_allows", { domain: registerTarget.service })}
+                  </p>
+                )}
 
                 <div className="field" style={{ marginBottom: 16 }}>
                   <label htmlFor="p_type">{t("shadow_ai.provider_type")}</label>
