@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     # extension, so anyone who has the extension has it: its limit is lower.
     INGEST_BATCHES_PER_MINUTE: int = 120
     INGEST_EXTENSION_BATCHES_PER_MINUTE: int = 30
+    # How often per minute the browsers of one key may read the catalog: every
+    # browser of an organization shares the key and asks four times an hour.
+    EXTENSION_CATALOG_READS_PER_MINUTE: int = 600
     # DNS and proxy logs (app/services/log_import.py): the most one upload in
     # the console may hold, and one POST /shadow-ai/ingest/logs from a log
     # forwarder - in MB of log text (a gzip file is counted unpacked).

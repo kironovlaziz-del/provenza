@@ -13,7 +13,7 @@ class ShadowAISighting(Base):
     detected_via = Column(String(50), default="manual")  # manual, expense_report, network_proxy, browser_extension, other
     user_hint = Column(String(255))  # email/name of the person reported to be using the tool
     notes = Column(Text)
-    status = Column(String(20), default="new")  # new, reviewing, confirmed_shadow, dismissed, registered
+    status = Column(String(20), default="new")  # new, reviewing, confirmed_shadow, dismissed, registered, blocked
     reported_by = Column(Integer, ForeignKey("users.id"))
     registered_provider_id = Column(Integer, ForeignKey("ai_providers.id"))
     # Human-readable specifics for display, populated by the telemetry

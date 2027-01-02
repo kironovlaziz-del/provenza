@@ -1,14 +1,15 @@
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_domain_catalog import AIDomainCatalog
 from app.schemas.domain_catalog import DomainCatalogCreate, DomainCatalogUpdate
-from app.services.domain_catalog_seed import lookup_seed_hint
+from app.services.domain_catalog_seed import SEED_DOMAINS, lookup_seed_hint
 
 
 @dataclass
@@ -17,6 +18,30 @@ class DomainMatch:
     tool_name: Optional[str]
     category: Optional[str]
     matched_catalog_id: Optional[int]
+    # the service the host belongs to, by its domain: "www.deepseek.com" and
+    # "platform.deepseek.com" are "deepseek.com"
+    service: Optional[str] = None
+
+
+def _service_domain(host: str, own: List[str]) -> str:
+    """The most specific domain the organization's catalog or the built-in
+    list knows that covers this host; the host itself (without "www.") when
+    neither does."""
+    known = [d for d in [*own, *(h["domain"] for h in SEED_DOMAINS)] if host == d or host.endswith("." + d)]
+    return max(known, key=len) if known else host.removeprefix("www.")
+
+
+def _match(entries: List[AIDomainCatalog], domain: str) -> DomainMatch:
+    domain = domain.strip().lower()
+    service = _service_domain(domain, [e.domain for e in entries])
+    covering = [e for e in entries if domain == e.domain or domain.endswith("." + e.domain)]
+    if covering:
+        best = max(covering, key=lambda e: len(e.domain))
+        return DomainMatch(best.policy_status, best.tool_name, best.category, best.id, service)
+    hint = lookup_seed_hint(domain)
+    if hint:
+        return DomainMatch("unknown", hint["tool_name"], hint["category"], None, service)
+    return DomainMatch("unknown", None, None, None, service)
 
 
 class DomainCatalogService:
@@ -27,8 +52,6 @@ class DomainCatalogService:
         """Add every known AI domain from the seed catalog that the org
         doesn't already have, as 'unknown' (needs review) - the org
         decides allow/block per domain. Existing domains are skipped."""
-        from app.services.domain_catalog_seed import SEED_DOMAINS
-        from app.models.ai_domain_catalog import AIDomainCatalog
         existing_res = await self.db.execute(
             select(AIDomainCatalog.domain).where(AIDomainCatalog.org_id == org_id)
         )
@@ -60,6 +83,7 @@ class DomainCatalogService:
         )
         self.db.add(entry)
         try:
+            await self._sightings_follow(org_id)
             await self.db.commit()
         except IntegrityError:
             await self.db.rollback()
@@ -77,6 +101,7 @@ class DomainCatalogService:
             select(AIDomainCatalog)
             .where(AIDomainCatalog.org_id == org_id)
             .order_by(AIDomainCatalog.domain)
+            .execution_options(populate_existing=True)  # set_status writes past the session
         )
         return list(result.scalars().all())
 
@@ -103,12 +128,24 @@ class DomainCatalogService:
             )
         return entry
 
+    async def set_status(self, org_id: int, domain: str, policy_status: str,
+                         tool_name: Optional[str] = None, category: Optional[str] = None) -> None:
+        """Decide about a service from its sighting (Register, Block, Unblock):
+        its entry, added when there is none. Does not commit: the caller does."""
+        row = pg_insert(AIDomainCatalog).values(
+            org_id=org_id, domain=domain, tool_name=tool_name, category=category,
+            policy_status=policy_status, source="manual")
+        await self.db.execute(row.on_conflict_do_update(
+            constraint="uq_domain_catalog_org_domain",
+            set_={"policy_status": policy_status, "updated_at": func.now()}))
+
     async def update_entry(
         self, entry_id: int, org_id: int, data: DomainCatalogUpdate
     ) -> AIDomainCatalog:
         entry = await self._get(entry_id, org_id)
         for field, value in data.model_dump(exclude_unset=True).items():
             setattr(entry, field, value)
+        await self._sightings_follow(org_id)
         await self.db.commit()
         await self.db.refresh(entry)
         return entry
@@ -116,7 +153,16 @@ class DomainCatalogService:
     async def delete_entry(self, entry_id: int, org_id: int) -> None:
         entry = await self._get(entry_id, org_id)
         await self.db.delete(entry)
+        await self._sightings_follow(org_id)
         await self.db.commit()
+
+    async def _sightings_follow(self, org_id: int) -> None:
+        """A sighting closed with Block goes back to review when its service
+        is no longer blocked here."""
+        from app.services.shadow_ai_service import ShadowAIService
+
+        await self.db.flush()
+        await ShadowAIService(self.db).follow_catalog(org_id)
 
     async def match_domain(self, org_id: int, domain: str) -> DomainMatch:
         """
@@ -127,30 +173,20 @@ class DomainCatalogService:
         "chat.openai.com" takes precedence over one for "openai.com" if
         both happen to exist.
         """
-        domain = domain.strip().lower()
+        return (await self.matcher(org_id))(domain)
+
+    async def matcher(self, org_id: int) -> Callable[[str], DomainMatch]:
+        """match_domain for many domains: the catalog is read once."""
         entries = await self.list_entries(org_id)
-
-        exact = next((e for e in entries if e.domain == domain), None)
-        if exact:
-            return DomainMatch(exact.policy_status, exact.tool_name, exact.category, exact.id)
-
-        suffix_matches = [e for e in entries if domain.endswith("." + e.domain)]
-        if suffix_matches:
-            best = max(suffix_matches, key=lambda e: len(e.domain))
-            return DomainMatch(best.policy_status, best.tool_name, best.category, best.id)
-
-        seed_hint = lookup_seed_hint(domain)
-        if seed_hint:
-            return DomainMatch("unknown", seed_hint["tool_name"], seed_hint["category"], None)
-
-        return DomainMatch("unknown", None, None, None)
+        return lambda domain: _match(entries, domain)
 
     async def browser_catalog(self, org_id: int) -> dict:
         """What the organization's browser extension watches: every domain of
         the organization's catalog with its decision (allowed, blocked,
-        unknown), and the built-in AI services it has not classified yet, as
-        unknown. Blocked domains are closed in the browser; the allowed ones
-        are offered instead. `version` changes whenever the list does."""
+        unknown), and the built-in AI services it has not classified itself:
+        unknown, or as the catalog decides about the domain they are under.
+        Blocked domains are closed in the browser; the allowed ones are
+        offered instead. `version` changes whenever the list does."""
         import hashlib
         import json
 
@@ -163,7 +199,8 @@ class DomainCatalogService:
              "status": e.policy_status}
             for e in entries
         ] + [
-            {"domain": h["domain"], "name": h["tool_name"], "category": h["category"], "status": "unknown"}
+            {"domain": h["domain"], "name": h["tool_name"], "category": h["category"],
+             "status": _match(entries, h["domain"]).policy_status}
             for h in browser_seed() if h["domain"] not in own
         ]
         domains.sort(key=lambda d: d["domain"])
@@ -176,8 +213,6 @@ class DomainCatalogService:
         as an AI service: what a DNS or proxy log is filtered by
         (app/services/log_import.py). API hosts count too - a program that
         calls an AI API is an AI use."""
-        from app.services.domain_catalog_seed import SEED_DOMAINS
-
         own = {e.domain for e in await self.list_entries(org_id) if "/" not in e.domain}
         seed = {h["domain"] for h in SEED_DOMAINS if "/" not in h["domain"]}
         return AIDomainSet(own | seed)

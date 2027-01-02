@@ -167,10 +167,11 @@ async def extension_catalog(
     source: IngestionSource = Depends(get_ingestion_source),
 ):
     """The AI domains a browser extension watches and which of them the
-    organization blocks (browser extension 2.0+, refreshed hourly).
+    organization blocks (browser extension 2.0+, refreshed every 15 minutes).
     Authenticated with the extension's ingestion key, like /ingest; the list
     is the organization's own catalog plus built-in hints, nothing more."""
-    rate_limit.enforce(request, scope="ingest-catalog", extra_key=f"source-{source.id}", window_seconds=60, limit=30)
+    rate_limit.enforce(request, scope="ingest-catalog", extra_key=f"source-{source.id}", window_seconds=60,
+                       limit=settings.EXTENSION_CATALOG_READS_PER_MINUTE)
     return await DomainCatalogService(db).browser_catalog(source.org_id)
 
 
@@ -210,14 +211,17 @@ async def list_sightings(
         limit=pagination.limit,
     )
     counts = await service.people_counts(current_user.org_id, items)
+    policies = await service.policies(current_user.org_id, items)
     # who used an AI service is personal data: only reviewers and the
     # oversight roles see names; everybody sees how many
     names = _sees_people(current_user)
     out = []
     for item in items:
         row = ShadowSightingOut.model_validate(item)
-        if row.domain in counts and (row.display_meta or {}).get("kind") == "domain":
-            row.people, row.unidentified_browsers = counts[row.domain]
+        if row.id in counts:
+            row.people, row.unidentified_browsers = counts[row.id]
+        if row.id in policies:
+            row.service, row.policy = policies[row.id].service, policies[row.id].policy_status
         if not names:
             row.user_hint = None
         out.append(row)
@@ -279,6 +283,34 @@ async def register_sighting(
     await AuditService(db).log(
         current_user.org_id, current_user.id, "shadow_ai_sighting", sighting.id, "registered",
         {"registered_provider_id": sighting.registered_provider_id},
+    )
+    return sighting
+
+
+@router.post("/{sighting_id}/block", response_model=ShadowSightingOut)
+async def block_service(
+    sighting_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.admin)),
+):
+    """Close this AI service for everyone: blocked in the AI Domain Catalog,
+    which browsers with the extension and the agents' direct calls follow."""
+    sighting, domain = await ShadowAIService(db).block(sighting_id, current_user.org_id)
+    await AuditService(db).log(
+        current_user.org_id, current_user.id, "shadow_ai_sighting", sighting.id, "blocked", {"domain": domain},
+    )
+    return sighting
+
+
+@router.post("/{sighting_id}/unblock", response_model=ShadowSightingOut)
+async def unblock_service(
+    sighting_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.admin)),
+):
+    sighting, domain = await ShadowAIService(db).unblock(sighting_id, current_user.org_id)
+    await AuditService(db).log(
+        current_user.org_id, current_user.id, "shadow_ai_sighting", sighting.id, "unblocked", {"domain": domain},
     )
     return sighting
 

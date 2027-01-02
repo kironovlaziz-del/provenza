@@ -13,7 +13,8 @@ class ShadowSightingCreate(BaseModel):
 
 
 class ShadowSightingUpdate(BaseModel):
-    """Review (admin or approver). "registered" is set only by /register."""
+    """Review (admin or approver). "registered" is set only by /register,
+    "blocked" only by /block."""
     status: Optional[Literal["new", "reviewing", "confirmed_shadow", "dismissed"]] = None
     notes: Optional[str] = Field(default=None, max_length=10000)
 
@@ -41,6 +42,10 @@ class ShadowSightingOut(BaseModel):
     # extension 2.1+ with userEmail), and browsers that did not say who
     people: Optional[int] = None
     unidentified_browsers: Optional[int] = None
+    # an AI service's sighting: its domain in the AI Domain Catalog and what
+    # the catalog decides about it (allowed, blocked, unknown)
+    service: Optional[str] = None
+    policy: Optional[str] = None
     created_at: datetime
     resolved_at: Optional[datetime]
 
